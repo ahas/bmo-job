@@ -3,7 +3,7 @@
 //! own socket back into the host.
 
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::json;
 
 use tool_call::{
   Answer, Handed, call_back, entry_name, read_handed, result_failed, result_structured, result_text,
