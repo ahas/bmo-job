@@ -2,7 +2,7 @@
 //!
 //! `bmo-job mcp` starts the MCP server this crate serves: the draft's tools, each one route called through
 //! bmo-job-client, and the item and queue resources its notifications name. The skill beside this crate, in
-//! `skills/bmo-job`, tells a harness when and how to use it. The crate also makes the service's whole OpenAPI
+//! `skills/bmo-job`, tells a harness how to use it. The crate also makes the service's whole OpenAPI
 //! document, which states the tools under `x-tools`.
 
 mod harness;

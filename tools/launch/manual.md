@@ -14,7 +14,7 @@ Sends a research out at a depth. The call answers at once with the run's line, `
 
 ```
 bmo use bmo/search --json '{"query": "Which GPUs support FP8 inference?", "depth": "thorough", "shape": "a table"}'
-bmo use bmo/search --json '{"import": "https://example.org/page"}'
+bmo use bmo/search --json '{"import": "<url>"}'
 ```
 
 ## Refusals
