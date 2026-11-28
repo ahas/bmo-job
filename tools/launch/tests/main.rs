@@ -1,8 +1,8 @@
-//! The launch tool's manifest and how it reads a job's title and a search's question.
+//! The launch tool's manifest and how it reads a search's question.
 
 use std::path::Path;
 
-use launch_tool::{ENTRIES, SearchArgs, key_of, options_of, question_of, title_of};
+use launch_tool::{ENTRIES, SearchArgs, key_of, options_of, question_of};
 
 fn manifest() -> toml::Table {
   let text = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("tool.toml")).unwrap();
@@ -48,11 +48,6 @@ fn a_search_depth_names_its_research_key() {
   assert_eq!(key_of(Some("thorough")).unwrap(), "search:thorough");
   assert_eq!(key_of(Some("exhaustive")).unwrap(), "search:exhaustive");
   assert!(key_of(Some("deep")).is_err());
-}
-
-#[test]
-fn a_jobs_title_is_the_first_line_of_its_prompt() {
-  assert_eq!(title_of("\n  Repair the queue\nand its checks"), "Repair the queue");
 }
 
 #[test]

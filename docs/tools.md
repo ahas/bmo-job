@@ -64,10 +64,6 @@
 
 ## The launch tool
 
-- **`task`** files a job for the turn through the agency's `POST /item-filings`, which reads the turn's room
-  and whether the owner asked for it, so an item the owner asked for opens at once and any other waits as a
-  draft. Its title is the first line of the prompt and its brief the prompt whole. A call naming an item that
-  already stands is refused: the item is leased from its queue and no second one is filed for it.
 - **`search`** asks the `research/run` entry the session holds, on the call's own socket back into the host,
   with the depth the call names (`search:basic`, `search:thorough` or `search:exhaustive`) and the room the
   result is told to. A page named by `import` is asked for whole. The research's result comes back to the room
