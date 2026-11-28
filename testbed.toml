@@ -51,7 +51,7 @@ ln -sfn "$HOME/.local/share/bmo-job/deploy/bin/bmo-job" "$HOME/.local/bin/bmo-jo
 '''
 
 # Each tool is placed in its folder's .placed/, the folder the tool host reads: the executable the release's
-# bin/ holds, its manifest and the schemas beside it.
+# bin/ holds, its manifest, the schemas and the manual beside it.
 [[deploy.step]]
 id = "place-todo-tool"
 phase = "before-flip"
@@ -59,7 +59,7 @@ command = '''
 set -eu
 rm -rf tools/todo/.placed
 mkdir -p tools/todo/.placed
-cp bin/todo-tool tools/todo/tool.toml tools/todo/*.json tools/todo/.placed/
+cp bin/todo-tool tools/todo/tool.toml tools/todo/*.json tools/todo/manual.md tools/todo/.placed/
 '''
 
 [[deploy.step]]
@@ -69,7 +69,7 @@ command = '''
 set -eu
 rm -rf tools/state/.placed
 mkdir -p tools/state/.placed
-cp bin/state-tool tools/state/tool.toml tools/state/*.json tools/state/.placed/
+cp bin/state-tool tools/state/tool.toml tools/state/*.json tools/state/manual.md tools/state/.placed/
 '''
 
 [[deploy.step]]
@@ -79,7 +79,7 @@ command = '''
 set -eu
 rm -rf tools/launch/.placed
 mkdir -p tools/launch/.placed
-cp bin/launch-tool tools/launch/tool.toml tools/launch/*.json tools/launch/.placed/
+cp bin/launch-tool tools/launch/tool.toml tools/launch/*.json tools/launch/manual.md tools/launch/.placed/
 '''
 
 # Each placed tool registered with the tool host under this service's name, so every release carries its tools

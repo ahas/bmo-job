@@ -17,7 +17,7 @@ Redis가 미들웨어인 것과 같은 방식으로, 미들웨어로 운영되�
 | `crates/` | `client`(크레이트 `bmo-job-client`): Rust로 표현한 계약으로, 모든 본문을 타입으로, 모든 라우트를 호출로 담고, 이벤트 스트림, 웹훅 서명, 그 타입들에서 생성되는 OpenAPI 문서를 포함. `plugin`(크레이트 `bmo-job-plugin`): 하니스 플러그인, 클라이언트 위의 MCP 서버와 그 도구, 도구를 포함한 전체 OpenAPI 문서, `skills/` 아래의 `bmo-job` 스킬. `tool-call`: 도구 호스트의 호출 프로토콜과 도구들이 함께 쓰는 서비스 접근 |
 | `package/` | 다운스트림 체크아웃용으로 패킹되는 TypeScript 패키지 `bmo-job-client`: `docs/openapi.json`에서 생성한 타입과 그 위의 클라이언트 |
 | `deploy/` | 배포 트리에서 `bmo-job serve`를 실행하는 서비스의 사용자 유닛 (docs/deploy.md) |
-| `tools/` | 도구 호스트용 서비스 도구 `todo`, `state`, `launch`. 각각 매니페스트, 실행 파일, 스키마로 구성 (docs/tools.md) |
+| `tools/` | 도구 호스트용 서비스 도구 `todo`, `state`, `launch`. 각각 매니페스트, 실행 파일, 스키마, 매뉴얼로 구성 (docs/tools.md) |
 | `tests/` | 루트 패키지의 테스트: 저장소 검사, 계약 검사, 실제 서버를 통한 모든 라우트, 그리고 유닛과 하니스가 실행하는 방식의 바이너리 |
 | `docs/` | 서비스가 하는 일에 대한 정식 기술과, 코드가 생성하는 계약인 `openapi.json` |
 

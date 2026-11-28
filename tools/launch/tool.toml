@@ -14,16 +14,18 @@ timeout = 180
 [[entry]]
 namespace = "bmo"
 name = "task"
-description = "Launch a job on a worker; it reports to the room when done. An item that already stands is not filed again: a worker leases it from its queue."
+description = "File a job on a worker for this turn; it reports to the room when done."
 input = "task.json"
+manual = "manual.md"
 hints = { open_world = true }
 capabilities = ["room.tools"]
 
 [[entry]]
 namespace = "bmo"
 name = "search"
-description = "Launch a web search or a browse; its result comes back to the room when the research ends."
+description = "Send a web search or a browse out at a depth; its result comes back to the room."
 input = "search.json"
+manual = "manual.md"
 hints = { open_world = true }
 capabilities = ["room.tools"]
 unbounded = true

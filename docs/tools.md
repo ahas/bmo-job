@@ -9,6 +9,9 @@
   out.
 - **Each is declared in the tool host's manifest format,** protocol 1, and placed and registered by this
   repository's deployment (docs/deploy.md). The host reads every manifest alike and knows no entry by name.
+- **Every entry names its folder's `manual.md` as its manual:** how to call each entry of the tool, its
+  arguments, its answer and each refusal with what to do next. The host hands it to a session with the entry's
+  first call. The `description` is one line of what the entry does.
 - **The owner of an entry is the capability a session must hold:** the worker's two queue readings ask for
   `queue.read`, and every entry of the chat agent's `bmo` namespace asks for `room.tools`. No entry declares a
   grant: the job service's own caller tokens decide what a filing and an approval are, and the agency's route

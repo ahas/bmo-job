@@ -15,7 +15,7 @@
 | `crates/` | `client`（crate `bmo-job-client`）：用 Rust 表达的契约，每个请求体都是一个类型，每个路由都是一个调用，并包含事件流、webhook 签名以及由这些类型生成的 OpenAPI 文档；`plugin`（crate `bmo-job-plugin`）：harness 插件、基于客户端的 MCP 服务器及其工具、包含工具的完整 OpenAPI 文档，以及 `skills/` 下的 `bmo-job` 技能；`tool-call`：工具宿主的调用协议，以及各工具共用的服务访问 |
 | `package/` | 为下游检出打包的 TypeScript 包 `bmo-job-client`：由 `docs/openapi.json` 生成的类型及基于它们的客户端 |
 | `deploy/` | 服务的用户单元，从部署树运行 `bmo-job serve`（docs/deploy.md） |
-| `tools/` | 服务提供给工具宿主的工具 `todo`、`state` 和 `launch`，每个都由清单、可执行文件和模式组成（docs/tools.md） |
+| `tools/` | 服务提供给工具宿主的工具 `todo`、`state` 和 `launch`，每个都由清单、可执行文件、模式和手册组成（docs/tools.md） |
 | `tests/` | 根包的测试：仓库检查、契约检查、通过真实服务器的每个路由，以及按单元和 harness 的运行方式运行的二进制 |
 | `docs/` | 服务行为的规范说明，以及由代码生成的契约 `openapi.json` |
 
