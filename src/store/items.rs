@@ -629,11 +629,13 @@ impl Store {
   }
 }
 
-// One item a change of several left as it stood, in the code and sentence its own change was refused in.
+// One item a change of several left as it stood, in the refusal its own change was refused in.
 fn refused(item_id: i64, refusal: Refusal) -> bmo_job_client::ItemRefused {
   bmo_job_client::ItemRefused {
     item_id,
     code: refusal.code.as_str().to_owned(),
     error: refusal.sentence,
+    who_may: refusal.who_may,
+    next: refusal.next,
   }
 }

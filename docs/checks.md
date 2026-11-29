@@ -59,8 +59,9 @@ carries them and a change that breaks a rule fails like any other test.
 - **What it reads:** every `Cargo.toml` in the repository, through a TOML library, and every dependency table
   in it: the normal, development and build tables, their per-target forms, the workspace's shared table and
   each patch source's table.
-- **A path dependency stays inside the repository.** One whose path resolves outside the root fails. A
-  dependency taken from the workspace is checked where the workspace's shared table names it.
+- **A path dependency stays inside the repository,** a base library's alone excepted. Any other whose path
+  resolves outside the root fails. A dependency taken from the workspace is checked where the workspace's
+  shared table names it.
 - **No other unit's crate.** A dependency named `bmo-` something fails unless it is one of the base libraries
-  `bmo-chat`, `bmo-chat-client` and `bmo-ui`, or a crate of this repository reached by a path inside it. The
-  name read is the package's own where a dependency renames it.
+  `bmo-chat`, `bmo-chat-client`, `bmo-app-service` and `bmo-ui`, or a crate of this repository reached by a
+  path inside it. The name read is the package's own where a dependency renames it.

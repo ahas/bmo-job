@@ -5,7 +5,7 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use bmo_job_client::{ApprovalKind, Code, ErrorBody, NewReply, QuestionAddressee, QuestionState};
+use bmo_job_client::{ApprovalKind, Code, NewReply, QuestionAddressee, QuestionState};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -17,19 +17,18 @@ use crate::refusal::Refusal;
 /// Who the owner's answer and talk are written as: the port speaks for him.
 const OWNER: &str = "owner";
 
-/// How a port route refuses: a status, a code and one English sentence.
+/// How a port route refuses: a status and the refusal, its code, one English sentence and, where the service's own
+/// refusal names them, who may and the next step.
 pub(super) struct PortError {
   status: StatusCode,
-  code: &'static str,
-  sentence: String,
+  refusal: bmo_app_service::Refusal,
 }
 
 impl PortError {
   fn new(status: StatusCode, code: &'static str, sentence: impl Into<String>) -> Self {
     Self {
       status,
-      code,
-      sentence: sentence.into(),
+      refusal: bmo_app_service::Refusal::new(code, sentence),
     }
   }
 }
@@ -37,20 +36,15 @@ impl PortError {
 impl From<Refusal> for PortError {
   fn from(refusal: Refusal) -> Self {
     Self {
-      status: StatusCode::from_u16(refusal.code.status()).expect("every code's status is a status"),
-      code: refusal.code.as_str(),
-      sentence: refusal.sentence,
+      status: refusal.status(),
+      refusal: refusal.into(),
     }
   }
 }
 
 impl IntoResponse for PortError {
   fn into_response(self) -> Response {
-    let body = ErrorBody {
-      code: self.code.to_owned(),
-      error: self.sentence,
-    };
-    (self.status, Json(body)).into_response()
+    bmo_app_service::refusal(self.status, self.refusal)
   }
 }
 

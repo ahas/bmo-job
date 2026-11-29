@@ -506,10 +506,17 @@ export interface components {
         };
         /** @description What an approval counts as, fixed when it is given by whether its caller is an approver. */
         ApprovalKind: "approval" | "recommendation";
-        /** @description A refusal or failure: a code for a machine and one English sentence for a person. */
+        /**
+         * @description A refusal or failure: a code for a machine, one English sentence for a person, and where there is one to say,
+         *     who may do what was refused and the step the caller takes instead.
+         */
         Error: {
             code: string;
             error: string;
+            /** @description The step the caller takes instead; left out where there is none. */
+            next?: string | null;
+            /** @description Who may do what was refused; left out where the refusal names nobody. */
+            whoMay?: string | null;
         };
         /** @description One event: its number, its kind, when it happened, and the member it tells of. */
         Event: {
@@ -695,6 +702,10 @@ export interface components {
             error: string;
             /** Format: int64 */
             itemId: number;
+            /** @description The step the caller takes instead; left out where there is none. */
+            next?: string | null;
+            /** @description Who may make the change refused; left out where the refusal names nobody. */
+            whoMay?: string | null;
         };
         /**
          * @description Where an item stands in its life.
@@ -713,7 +724,7 @@ export interface components {
         };
         /**
          * @description What a change of several items' labels came to: the items changed, as they now stand, and each item refused,
-         *     with the code and sentence its own change would have been refused in.
+         *     in the refusal its own change would have been refused in.
          */
         ItemsRelabeled: {
             changed: components["schemas"]["Item"][];

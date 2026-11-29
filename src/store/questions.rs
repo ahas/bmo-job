@@ -656,13 +656,17 @@ fn readdressed(
     return Err(Refusal::conflict(format!("The question is put to the {addressee} already.")));
   }
   if !caller.supervises {
-    return Err(Refusal::new(
-      Code::NotTheAddressee,
-      format!(
-        "Only a caller that supervises the work puts question {} to the {addressee}.",
-        question.id
-      ),
-    ));
+    return Err(
+      Refusal::new(
+        Code::NotTheAddressee,
+        format!(
+          "Only a caller that supervises the work puts question {} to the {addressee}.",
+          question.id
+        ),
+      )
+      .who_may(SUPERVISING)
+      .next("Leave the move to the supervising caller; a reply that settles nothing is taken from anyone."),
+    );
   }
   question.addressee = addressee;
   question.state = QuestionState::Open;
@@ -687,17 +691,31 @@ fn readdressed(
   Ok(())
 }
 
+/// Who the settings let supervise the work, as a refusal names them.
+const SUPERVISING: &str = "a caller the settings mark as supervising the work";
+
 fn not_the_addressee(question: &Question) -> Refusal {
   let id = question.id;
-  let sentence = match question.addressee {
-    QuestionAddressee::Supervisor => format!(
-      "Question {id} is put to the supervisor, and only a caller that supervises the work settles it or puts it elsewhere."
-    ),
-    QuestionAddressee::Person => {
-      format!("Question {id} is put to a person, and a caller that supervises the work does not settle it.")
-    }
-  };
-  Refusal::new(Code::NotTheAddressee, sentence)
+  match question.addressee {
+    QuestionAddressee::Supervisor => Refusal::new(
+      Code::NotTheAddressee,
+      format!(
+        "Question {id} is put to the supervisor, and only a caller that supervises the work settles it or puts it \
+         elsewhere."
+      ),
+    )
+    .who_may(SUPERVISING)
+    .next("Leave the answer to the supervising caller; a reply that settles nothing is taken from anyone."),
+    QuestionAddressee::Person => Refusal::new(
+      Code::NotTheAddressee,
+      format!("Question {id} is put to a person, and a caller that supervises the work does not settle it."),
+    )
+    .who_may("the person it is put to: the shared token, or a caller the settings do not mark as supervising")
+    .next(format!(
+      "Leave the answer to the person, write a reply that settles nothing, or take the question back with \
+       PATCH /questions/{id} naming addressee supervisor while nobody has settled it."
+    )),
+  }
 }
 
 /// Writes a reply to a question in the transaction given: a settling reply answers it, a word is added in any

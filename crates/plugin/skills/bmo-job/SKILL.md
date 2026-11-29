@@ -16,6 +16,7 @@ Every example below is one call of the tool it names, with its arguments as one 
 
 A call answers the route's JSON. An answer with `isError` true is a refusal; its text is the service's status,
 `code` and sentence, and the sentence names what is wrong and, where there are any, the values to choose from.
+Where the refusal names them, `whoMay` says who may do what was refused and `next` the step to take instead.
 Never make the same call unchanged.
 
 | `code` | What to do |

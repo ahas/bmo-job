@@ -292,6 +292,12 @@ async fn standing_makes_the_work_order_of_an_item_that_has_none() {
 
   let refused = client.add_step(item.id, &step("lexer")).await.expect_err("no work order, no standing");
   assert_eq!((refused.code(), refused.status()), (Some("standing_required"), Some(422)));
+  assert!(
+    refused
+      .refusal()
+      .and_then(|refusal| refusal.next.as_deref())
+      .is_some_and(|next| next.contains("standing"))
+  );
   assert_eq!(client.work_order(item.id).await.expect_err("none made").code(), Some("not-found"));
 
   let task = client

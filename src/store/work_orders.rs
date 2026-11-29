@@ -318,9 +318,8 @@ impl Store {
       Some(order) => (order, false),
       None => {
         let standing = standing.ok_or_else(|| {
-          Refusal::new(
-            Code::StandingRequired,
-            format!("Item {item_id} has no work order; name the work already under way as standing."),
+          Refusal::new(Code::StandingRequired, format!("Item {item_id} has no work order.")).next(
+            "Send the step again with standing, the work already under way, which becomes the first step.",
           )
         })?;
         filled("standing", &standing)?;

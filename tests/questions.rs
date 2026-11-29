@@ -771,7 +771,16 @@ async fn a_question_the_supervisor_leaves_for_a_minute_goes_to_a_person_and_sett
     "the service puts it to a person, who has the question wait"
   );
   let refused = service.supervisor().reply(question.id, &settling("probed")).await.expect_err("his now");
-  assert_eq!(refused.code(), Some("not-the-addressee"));
+  let refusal = refused.refusal().expect("a refusal");
+  assert_eq!(refusal.code, "not-the-addressee");
+  assert!(
+    refusal.who_may.as_deref().is_some_and(|who| who.starts_with("the person")),
+    "{refusal:?}"
+  );
+  assert!(
+    refusal.next.as_deref().is_some_and(|next| next.contains("addressee supervisor")),
+    "{refusal:?}"
+  );
 
   service.pass(60_000).await;
   let replies = client.replies(question.id, &WaitQuery::default()).await.expect("replies").items;
@@ -926,7 +935,9 @@ async fn the_supervisor_puts_its_question_to_a_person_in_its_own_words_and_his_m
     .change_question(question.id, &to_person)
     .await
     .expect_err("no supervisor");
-  assert_eq!(refused.code(), Some("not-the-addressee"));
+  let refusal = refused.refusal().expect("a refusal");
+  assert_eq!(refusal.code, "not-the-addressee");
+  assert!(refusal.who_may.as_deref().is_some_and(|who| who.contains("supervising")), "{refusal:?}");
 
   service.pass(5_000).await;
   let put = service

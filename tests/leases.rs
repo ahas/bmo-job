@@ -128,7 +128,14 @@ async fn a_paused_or_held_queue_gives_no_lease_until_it_opens() {
       &AT_ONCE,
     )
     .await;
-  assert_eq!(named.expect_err("the queue is paused").code(), Some("queue-not-open"));
+  let named = named.expect_err("the queue is paused");
+  assert_eq!(named.code(), Some("queue-not-open"));
+  assert!(
+    named
+      .refusal()
+      .and_then(|refusal| refusal.next.as_deref())
+      .is_some_and(|next| next.contains("/queues/build"))
+  );
 
   let held = QueueChange {
     state: Some(QueueState::Open),
@@ -360,6 +367,8 @@ async fn what_a_lease_holds_fixed_stays_until_the_holder_lets_it_go() {
   let said = moved.to_string();
   assert!(said.contains(&format!("lease {}", lease.id)) && said.contains("label kind"), "{said}");
   assert!(said.contains("run 7 started as kind a"), "{said}");
+  let next = moved.refusal().and_then(|refusal| refusal.next.as_deref()).unwrap_or_default();
+  assert!(next.contains("hold the item"), "{next}");
   let added = refused(labelled(&[("kind", "a"), ("note", "x"), ("size", "1")])).await;
   assert_eq!(added.code(), Some("item-frozen"));
   let rescoped = refused(ItemChange {

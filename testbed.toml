@@ -13,7 +13,7 @@ setup = ["bun install --frozen-lockfile --cwd package"]
 quick = ["layout", "dependencies", "cargo-profile", "shared-versions", "personal-data"]
 # The one address docs/PERSONAL-DATA.md allows.
 personal_data_allowed = ["dev@ahas.io"]
-base_libraries = ["bmo-chat", "bmo-chat-client", "bmo-ui"]
+base_libraries = ["bmo-chat", "bmo-chat-client", "bmo-app-service", "bmo-ui"]
 
 # The repository whose root holds the shared versions the manifests and the lock hold to.
 [check.shared_versions]

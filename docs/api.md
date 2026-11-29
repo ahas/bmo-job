@@ -22,7 +22,7 @@ notices off (Items, "Held, and why" and "Notices switched off"), and who holds a
 
 - **Every route takes a bearer token** the settings name (docs/settings.md), `/health` included: the shared
   token, or the token of one of the callers the settings list. A request without one of them is answered 401
-  `unauthorized`.
+  `unauthorized`, its `next` saying to send one of them as the bearer.
 - **The token names the caller.** A request with a caller's own token is that caller's, known to the service
   by the caller's name in the settings; a request with the shared token is no named caller's. Every route
   answers either alike but for five readings of who the caller is: the kind of an approval it gives (Items,
@@ -31,6 +31,13 @@ notices off (Items, "Held, and why" and "Notices switched off"), and who holds a
   and "Notices switched off"), the `raisedBy` an item it raises takes from the lease it holds (Items, "Raised
   from an item"), and whether it may settle a question put to the supervisor, ask a person, put a question to a
   person or take it back (Questions and replies, "The addressee").
+- **No row is owned by a person or a unit.** Who calls is known by the token alone, and the names an item, a
+  lease, a question or a subscription keeps are the caller's strings or the caller's name in the settings: the
+  queue keeps no row owned by a person or a unit, so the delegation chain's reach has nothing to judge here.
+- **A refusal or failure is one body:** `code`, the code a machine reads, and `error`, one English sentence;
+  where the refusal has them to say, `whoMay`, who may do what was refused, and `next`, the step the caller
+  takes instead, each left out where there is none. This is the application SDK's refusal shape, and what a
+  caller may not do is refused in it, never answered as not found.
 - **A method and path no route answers** is answered 404 `no-route`.
 - **A body or query not of the route's shape** is answered 400 `bad-request`, the sentence naming what is
   wrong.
@@ -155,7 +162,8 @@ An item a lease stands on keeps what its holder took it with until that lease en
   values of some of its label keys (Leases, `frozen`): what its holder read to start the work it holds the
   item for. A change that would give one of them another value, a label key added, removed or given another
   value among them, is answered 409 `item-frozen`, the sentence naming the item, the lease and its holder,
-  what the change would have touched, and the reason the holder gave. A change giving them the values they
+  what the change would have touched, and the reason the holder gave, and `next` saying how to change it once
+  the lease ends or now. A change giving them the values they
   hold already is no change to them and goes through, and the rest of the item changes as any other's.
 - **The check reads the lease as it stood before the change,** so a change that also moves the item and ends
   its lease is refused alike: what is held fixed is given another value only once the lease has ended, by the
@@ -196,7 +204,7 @@ to an item past `draft` is recorded beside the others and moves nothing.
 | `GET /items` | Items in queue order, filtered by `state`, `queueName`, `assigneeName`, `scope`, `label` (a key, or `key=value`), `ids`, `raisedBy` (the items raised from that item) and `q` (words found in the title or the brief, in any case) |
 | `POST /items` | Raises an item as a `draft`, or `open` where it carries an unattended label (above): `title`, `brief` and `queueName` required, `priority`, `assigneeName`, `requesterName`, `scope`, `labels` and `raisedBy` optional, `raisedBy` taken from the caller's one standing lease where it is left out (above). A `raisedBy` naming no item is answered 422 `unknown-item`, and a label value off its key's list 422 `label_value_unknown` (Label values). Answers 201 and the item |
 | `GET /items/{itemId}` | One item |
-| `PATCH /items` | Changes the labels of several items at once, `ids` (1 to 200 item numbers) and `labels`, a merge of label keys: a key given a value is set to it, a key given null is taken off, and every other key stands. Each item changes as `PATCH /items/{itemId}` changing its labels alone would, a leased one as "While leased" says, and one refused does not hold back the rest. Answers 200 with `changed`, the items as they now stand, and `refused`, each `itemId`, `code` and `error` as that item's own change would have been refused |
+| `PATCH /items` | Changes the labels of several items at once, `ids` (1 to 200 item numbers) and `labels`, a merge of label keys: a key given a value is set to it, a key given null is taken off, and every other key stands. Each item changes as `PATCH /items/{itemId}` changing its labels alone would, a leased one as "While leased" says, and one refused does not hold back the rest. Answers 200 with `changed`, the items as they now stand, and `refused`, each `itemId`, `code`, `error` and, where it has them, `whoMay` and `next`, as that item's own change would have been refused |
 | `PATCH /items/{itemId}` | Changes an item as a merge patch: `state`, `approval` (`at`, which is the time of the change where left out; the caller is the token's), `mergedInto`, `title`, `brief`, `queueName`, `priority`, `position`, `assigneeName`, `requesterName`, `scope`, `labels`, `reason` (with a move to `held`, above), `noticesOff` (above). A nullable field set to null is cleared. A label value new or changed off its key's list is answered 422 `label_value_unknown` (Label values). A leased item changes as "While leased" (above) says |
 
 A queue comes to stand with the first item raised or moved into it. A queue name is 1 to 64 letters, digits,
@@ -206,12 +214,12 @@ dots, underscores and hyphens.
 
 - **An item is never deleted.** It is closed, `dropped`, `done` or `merged` (above), and every read answers it from
   then on, with its notes, reports, review and work order. `DELETE /items/{itemId}` is answered 422 `record-kept`,
-  the sentence saying that whoever ordered the item closes it with a move to `dropped` instead.
+  `whoMay` `nobody`, its `next` saying that whoever ordered the item closes it with a move to `dropped` instead.
 - **A record its writer cannot take back stays as written.** A report (Reports), a review entry (Reviews) and an
   event (Events) are written once, by the one doing the work, by whoever examines it or by the service itself, and
   nobody may change or delete one: a `PATCH`, `PUT` or `DELETE` of `/items/{itemId}/reports/{reportId}`,
-  `/items/{itemId}/reviews/{reviewId}` or `/events/{eventId}` is answered 422 `record-kept`, the sentence saying so
-  and naming the next step, a new report or a new entry that says what changed.
+  `/items/{itemId}/reviews/{reviewId}` or `/events/{eventId}` is answered 422 `record-kept`, the sentence saying so,
+  `whoMay` `nobody`, and `next` the step instead, a new report or a new entry that says what changed.
 - **These routes are not in the OpenAPI document, and the clients make no call of them:** they answer a call no
   caller is given to make. The clients' codes carry `record-kept`, so a caller that makes one reads the refusal.
 - **Letting a scope go is the one road by which an item leaves the store** (Scopes).
@@ -323,7 +331,7 @@ An item has at most one work order: `itemId`, `purpose`, `directive`, `steps` (l
   added to a work order that is `done`. Where the item has no work order, the request also carries `standing`,
   the title of the work already under way: the work order is made a `draft`, with the item's title as its
   purpose, its brief as its directive, and the two steps, `standing` first; a request without it is answered 422
-  `standing_required`. Where a work order stands, `standing` is not read. The new step's task is `waiting`, at
+  `standing_required`, its `next` saying to send the step again with `standing`. Where a work order stands, `standing` is not read. The new step's task is `waiting`, at
   the stage of its place.
 - **A step may wait on another item's work.** A task's `after` is null, or `itemId` and `repository`: the
   step is not to be started before that item's commit stands on the main branch of that repository, or that
@@ -354,7 +362,8 @@ states), and `changedAt`. A hold is `reason`, `actorName` and `until`, a time af
 stands, or null for one that stands until it is released.
 
 - **A queue that is paused or under a standing hold gives no lease.** Its next item is not taken, and a lease
-  asked for one item of it is answered 422 `queue-not-open`.
+  asked for one item of it is answered 422 `queue-not-open`, its `next` saying to read the queue's state and ask
+  again once it is open.
 - A hold whose `until` has passed is dropped from the queue, which is told as `queue.changed`.
 
 | Method and path | Does |
@@ -486,10 +495,12 @@ recommendation's reason. The source is the voice a reply is heard in, whatever `
     caller the settings mark as supervising (docs/settings.md, `[callers]`), and one to a question put to a person
     only from a caller that answers for a person: the shared token or a caller the settings do not mark as
     supervising. Any other is answered 403 `not-the-addressee`, so the supervisor never answers what it put to a
-    person. A word that settles nothing is taken from anyone, as on every question, and is heard in its caller's
+    person; its `whoMay` names who settles the question, and its `next` a reply that settles nothing or, on a
+    question put to a person, taking it back to the supervisor. A word that settles nothing is taken from anyone, as on every question, and is heard in its caller's
     voice: a supervisor's word on a question put to a person is the supervisor's, never the person's;
   - **who puts it to a person:** a change naming `addressee` `person` puts an `open` or `paused` question from the
-    supervisor before a person, with that same token alone, any other caller's answered 403 `not-the-addressee`.
+    supervisor before a person, with that same token alone, any other caller's answered 403 `not-the-addressee`,
+    its `whoMay` a caller the settings mark as supervising.
     It may carry the question in the supervisor's own words, choices and recommendation in the same change, and it
     is judged as it stands once the change is made (what a person is offered, above). It may name `waitMs`, how
     long the person has, judged and held to the question wait as an ask's is, and the question wait where left
@@ -701,8 +712,8 @@ offered the rest alone, as where another tool of its own does that work. A tool 
 the server answers a call of one as it answers a name it does not serve.
 
 Each tool is one route called through the client, its input the route's path, query and body together and its
-output the route's answer. A route's refusal comes back as a tool error carrying its status, `code` and
-sentence. The OpenAPI document states each under `x-tools`.
+output the route's answer. A route's refusal comes back as a tool error carrying its status and the refusal,
+`code`, `error` and, where it has them, `whoMay` and `next`. The OpenAPI document states each under `x-tools`.
 
 | Tool | Route |
 |---|---|

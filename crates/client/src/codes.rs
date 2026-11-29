@@ -3,12 +3,20 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// A refusal or failure: a code for a machine and one English sentence for a person.
+/// A refusal or failure: a code for a machine, one English sentence for a person, and where there is one to say,
+/// who may do what was refused and the step the caller takes instead.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
 #[schemars(rename = "Error")]
 pub struct ErrorBody {
   pub code: String,
   pub error: String,
+  /// Who may do what was refused; left out where the refusal names nobody.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub who_may: Option<String>,
+  /// The step the caller takes instead; left out where there is none.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub next: Option<String>,
 }
 
 /// Every code the service answers, each with the status it is answered at.

@@ -119,17 +119,22 @@ pub(crate) async fn refuse_frozen_change(tx: &mut Tx, before: &Item, after: &Ite
     Some(reason) if !reason.is_empty() => format!(": {reason}"),
     _ => ".".to_owned(),
   };
-  Err(Refusal::new(
-    Code::ItemFrozen,
-    format!(
-      "The lease {lease_id} held by {} holds the item {}'s {} fixed until it ends{why}{} To change it now, hold the \
-       item (state held with a reason), which ends the lease, then change it and open it again.",
-      lease.holder_name,
-      before.id,
-      touched.join(", "),
-      if why.ends_with('.') { "" } else { "." },
+  Err(
+    Refusal::new(
+      Code::ItemFrozen,
+      format!(
+        "The lease {lease_id} held by {} holds the item {}'s {} fixed until it ends{why}{}",
+        lease.holder_name,
+        before.id,
+        touched.join(", "),
+        if why.ends_with('.') { "" } else { "." },
+      ),
+    )
+    .next(
+      "Change it once the lease has ended; to change it now, hold the item (state held with a reason), which ends \
+       the lease, then change it and open it again.",
     ),
-  ))
+  )
 }
 
 fn span(ttl_ms: i64) -> Result<(), Refusal> {
@@ -225,13 +230,16 @@ impl Store {
           )));
         }
         if !open {
-          return Err(Refusal::new(
-            Code::QueueNotOpen,
-            format!(
-              "The queue {} gives no lease now: it is paused or held; job_queues says its state.",
+          return Err(
+            Refusal::new(
+              Code::QueueNotOpen,
+              format!("The queue {} gives no lease now: it is paused or held.", ask.queue_name),
+            )
+            .next(format!(
+              "Read GET /queues/{} for its state, and ask again once it is open.",
               ask.queue_name
-            ),
-          ));
+            )),
+          );
         }
         if item.state != ItemState::Open {
           return Err(Refusal::conflict(format!(

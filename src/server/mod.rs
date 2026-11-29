@@ -82,7 +82,10 @@ async fn bearer(State(app): State<App>, mut request: Request, next: Next) -> Res
     .and_then(|value| value.strip_prefix("Bearer "))
     .unwrap_or_default();
   let Some(caller) = app.access.caller(given).cloned() else {
-    return Err(Refusal::new(Code::Unauthorized, "The bearer token is missing or wrong."));
+    return Err(Refusal::new(Code::Unauthorized, "The bearer token is missing or wrong.").next(
+      "Send the service's shared token, or the caller's own token the settings name, as Authorization: Bearer \
+       <token>.",
+    ));
   };
   request.extensions_mut().insert(caller);
   Ok(next.run(request).await)

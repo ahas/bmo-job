@@ -166,11 +166,13 @@ async fn change_item(
 async fn keep_item(InPath(item_id): InPath<i64>) -> Refusal {
   Refusal::new(
     Code::RecordKept,
-    format!(
-      "Item {item_id} is never deleted: an item is closed and stays readable. Whoever ordered it closes it with \
-       PATCH /items/{item_id} and state dropped, or done or merged where its work is."
-    ),
+    format!("Item {item_id} is never deleted: an item is closed and stays readable."),
   )
+  .who_may("nobody")
+  .next(format!(
+    "Whoever ordered the item closes it with PATCH /items/{item_id} and state dropped, or done or merged where \
+     its work is."
+  ))
 }
 
 // A report, a review entry and an event stay as they were written (docs/api.md, Items, "Closed, never deleted").
@@ -178,30 +180,31 @@ async fn keep_report(InPath((item_id, report_id)): InPath<(i64, i64)>) -> Refusa
   Refusal::new(
     Code::RecordKept,
     format!(
-      "Report {report_id} of item {item_id} is kept as it was written: nobody may change or delete it. Say what \
-       changed in a new report, POST /items/{item_id}/reports."
+      "Report {report_id} of item {item_id} is kept as it was written: nobody may change or delete it."
     ),
   )
+  .who_may("nobody")
+  .next(format!("Say what changed in a new report, POST /items/{item_id}/reports."))
 }
 
 async fn keep_review(InPath((item_id, review_id)): InPath<(i64, i64)>) -> Refusal {
   Refusal::new(
     Code::RecordKept,
     format!(
-      "Review entry {review_id} of item {item_id} is kept as it was written: nobody may change or delete it. Say \
-       what changed in a new entry, POST /items/{item_id}/reviews."
+      "Review entry {review_id} of item {item_id} is kept as it was written: nobody may change or delete it."
     ),
   )
+  .who_may("nobody")
+  .next(format!("Say what changed in a new entry, POST /items/{item_id}/reviews."))
 }
 
 async fn keep_event(InPath(event_id): InPath<i64>) -> Refusal {
   Refusal::new(
     Code::RecordKept,
-    format!(
-      "Event {event_id} is the service's own record of a change: nobody may change or delete it. A change is told \
-       by the event its own write makes."
-    ),
+    format!("Event {event_id} is the service's own record of a change: nobody may change or delete it."),
   )
+  .who_may("nobody")
+  .next("Make the change itself; the event its own write makes tells it.")
 }
 
 async fn notes(

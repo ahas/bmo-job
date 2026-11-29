@@ -270,7 +270,7 @@ pub struct ItemsRelabel {
 }
 
 /// What a change of several items' labels came to: the items changed, as they now stand, and each item refused,
-/// with the code and sentence its own change would have been refused in.
+/// in the refusal its own change would have been refused in.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ItemsRelabeled {
@@ -285,4 +285,10 @@ pub struct ItemRefused {
   pub item_id: i64,
   pub code: String,
   pub error: String,
+  /// Who may make the change refused; left out where the refusal names nobody.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub who_may: Option<String>,
+  /// The step the caller takes instead; left out where there is none.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub next: Option<String>,
 }

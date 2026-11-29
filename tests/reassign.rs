@@ -365,7 +365,7 @@ async fn an_item_is_never_deleted_and_a_kept_record_refuses_every_change() {
     .await
     .unwrap();
   let asked = [
-    (reqwest::Method::DELETE, format!("/items/{}", item.id), "closes it with"),
+    (reqwest::Method::DELETE, format!("/items/{}", item.id), "is never deleted"),
     (
       reqwest::Method::DELETE,
       format!("/items/{}/reports/{}", item.id, report.id),
@@ -391,6 +391,13 @@ async fn an_item_is_never_deleted_and_a_kept_record_refuses_every_change() {
 
     assert_eq!((status.as_u16(), body["code"].as_str()), (422, Some("record-kept")), "{method} {path}");
     assert!(body["error"].as_str().unwrap().contains(says), "{method} {path}: {body}");
+    assert_eq!(body["whoMay"], "nobody", "{method} {path}");
+    assert!(
+      body["next"]
+        .as_str()
+        .is_some_and(|next| next.contains("/items/") || next.contains("event")),
+      "{body}"
+    );
   }
 
   assert_eq!(client.item(item.id).await.unwrap().state, ItemState::Open, "the item stands");

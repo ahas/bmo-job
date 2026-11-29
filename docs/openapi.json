@@ -71,13 +71,27 @@
         ]
       },
       "Error": {
-        "description": "A refusal or failure: a code for a machine and one English sentence for a person.",
+        "description": "A refusal or failure: a code for a machine, one English sentence for a person, and where there is one to say,\nwho may do what was refused and the step the caller takes instead.",
         "properties": {
           "code": {
             "type": "string"
           },
           "error": {
             "type": "string"
+          },
+          "next": {
+            "description": "The step the caller takes instead; left out where there is none.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "whoMay": {
+            "description": "Who may do what was refused; left out where the refusal names nobody.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -571,6 +585,20 @@
           "itemId": {
             "format": "int64",
             "type": "integer"
+          },
+          "next": {
+            "description": "The step the caller takes instead; left out where there is none.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "whoMay": {
+            "description": "Who may make the change refused; left out where the refusal names nobody.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -621,7 +649,7 @@
         "type": "object"
       },
       "ItemsRelabeled": {
-        "description": "What a change of several items' labels came to: the items changed, as they now stand, and each item refused,\nwith the code and sentence its own change would have been refused in.",
+        "description": "What a change of several items' labels came to: the items changed, as they now stand, and each item refused,\nin the refusal its own change would have been refused in.",
         "properties": {
           "changed": {
             "items": {

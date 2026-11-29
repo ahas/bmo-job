@@ -30,8 +30,8 @@ pub enum ToolFailure {
 }
 
 impl ToolFailure {
-  /// The failure as the tool error's content: the status, code and sentence the service answered, or the
-  /// sentence saying why nothing answered.
+  /// The failure as the tool error's content: the status and the refusal the service answered, its code, sentence
+  /// and, where it names them, who may and the next step; or the sentence saying why nothing answered.
   pub fn content(&self) -> Value {
     match self {
       Self::Arguments(why) => json!({ "code": "bad-request", "error": why }),
@@ -39,7 +39,14 @@ impl ToolFailure {
         status,
         answer: Some(answer),
         ..
-      }) => json!({ "status": status, "code": answer.code, "error": answer.error }),
+      }) => {
+        let mut content = json!({ "status": status });
+        content
+          .as_object_mut()
+          .expect("the content is an object")
+          .extend(json!(answer).as_object().cloned().unwrap_or_default());
+        content
+      }
       Self::Client(failure @ ClientFailure::Answered { status, .. }) => {
         json!({ "status": status, "error": failure.to_string() })
       }

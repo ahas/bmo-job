@@ -20,7 +20,10 @@ async fn every_route_takes_the_token() {
   let refused = wrong.health().await.expect_err("the wrong token");
   assert_eq!((refused.status(), refused.code()), (Some(401), Some("unauthorized")));
   let bare = reqwest::get(format!("{}/items", service.url)).await.expect("answered");
-  assert_eq!(refusal(bare).await, (401, "unauthorized".to_owned()));
+  assert_eq!(bare.status().as_u16(), 401);
+  let body: ErrorBody = bare.json().await.expect("a refusal in the error shape");
+  assert_eq!(body.code, "unauthorized");
+  assert!(body.next.as_deref().is_some_and(|next| next.contains("Bearer")), "{body:?}");
 
   let health: Health = service.client().health().await.expect("ready");
   assert_eq!((health.ready, health.reason, health.version.as_str()), (true, None, bmo_job::VERSION));

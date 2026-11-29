@@ -38,7 +38,7 @@ pub enum ClientFailure {
   #[error("the job service answered {status}: {}", answer.as_ref().map_or(body.as_str(), |answer| answer.error.as_str()))]
   Answered {
     status: u16,
-    answer: Option<ErrorBody>,
+    answer: Option<Box<ErrorBody>>,
     body: String,
   },
   /// The answer was not of the route's shape.
@@ -47,15 +47,20 @@ pub enum ClientFailure {
 }
 
 impl ClientFailure {
-  /// The code the service refused with, where it answered one.
-  pub fn code(&self) -> Option<&str> {
+  /// The refusal the service answered, where it answered one in the error shape.
+  pub fn refusal(&self) -> Option<&ErrorBody> {
     match self {
       Self::Answered {
         answer: Some(answer),
         ..
-      } => Some(&answer.code),
+      } => Some(answer),
       _ => None,
     }
+  }
+
+  /// The code the service refused with, where it answered one.
+  pub fn code(&self) -> Option<&str> {
+    self.refusal().map(|answer| answer.code.as_str())
   }
 
   /// The status the service answered with, where it answered.
@@ -466,7 +471,7 @@ async fn expected(response: Response, statuses: &[StatusCode]) -> Result<Respons
   let body = response.text().await.unwrap_or_default();
   Err(ClientFailure::Answered {
     status,
-    answer: serde_json::from_str(&body).ok(),
+    answer: serde_json::from_str(&body).ok().map(Box::new),
     body,
   })
 }
