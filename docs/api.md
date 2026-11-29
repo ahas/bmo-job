@@ -205,7 +205,8 @@ dots, underscores and hyphens.
   nobody may change or delete one: a `PATCH`, `PUT` or `DELETE` of `/items/{itemId}/reports/{reportId}`,
   `/items/{itemId}/reviews/{reviewId}` or `/events/{eventId}` is answered 422 `record-kept`, the sentence saying so
   and naming the next step, a new report or a new entry that says what changed.
-- **These refusals are not in the OpenAPI document or the clients:** they answer a call no caller is given to make.
+- **These routes are not in the OpenAPI document, and the clients make no call of them:** they answer a call no
+  caller is given to make. The clients' codes carry `record-kept`, so a caller that makes one reads the refusal.
 - **Letting a scope go is the one road by which an item leaves the store** (Scopes).
 
 ## Label values

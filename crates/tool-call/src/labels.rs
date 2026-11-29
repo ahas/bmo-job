@@ -45,7 +45,8 @@ impl Named {
     }
   }
 
-  /// The numbers of the items named, read from the job service where they are named by a title or a label.
+  /// The numbers of the items named, read from the job service where they are named by a title or a label; a label
+  /// carried by more waiting items than one change takes is refused whole, saying how many.
   pub async fn ids(&self, service: &Service) -> Result<Vec<i64>, Refused> {
     match self {
       Self::One(said) => {
@@ -55,19 +56,37 @@ impl Named {
       }
       Self::Several(ids) => Ok(ids.clone()),
       Self::Waiting(label) => {
-        let query = [
-          ("state", WAITING_STATES.to_owned()),
-          ("label", label.clone()),
-          ("limit", MOST.to_string()),
-        ];
-        let page = get(service, "/items", &query).await?;
-        let ids: Vec<i64> = page
-          .get("items")
-          .and_then(Value::as_array)
-          .into_iter()
-          .flatten()
-          .filter_map(|item| item.get("id").and_then(Value::as_i64))
-          .collect();
+        let mut ids: Vec<i64> = Vec::new();
+
+        // Every page is read, so a label carried by more items than one call changes is said, never left silent.
+        loop {
+          let mut query = vec![
+            ("state", WAITING_STATES.to_owned()),
+            ("label", label.clone()),
+            ("limit", MOST.to_string()),
+          ];
+
+          if let Some(last) = ids.last() {
+            query.push(("after", last.to_string()));
+          }
+
+          let page = get(service, "/items", &query).await?;
+          let read: Vec<i64> = page
+            .get("items")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|item| item.get("id").and_then(Value::as_i64))
+            .collect();
+          let more = page.get("more").and_then(Value::as_bool).unwrap_or(false);
+          let ended = read.is_empty();
+
+          ids.extend(read);
+
+          if !more || ended {
+            break;
+          }
+        }
 
         if ids.is_empty() {
           return Err(Refused::unanswered(format!(
@@ -75,10 +94,22 @@ impl Named {
           )));
         }
 
+        if ids.len() > MOST {
+          return Err(Refused::unanswered(too_many(label, ids.len())));
+        }
+
         Ok(ids)
       }
     }
   }
+}
+
+/// The refusal of a label more waiting items carry than one change takes: nothing is changed, and the next step.
+pub fn too_many(label: &str, count: usize) -> String {
+  format!(
+    "{count} waiting items carry {label}, more than the {MOST} one change takes, so nothing was changed. Narrow the \
+     label to fewer items, or name the items by their numbers, {MOST} at most a call"
+  )
 }
 
 /// The keys a change sets and takes off, each a text or null; a change naming none, or a value of another kind, is

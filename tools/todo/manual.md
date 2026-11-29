@@ -83,7 +83,8 @@ value is set to it, a key given `null` is taken off, and every label it does not
 
 - `item`: one item, by its number or title.
 - `items`: several items, by their numbers, at most 200.
-- `waiting`: every waiting item (`draft`, `open` or `held`) carrying this label, `key` or `key=value`, at most 200.
+- `waiting`: every waiting item (`draft`, `open` or `held`) carrying this label, `key` or `key=value`. Where more
+  than 200 carry it, the call is refused with their count and nothing changes.
 
 `labels` (required): the keys to change, e.g. `agent`, `model`, `role`, or `repositories`, every repository a change
 reaches joined with commas.
@@ -122,6 +123,7 @@ An answer with `isError: true` is a refusal; its text says why.
 | `item-frozen` | A lease holds that field fixed; the text names the holder and the reason. Nobody changes it while the lease stands. Where a job runs it and the owner asked for the move, use `bmo/job_reassign`; otherwise leave the item until the lease ends. |
 | `name one of item, items or waiting` | Pass exactly one of them. |
 | `labels names no key` | Pass `labels` with at least one key, set to a value or to `null`. |
+| `<n> waiting items carry ..., more than the 200 one change takes` | Nothing changed. Narrow the label, e.g. `key=value` in place of `key`, or name the items by their numbers, 200 at most a call. |
 | `no waiting item carries ...` | Nothing matched. Read `bmo/todo_list` with `all: true` and name the items. |
 | `conflict` | The item's state does not allow it. Read it with `bmo/todo_show` and act on its state. |
 | `the job service records an approval and moves nothing back` | Pass no `unapprove`. To stop the work, say so on the item with `bmo/todo_append`. |

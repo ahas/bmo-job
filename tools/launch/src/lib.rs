@@ -4,12 +4,12 @@
 //! (`tool_call::reassign`).
 
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use tool_call::reassign::{Move, Reach, reassign};
 use tool_call::{
-  Answer, Handed, agency_service, call_back, entry_name, item_named, job_service, read_handed,
-  result_failed, result_structured, result_text, turn_agent, turn_room, write_answer,
+  Answer, Handed, agency_service, call_back, entry_name, job_service, read_handed, result_failed,
+  result_structured, result_text, turn_agent, turn_room, write_answer,
 };
 
 /// The entries this executable answers, as its manifest declares them.
@@ -18,7 +18,8 @@ pub const ENTRIES: [&str; 2] = ["search", "job_reassign"];
 /// An item's work moved.
 #[derive(Debug, Deserialize)]
 pub struct ReassignArgs {
-  pub item: String,
+  /// The item's number: stopping a job cannot be undone, so a move names its item exactly, never by its title.
+  pub item: Value,
   #[serde(default)]
   pub agent: Option<String>,
   #[serde(default)]
@@ -30,6 +31,25 @@ pub struct ReassignArgs {
 }
 
 impl ReassignArgs {
+  /// The item's number, given as a number or as its digits with or without a leading `#`; a title is refused with
+  /// the next step.
+  pub fn item_number(&self) -> Result<i64, String> {
+    let number = match &self.item {
+      Value::Number(number) => number.as_i64(),
+      Value::String(said) => said.trim().trim_start_matches('#').parse().ok(),
+      _ => None,
+    };
+
+    number.filter(|number| *number > 0).ok_or_else(|| {
+      format!(
+        "job_reassign names its item by its number, and {} is none: stopping a job cannot be undone, so the item is \
+         named exactly, never by a title. Find its number with bmo/todo_list or bmo/todo_show and call again; \
+         nothing was stopped or changed",
+        self.item
+      )
+    })
+  }
+
   /// Where the work moves, and why.
   pub fn moved(&self) -> Move {
     Move {
@@ -157,7 +177,7 @@ async fn search(handed: &Handed) -> Answer {
   }
 }
 
-// The move made for the session's agent, the one whose turn carries the owner's word.
+// The move made for the session record's holder, the supervisor whose turn carries the owner's word.
 async fn job_reassign(handed: &Handed) -> Answer {
   let args: ReassignArgs = match serde_json::from_value(handed.arguments.clone()) {
     Ok(args) => args,
@@ -169,6 +189,11 @@ async fn job_reassign(handed: &Handed) -> Answer {
     return Answer::refusal(why);
   }
 
+  let number = match args.item_number() {
+    Ok(number) => number,
+    Err(why) => return Answer::refusal(why),
+  };
+
   let (job, agency) = match (job_service(&handed.session), agency_service(&handed.session)) {
     (Ok(job), Ok(agency)) => (job, agency),
     (Err(why), _) | (_, Err(why)) => {
@@ -177,11 +202,13 @@ async fn job_reassign(handed: &Handed) -> Answer {
       ));
     }
   };
-  let item = match item_named(&job, &args.item).await {
+  let item = match tool_call::get(&job, &format!("/items/{number}"), &[]).await {
     Ok(item) => item,
     Err(why) => return Answer::refusal(why),
   };
-  let agent = turn_agent(&handed.session).unwrap_or_default();
+  // The agent is the record's holder, the supervisor the host issued the session for, never a name an argument or a
+  // variable could carry.
+  let agent = handed.session.holder_name.clone();
   let reach = Reach {
     job: &job,
     agency: &agency,

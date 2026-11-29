@@ -557,6 +557,20 @@ async fn job_reassign(item: String, moved: tool_call::reassign::Move) -> ExitCod
     eprintln!("reassign: refused — {why}");
     ExitCode::FAILURE
   };
+  // A harness's shell, and a job's run within it, may set any variable it likes, the agent's name among them: the
+  // verb is a person's shell's alone, and a supervisor moves work through its hosted entry, whose agent is the
+  // record's holder.
+  if let Some(variable) = ["CLAUDE_PID", "BMO_RUN_NAME"]
+    .into_iter()
+    .find(|name| std::env::var(name).is_ok_and(|value| !value.trim().is_empty()))
+  {
+    return refused(&format!(
+      "this shell is a harness's or a job's ({variable} is set), and its variables can name any agent: a supervisor \
+       moves work with its hosted bmo/job_reassign, in the turn that carries the owner's word; nothing was stopped or \
+       changed"
+    ));
+  }
+
   let Some(number) = numbered(&item) else {
     return refused(&format!("{item:?} is not an item number"));
   };

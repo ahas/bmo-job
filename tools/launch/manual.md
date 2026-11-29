@@ -36,14 +36,15 @@ Moves an item's work to another agent, model or role in one call: stops its job,
 open for its next launch. A job is stopped only on the owner's word, so call this only in the turn that carries it:
 the agency refuses the stop in any other turn.
 
-- `item` (required): the item's number or title.
+- `item` (required): the item's number. A title is refused: stopping a job cannot be undone, so find the number
+  with `bmo/todo_list` or `bmo/todo_show` first.
 - `agent`, `model`, `role`: where the work moves; name at least one. A `model` with no `agent` takes the item's
   `agent` label off, since an agent label stands over a model label.
 - `reason`: one line, the stopped job's report and the note's words; default: `Moved on the owner's word`.
 
 ```
-bmo use bmo/job_reassign --json '{"item": "<id>", "model": "<model>", "reason": "The owner moved it to <model>."}'
-bmo use bmo/job_reassign --json '{"item": "<id>", "agent": "<agent>"}'
+bmo use bmo/job_reassign --json '{"item": <id>, "model": "<model>", "reason": "The owner moved it to <model>."}'
+bmo use bmo/job_reassign --json '{"item": <id>, "agent": "<agent>"}'
 ```
 
 The answer is one line a step: `Stopped job #<job>.` where one ran, `Item #<id> now carries <key>=<value>, …`, and
@@ -56,6 +57,7 @@ An answer with `isError: true` is a refusal; its text says why, who may act and 
 
 | Refusal | What to do |
 |---|---|
+| `job_reassign names its item by its number` | Find the number with `bmo/todo_list` or `bmo/todo_show`, and pass it. |
 | `name where the work moves` | Pass `agent`, `model` or `role`. |
 | `item #<id> is done` (or `dropped`, `merged`) | Its work stays where it ran; nobody moves it. File the work left with `bmo/todo_add`. |
 | `not-owner` / `no-turn` | Only the owner's word stops a job, and this turn does not carry it; nothing changed. Ask the owner, and call again in the turn that carries his word. |

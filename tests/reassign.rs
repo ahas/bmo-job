@@ -14,11 +14,12 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use bmo_job::todo_cli::{SetArgs, set};
 use bmo_job_client::{
-  Frozen, ItemChange, ItemState, JobClient, LeaseAsk, LeaseWait, NewReport, NewReview, ReportKind,
+  Frozen, ItemChange, ItemState, JobClient, LeaseAsk, LeaseWait, NewItem, NewReport, NewReview, ReportKind,
   ReviewKind, WaitQuery,
 };
 use serde_json::{Value, json};
 use tool_call::Service as Reached;
+use tool_call::labels;
 use tool_call::reassign::{DEFAULT_REASON, Move, Reach, reassign};
 
 use support::{Service, TOKEN};
@@ -393,4 +394,86 @@ async fn an_item_is_never_deleted_and_a_kept_record_refuses_every_change() {
   }
 
   assert_eq!(client.item(item.id).await.unwrap().state, ItemState::Open, "the item stands");
+}
+
+#[tokio::test]
+async fn an_item_leased_with_nothing_fixed_says_who_holds_it() {
+  let service = Service::start().await;
+  let client = service.client();
+  let item = service.open_item("todo", "held by a harness").await;
+  let ask = LeaseAsk {
+    queue_name: "todo".to_owned(),
+    holder_name: "a-harness".to_owned(),
+    ttl_ms: 60_000,
+    assignee_name: None,
+    item_id: Some(item.id),
+    frozen: None,
+  };
+  client.take_lease(&ask, &LeaseWait { wait_ms: None }).await.unwrap().expect("leased");
+  let agency = agency(stopping((StatusCode::OK, json!({})))).await;
+  let job = reached(&service);
+  let reach = Reach {
+    job: &job,
+    agency: &agency,
+    agent: AGENT,
+  };
+  let read = tool_call::get(&job, &format!("/items/{}", item.id), &[]).await.unwrap();
+
+  let lines = reassign(reach, &read, &to_model("new")).await.expect("moved");
+
+  assert_eq!(
+    lines.last().map(String::as_str),
+    Some("It stays leased by a-harness until that lease ends.")
+  );
+}
+
+#[tokio::test]
+async fn a_label_more_waiting_items_carry_than_one_change_takes_is_refused_with_their_count() {
+  let service = Service::start_unattended(&["lane=wide"]).await;
+  let client = service.client();
+  let mut ids = Vec::new();
+  for number in 0..=labels::MOST {
+    let raised = client
+      .create_item(&NewItem {
+        title: format!("wide work {number}"),
+        brief: "one of many".to_owned(),
+        queue_name: "todo".to_owned(),
+        labels: BTreeMap::from([("lane".to_owned(), "wide".to_owned())]),
+        ..NewItem::default()
+      })
+      .await
+      .unwrap();
+    ids.push(raised.id);
+  }
+  let job = reached(&service);
+  let wide = SetArgs {
+    waiting: Some("lane=wide".to_owned()),
+    set: vec!["model=new".to_owned()],
+    ..SetArgs::default()
+  };
+
+  let refused = set(&job, &wide).await.expect_err("refused");
+
+  assert_eq!(refused, labels::too_many("lane=wide", labels::MOST + 1));
+  assert!(!client.item(ids[0]).await.unwrap().labels.contains_key("model"), "nothing changed");
+}
+
+#[test]
+fn the_shell_verb_refuses_a_harness_s_shell_and_a_job_s_run_before_anything_is_asked() {
+  for variable in ["CLAUDE_PID", "BMO_RUN_NAME"] {
+    let ran = std::process::Command::new(env!("CARGO_BIN_EXE_bmo-job"))
+      .args(["job", "reassign", "12", "--model", "m"])
+      .env_remove("CLAUDE_PID")
+      .env_remove("BMO_RUN_NAME")
+      .env(variable, "4242")
+      .env("BMO_JOB_URL", "http://127.0.0.1:9")
+      .env("BMO_JOB_TOKEN", TOKEN)
+      .stdin(std::process::Stdio::null())
+      .output()
+      .expect("the command runs");
+    let said = String::from_utf8_lossy(&ran.stderr);
+
+    assert_eq!(ran.status.code(), Some(1), "{variable}: {said}");
+    assert!(said.contains(variable) && said.contains("bmo/job_reassign"), "{variable}: {said}");
+  }
 }

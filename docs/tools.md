@@ -52,7 +52,8 @@
   null taken off, every other key standing, so `agent`, `model`, `role` and `repositories`, the comma-joined list
   of every repository a change reaches, are set the same way. It changes one item, named by its number or title;
   several, by their numbers; or every waiting one, `draft`, `open` or `held`, carrying a label `key` or
-  `key=value`, at most 200. Each item changes or is refused on its own, and the answer is a line for each: the item
+  `key=value`. A label more than 200 waiting items carry, more than one change takes, is refused whole with their
+  count and the next step, nothing changed, so no item is left unchanged unsaid. Each item changes or is refused on its own, and the answer is a line for each: the item
   and its labels as they now stand, or why it was refused with the next step. An item a running job's lease holds
   fixed is refused, since what a job was launched with changes only once it has stopped: moving its work is
   `bmo/job_reassign`.
@@ -76,10 +77,13 @@
 
 - **`bmo/job_reassign`** moves an item's work to another agent, model or role in one call, on the owner's word.
   A job is stopped only on the owner's word: nothing in the job service or its tools stops one by itself, and this
-  entry is the supervisor's explicit call, made in the turn that carries that word. It reads the item; a finished
+  entry is the supervisor's explicit call, made in the turn that carries that word. It names the item by its number
+  alone, since a stop cannot be undone: a title is refused with the next step, finding the number with
+  `bmo/todo_list`. The agent it acts for is the session record's holder, never a name an argument or a variable
+  carries. It reads the item; a finished
   one, `done`, `dropped` or `merged`, is refused, its work staying where it ran. It then stops the item's job that
   is starting, running or under review, read from the agency's jobs by the item, through the agency's job stop for
-  the session's agent, with the call's reason as the job's report; the agency stops it only where every message of
+  that agent, with the call's reason as the job's report; the agency stops it only where every message of
   the turn is the owner's, and its refusal, `no-turn` or `not-owner`, ends the call with nothing changed. Once no
   job holds the item, its labels are merged as `bmo/todo_set` merges them: `agent`, `model` and `role` where named,
   and, where a model is named and no agent, the `agent` label taken off, since an agent label stands over a model

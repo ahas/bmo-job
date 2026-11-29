@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use launch_tool::{ENTRIES, SearchArgs, key_of, options_of, question_of};
+use launch_tool::{ENTRIES, ReassignArgs, SearchArgs, key_of, options_of, question_of};
 
 fn manifest() -> toml::Table {
   let text = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("tool.toml")).unwrap();
@@ -78,4 +78,23 @@ fn a_searches_options_carry_what_it_names() {
 
   assert_eq!(options_of(&args).as_deref(), Some("shape: a table; period: the last year"));
   assert_eq!(options_of(&SearchArgs::default()), None);
+}
+
+#[test]
+fn a_reassignment_names_its_item_by_its_number_and_never_by_a_title() {
+  let args = |item: serde_json::Value| ReassignArgs {
+    item,
+    agent: None,
+    model: Some("m".to_owned()),
+    role: None,
+    reason: None,
+  };
+
+  assert_eq!(args(serde_json::json!(12)).item_number(), Ok(12));
+  assert_eq!(args(serde_json::json!("#12")).item_number(), Ok(12));
+
+  let refused = args(serde_json::json!("repair the queue")).item_number().expect_err("a title");
+
+  assert!(refused.contains("bmo/todo_list"), "{refused}");
+  assert!(refused.contains("nothing was stopped or changed"), "{refused}");
 }

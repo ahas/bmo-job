@@ -207,7 +207,7 @@ pub async fn reassign(reach: Reach<'_>, item: &Value, moved: &Move) -> Result<Ve
   lines.push(match stands.as_str() {
     "open" => "It is open for its next launch.".to_owned(),
     "draft" => "It is a draft and waits for an approval first.".to_owned(),
-    "leased" => "It stays leased until that lease ends.".to_owned(),
+    "leased" => format!("It stays leased by {} until that lease ends.", holder(reach.job, &changed).await),
     other => format!("It stands {other}."),
   });
 
@@ -218,6 +218,20 @@ pub async fn reassign(reach: Reach<'_>, item: &Value, moved: &Move) -> Result<Ve
   }
 
   Ok(lines)
+}
+
+/// Who holds the lease standing on an item, as the job service names the lease's holder.
+async fn holder(service: &Service, item: &Value) -> String {
+  let Some(lease) = item.get("leaseId").and_then(Value::as_i64) else {
+    return "nobody named".to_owned();
+  };
+
+  get(service, &format!("/leases/{lease}"), &[])
+    .await
+    .ok()
+    .and_then(|lease| lease.get("holderName").and_then(Value::as_str).map(str::to_owned))
+    .filter(|holder| !holder.is_empty())
+    .unwrap_or_else(|| format!("lease #{lease}'s holder"))
 }
 
 /// An item's assignment labels as one line, `key=value` each of those it carries.

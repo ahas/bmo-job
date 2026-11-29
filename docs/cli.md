@@ -391,7 +391,11 @@ owner's word, and nothing else in this unit stops one.
   `--model` and `--role`, the labels the work moves to; a `--model` with no `--agent` takes the item's `agent`
   label off. `--reason` is the stopped job's report and the note's words, `Moved on the owner's word` where it is
   left out.
-- **Who it acts for.** The agent is the run's `BMO_TURN_AGENT`; a shell with none is refused before anything is
+- **Whose shell it runs in.** A person's alone. A harness's shell, one whose environment names `CLAUDE_PID`, and
+  a job's run, one naming `BMO_RUN_NAME`, are refused before anything is asked, since such a shell sets any
+  variable it likes, an agent's name among them: a supervisor moves work with its hosted `bmo/job_reassign`, in
+  the turn that carries the owner's word, where the agent is the session record's holder.
+- **Who it acts for.** The agent is the shell's `BMO_TURN_AGENT`; a shell with none is refused before anything is
   asked. The agency stops the job only in that agent's turn where every message is the owner's.
 - **Where it reaches.** The job service as `bmo-job todo` reaches it (below); the agency at `BMO_AGENCY_URL`, or the
   control port and token in `env/agency.env` under the data root, `BMO_DATA_DIR`.
@@ -400,7 +404,7 @@ owner's word, and nothing else in this unit stops one.
   | What happened | Standard output | Standard error | Exit |
   |---|---|---|---|
   | The work moved | One line a step: the job stopped, the labels as they now stand, and where the item waits | | 0 |
-  | It was refused: no target, a finished item, a job the agency would not stop, a lease holding the labels fixed, or a service not reached | | `reassign: refused —`, why, who may act and the next step | 1 |
+  | It was refused: a harness's shell or a job's run, no target, a finished item, a job the agency would not stop, a lease holding the labels fixed, or a service not reached | | `reassign: refused —`, why, who may act and the next step | 1 |
 
 ## `bmo-job todo`
 
@@ -411,7 +415,7 @@ The worker's run already names the job service in `BMO_JOB_URL` and its token in
 | `--done <item> [--report <text>] [--unfinished <text>]` | Leaves the run's account of the finished work on the item: `--report` kept as a `final` report and `--unfinished` as a `held` one through `POST /items/{itemId}/reports`, the `held` one with the label `account` at `unfinished`, which tells the unfinished note from a hold's reason and a `--stop-here` account, both `held` reports with no labels. It moves no state: the item is done once whoever ordered the work takes it — its review, or, for an item whose commit waits on main for its repository's batch deployment (a label `close-phase:<repository>` reading `waiting-batch`, 「`bmo-job job close`」), whoever puts every such commit live. The verb prints one line saying what the item waits on: `deployment` with `commit`, the commit its label `close-commit` names, and `commits`, each waiting repository with its commit, `review`, or `orderer` |
 | `--stop-here <item> --report <text>` | Leaves the run's account on the item as a `held` report, for the run that picks the work up: what is finished and where the next run goes on. It moves no state; holding the item is its orderer's |
 | `--next <item> --step <words> [--after <item>:<repository>]` | Adds one step behind the item's plan, for a later stage of the same item: what is left once the stage under way has done all it can. `--after` names the item whose commit must first stand on the main branch of that repository, so the step waits on that work without the run waiting on it (docs/api.md, "Work orders and tasks"). Where the item has no work order, the work under way becomes its first step, titled `The work of the brief that waits on nothing`. It prints the step's task |
-| `set <item>… [--label <key>=<value>]… [--unset <key>]…` or `set --waiting <key>[=<value>] …` | Sets and takes off labels through `PATCH /items`, a merge: each `--label` set, each `--unset` taken off, every other label standing, `repositories` among them. It changes the items named by their numbers, or with `--waiting` every `draft`, `open` or `held` item carrying that label, at most 200. It prints each item changed as JSON, then each refused as `itemId`, `code`, `error` and `next`, the step that mends it, and ends 1 where any was refused. An item a running job's lease holds fixed is refused: moving its work is `bmo-job job reassign` |
+| `set <item>… [--label <key>=<value>]… [--unset <key>]…` or `set --waiting <key>[=<value>] …` | Sets and takes off labels through `PATCH /items`, a merge: each `--label` set, each `--unset` taken off, every other label standing, `repositories` among them. It changes the items named by their numbers, or with `--waiting` every `draft`, `open` or `held` item carrying that label; a label more than 200 such items carry is refused whole with their count, nothing changed. It prints each item changed as JSON, then each refused as `itemId`, `code`, `error` and `next`, the step that mends it, and ends 1 where any was refused. An item a running job's lease holds fixed is refused: moving its work is `bmo-job job reassign` |
 | `--add --title <words> --judgement <words> --raised-by <item> [--repository <name>[,<name>]]… [--from-todo <id>:<strand>[,<id>:<strand>]]` | Raises a draft in the queue and scope of the item it was raised from, the judgement as its brief, the first `--repository` as its assignee (the repository its work is in), else the assignee of the item it was raised from, and `--from-todo` as its label `from-todo`, and prints it. Where its work spans two repositories or more, named by `--repository` given again or by names joined with commas, the whole list, in the order given and each name once, is its label `repositories`, joined with commas |
 
 - **`--by <name>`** names who writes it: the run's `BMO_TURN_AGENT` where left out, then `USER`.

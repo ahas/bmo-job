@@ -4,8 +4,9 @@
   "required": ["item"],
   "properties": {
     "item": {
-      "type": "string",
-      "description": "The item, by its number or title."
+      "type": "integer",
+      "format": "int64",
+      "description": "The item's number, never its title: stopping a job cannot be undone. Find it with bmo/todo_list."
     },
     "agent": {
       "type": ["string", "null"],
