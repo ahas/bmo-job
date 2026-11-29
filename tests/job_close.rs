@@ -478,36 +478,6 @@ fn a_close_checks_since_main_merges_and_leaves_the_commit_waiting_for_the_batch(
   assert_eq!(told, vec![Standing::Testing, Standing::WaitingBatch(closable.head.clone())]);
 }
 
-// A checkout whose declaration names no deploy root waits all the same, and the close says that no batch
-// deployment puts its commit live: the testbed deploys nothing of it.
-#[test]
-fn a_close_in_a_checkout_naming_no_deploy_root_says_no_batch_deployment_puts_it_live() {
-  for declaration in [None, Some("testbed = 0\nname = \"the-test\"\n\n[deploy]\nlink = \"deploy\"\n")] {
-    let closable = closable();
-
-    match declaration {
-      Some(text) => fs::write(closable.repo.path().join("testbed.toml"), text).expect("the declaration"),
-      None => fs::remove_file(closable.repo.path().join("testbed.toml")).expect("no declaration"),
-    }
-
-    let (testbed, _) = testbed_at(closable.data.path());
-    let (closed, told) =
-      told_close(closable.repo.path(), closable.data.path(), "Land the second page", None, &testbed);
-    let lines = closed.expect("merged");
-    let head = &closable.head[..12];
-
-    assert_eq!(
-      lines[lines.len() - 2..],
-      [
-        format!("waiting for the batch deployment: {head} stands on origin/main"),
-        "no batch deployment puts it live: this checkout's testbed.toml names no [deploy] root, so the testbed deploys nothing of it until one is declared".to_owned(),
-      ],
-      "{declaration:?}"
-    );
-    assert_eq!(told.last(), Some(&Standing::WaitingBatch(closable.head.clone())), "{declaration:?}");
-  }
-}
-
 #[test]
 fn a_close_runs_no_suite_and_reads_a_skip_reason_for_its_language_alone() {
   let closable = closable();
@@ -849,17 +819,14 @@ fn a_foreign_record_falls_back_to_the_job_s_own_base_for_a_commit_already_on_mai
   platform_record_at(data.path(), FOREIGN);
 
   let (testbed, calls) = testbed_at(data.path());
-  let lines = run_close(repo.path(), data.path(), "Land the second page", None, &testbed).expect("waiting");
+  let lines = run_close(repo.path(), data.path(), "Land the second page", None, &testbed).expect("on main");
   let range = format!("the range is {}..{}", &head[..12], &head[..12]);
 
   assert!(
     lines.iter().any(|line| line.contains(&FOREIGN[..12]) && line.contains(&range)),
     "{lines:?}"
   );
-  assert!(
-    lines.iter().any(|line| line.starts_with("waiting for the batch deployment: ")),
-    "{lines:?}"
-  );
+  assert!(lines.iter().any(|line| line.starts_with("on main: ")), "{lines:?}");
   assert_eq!(
     fs::read_to_string(calls).expect("the testbed stand-in's calls"),
     format!("check --since {head}\n")
@@ -879,12 +846,9 @@ fn a_foreign_record_does_not_read_an_earlier_hangul_commit_as_the_job_s_own() {
   platform_record_at(data.path(), FOREIGN);
 
   let (testbed, _calls) = testbed_at(data.path());
-  let lines = run_close(repo.path(), data.path(), "Land the second page", None, &testbed).expect("waiting");
+  let lines = run_close(repo.path(), data.path(), "Land the second page", None, &testbed).expect("on main");
 
-  assert!(
-    lines.iter().any(|line| line.starts_with("waiting for the batch deployment: ")),
-    "{lines:?}"
-  );
+  assert!(lines.iter().any(|line| line.starts_with("on main: ")), "{lines:?}");
 }
 
 #[test]
@@ -902,12 +866,9 @@ fn a_record_commit_on_another_branch_is_not_taken_as_the_base() {
   platform_record_at(data.path(), &elsewhere);
 
   let (testbed, _calls) = testbed_at(data.path());
-  let lines = run_close(repo.path(), data.path(), "Land the second page", None, &testbed).expect("waiting");
+  let lines = run_close(repo.path(), data.path(), "Land the second page", None, &testbed).expect("on main");
 
-  assert!(
-    lines.iter().any(|line| line.starts_with("waiting for the batch deployment: ")),
-    "{lines:?}"
-  );
+  assert!(lines.iter().any(|line| line.starts_with("on main: ")), "{lines:?}");
   assert!(lines.iter().any(|line| line.contains(&elsewhere[..12])), "{lines:?}");
 }
 
@@ -934,32 +895,62 @@ fn an_unpushed_commit_is_merged_from_main_while_the_record_is_foreign() {
   assert_eq!(main_of(remote.path()), head);
 }
 
-// A repository whose declaration names no deployment, a base library, is never put live: the close ends on main
-// with nothing to wait for.
+// A repository with no deploy tree is never put live by a batch deployment: whether its declaration names no
+// deployment (a base library), names one with no root (a deploy tree never declared) or stands absent (an index
+// of other repositories), the close ends on main with nothing to wait for.
 #[test]
-fn a_close_in_a_repository_that_deploys_nothing_ends_on_main() {
-  let closable = closable();
+fn a_close_in_a_repository_with_no_deploy_tree_ends_on_main() {
+  for declaration in [
+    Some("testbed = 0\nname = \"the-library\"\n"),
+    Some("testbed = 0\nname = \"the-test\"\n\n[deploy]\nlink = \"deploy\"\n"),
+    None,
+  ] {
+    let closable = closable();
 
-  fs::write(closable.repo.path().join("testbed.toml"), "testbed = 0\nname = \"the-library\"\n")
-    .expect("the declaration");
+    match declaration {
+      Some(text) => fs::write(closable.repo.path().join("testbed.toml"), text).expect("the declaration"),
+      None => fs::remove_file(closable.repo.path().join("testbed.toml")).expect("no declaration"),
+    }
 
-  let (testbed, _calls) = testbed_at(closable.data.path());
-  let (closed, told) =
-    told_close(closable.repo.path(), closable.data.path(), "Land the second page", None, &testbed);
-  let lines = closed.expect("on main");
+    let (testbed, _calls) = testbed_at(closable.data.path());
+    let (closed, told) =
+      told_close(closable.repo.path(), closable.data.path(), "Land the second page", None, &testbed);
+    let lines = closed.expect("on main");
 
-  assert_eq!(
-    lines.last().map(String::as_str),
-    Some(
-      format!(
+    assert_eq!(
+      lines.last(),
+      Some(&format!(
         "on main: {} stands on origin/main, and this repository deploys nothing",
         &closable.head[..12]
-      )
-      .as_str()
-    )
+      )),
+      "{declaration:?}"
+    );
+    assert_eq!(told, vec![Standing::Testing, Standing::Off], "{declaration:?}");
+    assert_eq!(main_of(closable.remote.path()), closable.head, "{declaration:?}");
+  }
+}
+
+// A declaration that does not read leaves unknown whether the repository deploys, so the close is refused before
+// anything is checked or pushed, naming the file.
+#[test]
+fn a_declaration_that_does_not_read_refuses_the_close_before_anything_is_checked() {
+  let closable = closable();
+  let declaration = closable.repo.path().join("testbed.toml");
+
+  fs::write(&declaration, "testbed = 0\n[deploy\n").expect("the broken declaration");
+
+  let (testbed, calls) = testbed_at(closable.data.path());
+  let (closed, told) =
+    told_close(closable.repo.path(), closable.data.path(), "Land the second page", None, &testbed);
+  let refusal = closed.expect_err("refused");
+
+  assert!(
+    refusal.starts_with(&format!("{} does not read as a declaration", declaration.display())),
+    "{refusal}"
   );
-  assert_eq!(told, vec![Standing::Testing, Standing::Off]);
-  assert_eq!(main_of(closable.remote.path()), closable.head);
+  assert!(!calls.exists(), "no check ran");
+  assert_eq!(told, vec![Standing::Off]);
+  assert_eq!(main_of(closable.remote.path()), closable.base);
 }
 
 #[test]

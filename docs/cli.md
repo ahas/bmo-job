@@ -94,6 +94,14 @@ flowchart TD
   `waiting-batch` once the commit stands on main, and `close-commit:<repository>` is that commit, written with
   `waiting-batch`. A reader of the queue tells from them an item whose work is being checked from one whose
   commit waits on main for its repository's batch deployment.
+- **Only a repository with a deploy tree waits.** A repository has one where its `testbed.toml` names a
+  `[deploy] root`, the tree the testbed's deployment puts its commits live in; the declaration is the whole
+  test, and no list of repositories stands beside it. A repository whose declaration names no `[deploy]`, names
+  one with no `root`, or that has no `testbed.toml` at all (a base library released and never put live, an
+  index of other repositories) is live at the merge: its close writes no `waiting-batch` pair, so an item whose
+  every merged repository is such waits on nothing once its review passes. A `testbed.toml` that stands but does
+  not read refuses the close before anything is checked, naming the file, since whether its repository deploys
+  cannot be told until it is mended.
 - **The repository is the name its testbed declaration gives,** the name its deployment goes by; a checkout
   whose declaration names none goes by the last part of the address of the remote its main is fetched from,
   without `.git`, and else by its directory's name.
@@ -109,7 +117,7 @@ flowchart TD
   the item then carries.
 - **A repository's pair is taken off** where its close is refused, where its check does not pass, where its push
   is refused, where the close is told to stop, where the commit is already what is deployed, and where the
-  repository deploys nothing, so an item carries it only while that repository's check runs or its commit
+  repository has no deploy tree, so an item carries it only while that repository's check runs or its commit
   waits.
 - **The item is reached as `bmo-job todo` reaches it** (「`bmo-job todo`」), and a restart is no answer. While
   the service does not answer, nothing at its address, a connection cut, a 5xx or a request left unanswered for
@@ -154,11 +162,10 @@ flowchart TD
 
   | What happened | Standard output | Standard error | Exit |
   |---|---|---|---|
-  | The check passed and the commit stands on main, its repository deploying | `merged:` with the commits, `checked:` with the check, and `waiting for the batch deployment: <commit> stands on <remote>/<main>` | | 0 |
-  | The same in a repository whose `testbed.toml` reads and declares no `[deploy]` (a base library, released and never put live) | `merged:`, `checked:`, and `on main: <commit> stands on <remote>/<main>, and this repository deploys nothing` | | 0 |
-  | The same in a checkout whose `testbed.toml` names no `[deploy] root`, or stands absent or does not read, so the testbed deploys nothing of it | `merged:`, `checked:`, `waiting for the batch deployment: <commit> stands on <remote>/<main>`, and `no batch deployment puts it live: this checkout's testbed.toml names no [deploy] root, so the testbed deploys nothing of it until one is declared` | | 0 |
+  | The check passed and the commit stands on main, its repository having a deploy tree | `merged:` with the commits, `checked:` with the check, and `waiting for the batch deployment: <commit> stands on <remote>/<main>` | | 0 |
+  | The same in a repository with no deploy tree: its `testbed.toml` names no `[deploy] root` or stands absent | `merged:`, `checked:`, and `on main: <commit> stands on <remote>/<main>, and this repository deploys nothing` | | 0 |
   | The record already names the commit as live | `this commit is already what is deployed` | | 0 |
-  | A reason, a commit message, the remote, the close line, the rebase, the check or the push refused it | | `job-close: refused —` and why | 1 |
+  | A reason, a `testbed.toml` that does not read, a commit message, the remote, the close line, the rebase, the check or the push refused it | | `job-close: refused —` and why | 1 |
   | The run was told to stop | | one line saying so | 130 |
 
 ### Several checkouts in one close
@@ -223,7 +230,8 @@ flowchart TD
   `[check] base_libraries` is pushed before that checkout; the rest go in the order given. Declarations naming one
   another in a ring are refused before anything is checked.
 - **Each repository's pair is written once its push lands:** `waiting-batch` with its commit, or taken off where
-  its repository deploys nothing, and the summing pair written again from every pair the item then carries. While
+  its repository has no deploy tree, so in a close of a repository that deploys and one that does not only the
+  first waits, and the summing pair written again from every pair the item then carries. While
   the check runs, each checked repository's pair is `testing`, all written at once.
 - **A push the remote refuses stops the close there.** Every repository pushed before it stays on its main with
   its pair; the refused one's pair, and the pairs of those after it, are taken off; the close is refused naming

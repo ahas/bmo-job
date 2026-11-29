@@ -22,7 +22,8 @@ use crate::job_close::{
 };
 
 // A checkout of the repository `name`: its first commit on its remote's main, and recorded live where it deploys;
-// its second the job's own, not yet pushed.
+// its second the job's own, not yet pushed. One that does not deploy declares a `[deploy]` naming no root, so it
+// has no deploy tree.
 struct Repo {
   repo: tempfile::TempDir,
   remote: tempfile::TempDir,
@@ -43,7 +44,7 @@ fn repo(name: &str, deploys: bool, base_libraries: &[&str]) -> Repo {
     record_at(deploy_root.path(), &base);
     format!("\n[deploy]\nroot = \"{}\"\nlink = \"deploy\"\n", deploy_root.path().display())
   } else {
-    String::new()
+    "\n[deploy]\nlink = \"deploy\"\n".to_owned()
   };
   let libraries: Vec<String> = base_libraries.iter().map(|library| format!("\"{library}\"")).collect();
 
@@ -160,8 +161,8 @@ fn standing(repository: &str, standing: Standing) -> (String, Standing) {
   (repository.to_owned(), standing)
 }
 
-// The base library is given last and pushed first; the consumer waits for its batch, the base library deploys
-// nothing and ends on main.
+// The base library is given last and pushed first; the consumer waits for its batch, the base library has no
+// deploy tree and ends on main.
 #[test]
 fn every_checkout_passing_is_pushed_base_library_first_and_each_pair_written() {
   let data = tempfile::tempdir().expect("a data root");
