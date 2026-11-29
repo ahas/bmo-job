@@ -2,7 +2,7 @@
 
 use bmo_job_client::{
   Approval, ApprovalKind, Code, EventKind, Item, ItemChange, ItemEvent, ItemHold, ItemQuery, ItemState,
-  ItemsRelabel, ItemsRelabeled, NewItem, NewReport, NoticesOff, Page, ReportKind,
+  ItemsRelabel, ItemsRelabeled, NewItem, NewReport, NoticesOff, Page, ReportKind, RunningWork,
 };
 use serde::Deserialize;
 use sqlx::sqlite::SqliteRow;
@@ -101,6 +101,7 @@ fn item_from(row: &SqliteRow) -> Result<Item, Refusal> {
     created_at: row.try_get("created_at")?,
     changed_at: row.try_get("changed_at")?,
     ended_at: row.try_get("ended_at")?,
+    running_work: None,
   })
 }
 
@@ -617,6 +618,13 @@ impl Store {
     save_item(&mut tx, &item).await?;
     told_changed(&mut tx, now, &item, previous, caller.name.as_deref()).await?;
     self.commit(tx).await?;
+
+    // The work a lease stood for runs on to its end, unless this change is its close (docs/api.md, Items, "While
+    // leased").
+    if previous == ItemState::Leased && item.state != ItemState::Done {
+      item.running_work = Some(RunningWork::RunToEnd);
+    }
+
     Ok(item)
   }
 }

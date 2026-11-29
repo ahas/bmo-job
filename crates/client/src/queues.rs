@@ -33,6 +33,10 @@ pub struct Queue {
   pub leased_count: i64,
   /// Epoch milliseconds.
   pub changed_at: i64,
+  /// On a change of a queue an item of which stands leased, what the change does to that work: `run-to-end`,
+  /// the leases standing and only the next lease waiting. Absent on every other answer and read.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub running_work: Option<crate::RunningWork>,
 }
 
 /// The cursor of the queue list, which is in name order.

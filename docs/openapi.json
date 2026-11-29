@@ -338,6 +338,17 @@
               "null"
             ]
           },
+          "runningWork": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunningWork"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "On a change of an item that stood leased, what the change does to the work its lease stands for:\n`run-to-end`, the work going on to its end and the change holding from the next lease. Absent on every\nother answer and read."
+          },
           "scope": {
             "type": [
               "string",
@@ -1647,6 +1658,17 @@
             "format": "int64",
             "type": "integer"
           },
+          "runningWork": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunningWork"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "On a change of a queue an item of which stands leased, what the change does to that work: `run-to-end`,\nthe leases standing and only the next lease waiting. Absent on every other answer and read."
+          },
           "state": {
             "$ref": "#/components/schemas/QueueState"
           }
@@ -1972,6 +1994,15 @@
           "more"
         ],
         "type": "object"
+      },
+      "RunningWork": {
+        "description": "The branch a change takes for the work running under it: the work finishes as it started and the change\nholds from the next run; the work cannot go on and is taken up again from where it stood; or the work is\nstopped, on an explicit word or for safety.",
+        "enum": [
+          "run-to-end",
+          "graceful-resume",
+          "stop"
+        ],
+        "type": "string"
       },
       "ScopeCounts": {
         "description": "The members held under a scope, by resource.",

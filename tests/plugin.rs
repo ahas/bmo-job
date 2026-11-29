@@ -380,6 +380,7 @@ async fn recorder() -> (String, mpsc::UnboundedReceiver<Value>, tokio::task::Joi
           created_at: 0,
           changed_at: 0,
           ended_at: None,
+          running_work: None,
         };
         axum::Json(draft)
       }

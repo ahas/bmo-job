@@ -632,6 +632,12 @@ export interface components {
              */
             rejections: number;
             requesterName: string | null;
+            /**
+             * @description On a change of an item that stood leased, what the change does to the work its lease stands for:
+             *     `run-to-end`, the work going on to its end and the change holding from the next lease. Absent on every
+             *     other answer and read.
+             */
+            runningWork?: components["schemas"]["RunningWork"] | null;
             scope: string | null;
             state: components["schemas"]["ItemState"];
             title: string;
@@ -1121,6 +1127,11 @@ export interface components {
             name: string;
             /** Format: int64 */
             openCount: number;
+            /**
+             * @description On a change of a queue an item of which stands leased, what the change does to that work: `run-to-end`,
+             *     the leases standing and only the next lease waiting. Absent on every other answer and read.
+             */
+            runningWork?: components["schemas"]["RunningWork"] | null;
             state: components["schemas"]["QueueState"];
         };
         /** @description A change of a queue, as a merge patch: its state, and its holds replaced whole. */
@@ -1244,6 +1255,13 @@ export interface components {
             items: components["schemas"]["Review"][];
             more: boolean;
         };
+        /**
+         * @description The branch a change takes for the work running under it: the work finishes as it started and the change
+         *     holds from the next run; the work cannot go on and is taken up again from where it stood; or the work is
+         *     stopped, on an explicit word or for safety.
+         * @enum {string}
+         */
+        RunningWork: "run-to-end" | "graceful-resume" | "stop";
         /** @description The members held under a scope, by resource. */
         ScopeCounts: {
             /** Format: int64 */

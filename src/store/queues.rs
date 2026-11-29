@@ -1,6 +1,6 @@
 //! Queues: paused or open, under holds or not, and how many items wait in each (docs/api.md, "Queues").
 
-use bmo_job_client::{EventKind, Hold, Page, Queue, QueueChange, QueueQuery, QueueState};
+use bmo_job_client::{EventKind, Hold, Page, Queue, QueueChange, QueueQuery, QueueState, RunningWork};
 use sqlx::Row;
 use sqlx::sqlite::SqliteRow;
 
@@ -20,6 +20,7 @@ fn queue_from(row: &SqliteRow) -> Result<Queue, Refusal> {
     open_count: row.try_get("open_count")?,
     leased_count: row.try_get("leased_count")?,
     changed_at: row.try_get("changed_at")?,
+    running_work: None,
   })
 }
 
@@ -118,6 +119,12 @@ impl Store {
       .await?;
     told_queue(&mut tx, now, &queue).await?;
     self.commit(tx).await?;
+
+    // The leases standing in the queue keep their work running to its end (docs/api.md, Queues).
+    if queue.leased_count > 0 {
+      queue.running_work = Some(RunningWork::RunToEnd);
+    }
+
     Ok(queue)
   }
 }

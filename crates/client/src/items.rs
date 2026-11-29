@@ -145,6 +145,11 @@ pub struct Item {
   pub changed_at: i64,
   /// Epoch milliseconds.
   pub ended_at: Option<i64>,
+  /// On a change of an item that stood leased, what the change does to the work its lease stands for:
+  /// `run-to-end`, the work going on to its end and the change holding from the next lease. Absent on every
+  /// other answer and read.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub running_work: Option<crate::RunningWork>,
 }
 
 /// An item raised.

@@ -5,7 +5,7 @@ use crate::support;
 
 use bmo_job_client::{
   Frozen, Hold, ItemChange, ItemField, ItemState, ItemsRelabel, LeaseAsk, LeaseQuery, LeaseRenewal,
-  LeaseWait, NewItem, QueueChange, QueueState,
+  LeaseWait, NewItem, QueueChange, QueueState, RunningWork,
 };
 
 use support::{START, Service};
@@ -149,6 +149,55 @@ async fn a_paused_or_held_queue_gives_no_lease_until_it_opens() {
     .expect("answered")
     .expect("a lease");
   assert_eq!(lease.item_id, item.id);
+}
+
+// A pause, and a move of a leased item, take no running work down: each answer says the work runs to its end,
+// the lease stands through the pause, and a change that meets no lease says nothing of running work (docs/api.md,
+// Items, "While leased", and Queues).
+#[tokio::test]
+async fn a_change_meeting_a_lease_answers_that_its_work_runs_to_its_end() {
+  let service = Service::start().await;
+  let client = service.client();
+  service.open_item("build", "running").await;
+  let waiting = service.open_item("build", "waiting").await;
+  let lease = client
+    .take_lease(&ask("build", "taker"), &AT_ONCE)
+    .await
+    .expect("answered")
+    .expect("a lease");
+
+  let paused = QueueChange {
+    state: Some(QueueState::Paused),
+    ..QueueChange::default()
+  };
+  let paused = client.change_queue("build", &paused).await.expect("paused");
+  assert_eq!(paused.running_work, Some(RunningWork::RunToEnd));
+  assert_eq!(client.lease(lease.id).await.expect("the lease stands").item_id, lease.item_id);
+  assert_eq!(
+    client.queue("build").await.expect("read").running_work,
+    None,
+    "a read says nothing of it"
+  );
+
+  let renamed = ItemChange {
+    title: Some("waiting, renamed".to_owned()),
+    ..ItemChange::default()
+  };
+  assert_eq!(client.change_item(waiting.id, &renamed).await.expect("changed").running_work, None);
+
+  let held = ItemChange {
+    state: Some(ItemState::Held),
+    reason: Some("the owner wants it later".to_owned()),
+    ..ItemChange::default()
+  };
+  let held = client.change_item(lease.item_id, &held).await.expect("held");
+  assert_eq!((held.state, held.running_work), (ItemState::Held, Some(RunningWork::RunToEnd)));
+
+  let opened = QueueChange {
+    state: Some(QueueState::Open),
+    ..QueueChange::default()
+  };
+  assert_eq!(client.change_queue("build", &opened).await.expect("opened").running_work, None);
 }
 
 #[tokio::test]

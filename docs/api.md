@@ -160,6 +160,13 @@ An item a lease stands on keeps what its holder took it with until that lease en
 - **The check reads the lease as it stood before the change,** so a change that also moves the item and ends
   its lease is refused alike: what is held fixed is given another value only once the lease has ended, by the
   holder giving it back or by a change of its own.
+- **A change says what it does to the work the lease stands for.** The work runs on its holder's side, and a
+  change of the item, a move to `held`, `dropped` or `merged` that ends its lease among them, never stops it:
+  the holder's run goes on to its end and the change holds from the item's next lease. So the answer to a
+  change of an item that stood leased before it carries `runningWork`, `run-to-end`, unless the change is the
+  move to `done` that closes that work; an item that stood unleased is answered without it. `runningWork` is one
+  of `run-to-end`, `graceful-resume` and `stop`, the three branches a change may take for running work, and is
+  never read back on a later read of the item.
 
 ### States and moves
 
@@ -354,7 +361,7 @@ stands, or null for one that stands until it is released.
 |---|---|
 | `GET /queues` | Every queue, by name |
 | `GET /queues/{queueName}` | One queue |
-| `PATCH /queues/{queueName}` | Pauses or opens it with `state`, and replaces its holds whole with `holds`: a hold added or released is the list with or without it |
+| `PATCH /queues/{queueName}` | Pauses or opens it with `state`, and replaces its holds whole with `holds`: a hold added or released is the list with or without it. A pause or a hold takes no lease back: the items leased in the queue keep their leases and their work runs on, and only the next lease waits, so the answer carries `runningWork`, `run-to-end`, where an item of the queue stands leased, and none where none does |
 
 ## Leases
 
