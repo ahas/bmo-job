@@ -99,3 +99,16 @@ fn the_gate_is_the_one_the_record_names_by_its_address_and_token_file() {
     "a token file holding nothing names no gate"
   );
 }
+
+#[test]
+fn a_change_of_labels_names_its_items_one_way_and_at_least_one_key() {
+  use tool_call::labels::{Named, merge_of};
+
+  assert_eq!(Named::of(Some("12".to_owned()), None, None), Ok(Named::One("12".to_owned())));
+  assert_eq!(Named::of(None, Some(vec![1, 2]), Some(" ".to_owned())), Ok(Named::Several(vec![1, 2])));
+  assert!(Named::of(Some("12".to_owned()), Some(vec![1]), None).is_err());
+  assert!(Named::of(None, Some(vec![]), None).is_err());
+  assert!(merge_of(&json!({})).is_err());
+  assert!(merge_of(&json!({ "model": 3 })).is_err());
+  assert_eq!(merge_of(&json!({ "model": "m", "follows": null })).unwrap().len(), 2);
+}

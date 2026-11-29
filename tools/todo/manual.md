@@ -76,6 +76,28 @@ bmo use bmo/todo_wait --json '{"item": "<id>", "why": "Waits for the database mo
 
 The answer is `Item #<id> waits: <why>`, or `Item #<id> waits for its orderer no more.`
 
+## bmo/todo_set
+
+Sets and takes off labels on one item, several, or every waiting one at once. `labels` is a merge: a key given a
+value is set to it, a key given `null` is taken off, and every label it does not name stays. Name exactly one of:
+
+- `item`: one item, by its number or title.
+- `items`: several items, by their numbers, at most 200.
+- `waiting`: every waiting item (`draft`, `open` or `held`) carrying this label, `key` or `key=value`, at most 200.
+
+`labels` (required): the keys to change, e.g. `agent`, `model`, `role`, or `repositories`, every repository a change
+reaches joined with commas.
+
+```
+bmo use bmo/todo_set --json '{"item": "<id>", "labels": {"repositories": "bmo-job,bmo-agency"}}'
+bmo use bmo/todo_set --json '{"waiting": "model=<old model>", "labels": {"model": "<new model>"}}'
+bmo use bmo/todo_set --json '{"items": [<id>, <id>], "labels": {"follows": null}}'
+```
+
+The answer is a line for each item: `#<id> [<state>] <title> · <key>=<value>, …` once changed, or `#<id> refused:
+<why> Next: <what to do>`. One refused does not hold back the rest; the call is a refusal only where nothing changed.
+To move the work of an item a job is running, use `bmo/job_reassign`.
+
 ## bmo/todo_approve
 
 Approves an item under the chat caller's token.
@@ -97,6 +119,9 @@ An answer with `isError: true` is a refusal; its text says why.
 | `<entry>: missing field ...` or another argument error | Pass the argument the text names, in the schema's type. |
 | `the job service's address is set nowhere` / `... token is set nowhere` / `... could not be reached` | The job service is down or not set up here. Say the queue could not be reached. |
 | `label_value_unknown` | The text lists the allowed values. Pass one of them as `model`. |
-| `item-frozen` | A lease holds that field fixed; the text names the holder and the reason. Leave the item until the lease ends. |
+| `item-frozen` | A lease holds that field fixed; the text names the holder and the reason. Nobody changes it while the lease stands. Where a job runs it and the owner asked for the move, use `bmo/job_reassign`; otherwise leave the item until the lease ends. |
+| `name one of item, items or waiting` | Pass exactly one of them. |
+| `labels names no key` | Pass `labels` with at least one key, set to a value or to `null`. |
+| `no waiting item carries ...` | Nothing matched. Read `bmo/todo_list` with `all: true` and name the items. |
 | `conflict` | The item's state does not allow it. Read it with `bmo/todo_show` and act on its state. |
 | `the job service records an approval and moves nothing back` | Pass no `unapprove`. To stop the work, say so on the item with `bmo/todo_append`. |

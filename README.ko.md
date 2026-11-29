@@ -33,7 +33,7 @@ Redis가 미들웨어인 것과 같은 방식으로, 미들웨어로 운영되�
 | `docs/api.md` | API: 모든 리소스, 그 상태와 전이, 라우트, 이벤트, 구독과 웹훅 전달, 클라이언트와 하니스 플러그인 |
 | `docs/openapi.json` | 코드가 생성하는 계약. 도구는 `x-tools`, 하니스 진입점은 `x-harness` 아래에 있음 |
 | `docs/tools.md` | 서비스가 배치하는 도구: 큐의 진입점, 채팅 에이전트의 상태 조회와 실행 진입점 |
-| `docs/cli.md` | 명령줄: `nouns`, `serve`, `mcp`, `job close`, `job ask`, `todo`, `openapi` |
+| `docs/cli.md` | 명령줄: `nouns`, `serve`, `mcp`, `job close`, `job ask`, `job reassign`, `todo`, `openapi` |
 | `docs/settings.md` | 설정 파일: 서비스가 수신하는 주소, 토큰과 그 토큰이 가리키는 호출자, 항목이 저절로 열리는 레이블, 데이터베이스 |
 | `docs/schema.md` | 스키마: 테이블과 테이블이 지키는 규칙 |
 | `docs/deploy.md` | 서비스 배포: 릴리스에 담기는 것, 서비스가 놓이는 위치, 배포를 통제하는 조건 |

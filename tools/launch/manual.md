@@ -1,4 +1,6 @@
-# bmo/search
+# bmo/search and bmo/job_reassign
+
+## bmo/search
 
 Sends a research out at a depth. The call answers at once with the run's line, `Research run <id> on <key> is
 <state> on <provider> · <model>.`; the result comes back to the room when the research ends.
@@ -17,7 +19,7 @@ bmo use bmo/search --json '{"query": "Which GPUs support FP8 inference?", "depth
 bmo use bmo/search --json '{"import": "<url>"}'
 ```
 
-## Refusals
+### Refusals of bmo/search
 
 An answer with `isError: true` is a refusal; its text says why. Nothing was sent.
 
@@ -27,3 +29,36 @@ An answer with `isError: true` is a refusal; its text says why. Nothing was sent
 | `nothing was asked` | Pass `query` or `import`. |
 | `this call names no room for the result` | Pass `chat`, the room's id. |
 | `this call was handed no call-back socket` / a refusal from `research/run` | The research unit could not be asked. Say the search could not start. |
+
+## bmo/job_reassign
+
+Moves an item's work to another agent, model or role in one call: stops its job, changes its labels, and leaves it
+open for its next launch. A job is stopped only on the owner's word, so call this only in the turn that carries it:
+the agency refuses the stop in any other turn.
+
+- `item` (required): the item's number or title.
+- `agent`, `model`, `role`: where the work moves; name at least one. A `model` with no `agent` takes the item's
+  `agent` label off, since an agent label stands over a model label.
+- `reason`: one line, the stopped job's report and the note's words; default: `Moved on the owner's word`.
+
+```
+bmo use bmo/job_reassign --json '{"item": "<id>", "model": "<model>", "reason": "The owner moved it to <model>."}'
+bmo use bmo/job_reassign --json '{"item": "<id>", "agent": "<agent>"}'
+```
+
+The answer is one line a step: `Stopped job #<job>.` where one ran, `Item #<id> now carries <key>=<value>, …`, and
+where the item waits: `It is open for its next launch.`, `It is a draft and waits for an approval first.` or
+`It stays leased by <holder> until that lease ends.` The call launches nothing: launch the item as any open item.
+
+### Refusals of bmo/job_reassign
+
+An answer with `isError: true` is a refusal; its text says why, who may act and what to do next.
+
+| Refusal | What to do |
+|---|---|
+| `name where the work moves` | Pass `agent`, `model` or `role`. |
+| `item #<id> is done` (or `dropped`, `merged`) | Its work stays where it ran; nobody moves it. File the work left with `bmo/todo_add`. |
+| `not-owner` / `no-turn` | Only the owner's word stops a job, and this turn does not carry it; nothing changed. Ask the owner, and call again in the turn that carries his word. |
+| `item-frozen` | A lease still holds the labels fixed, named with its holder and reason; nobody changes them while it stands. Call again once it ends. |
+| `label_value_unknown` | Pass one of the values the text lists. |
+| `... is set nowhere` / `... could not be reached` | The agency or the job service is down or not set up here. Say the work could not be moved. |

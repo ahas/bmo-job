@@ -400,7 +400,6 @@ impl Store {
     Ok(count)
   }
 
-  /// Changes an item as a merge patch, its state by the moves allowed; an approval it carries is `caller`'s.
   /// Several items' labels changed at once (docs/api.md, Items, `PATCH /items`): each item as a change of its labels
   /// alone would change it, its keys merged with those given, and one refused does not hold back the rest. Refused
   /// whole where no item or more than 200 are named, or an item is named twice.
@@ -461,6 +460,7 @@ impl Store {
     Ok(answered)
   }
 
+  /// Changes an item as a merge patch, its state by the moves allowed; an approval it carries is `caller`'s.
   pub async fn change_item(&self, id: i64, change: ItemChange, caller: &Caller) -> Result<Item, Refusal> {
     let now = self.now();
     let mut tx = self.begin().await?;

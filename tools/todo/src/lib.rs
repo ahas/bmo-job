@@ -9,6 +9,7 @@ pub mod titles;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use tool_call::labels;
 use tool_call::{
   Answer, Handed, Service, entry_name, gate_service, job_service, queue_name, read_handed, turn_agent,
   turn_room, write_answer,
@@ -17,7 +18,7 @@ use tool_call::{
 use crate::titles::{AsWritten, Kept, Titles};
 
 /// The entries this executable answers, as its manifest declares them.
-pub const ENTRIES: [&str; 8] = [
+pub const ENTRIES: [&str; 9] = [
   "todo_list",
   "todo_show",
   "bmo_todo_list",
@@ -26,6 +27,7 @@ pub const ENTRIES: [&str; 8] = [
   "todo_append",
   "todo_approve",
   "todo_wait",
+  "todo_set",
 ];
 
 /// The label an item carries why its orderer lets it wait (docs/tools.md, `todo_wait`), which agency's queue
@@ -91,6 +93,18 @@ pub struct WaitArgs {
   pub why: Option<String>,
 }
 
+/// Labels set and taken off on one item, several or every waiting one (docs/tools.md, `bmo/todo_set`).
+#[derive(Debug, Deserialize)]
+pub struct SetArgs {
+  #[serde(default)]
+  pub item: Option<String>,
+  #[serde(default)]
+  pub items: Option<Vec<i64>>,
+  #[serde(default)]
+  pub waiting: Option<String>,
+  pub labels: Value,
+}
+
 /// An approval, or its taking back.
 #[derive(Debug, Deserialize)]
 pub struct ApproveArgs {
@@ -142,24 +156,7 @@ pub fn item_line(item: &Value, titles: &dyn Titles) -> String {
 /// The item a reading names: its number where what was said is one, else the first unfinished row of that
 /// title and, where none is, the first row of it.
 pub async fn resolve(service: &Service, said: &str) -> Result<Value, String> {
-  let trimmed = said.trim();
-
-  if let Ok(id) = trimmed.parse::<i64>() {
-    return tool_call::get(service, &format!("/items/{id}"), &[]).await;
-  }
-
-  let found =
-    tool_call::get(service, "/items", &[("q", trimmed.to_owned()), ("limit", "50".to_owned())]).await?;
-  let items = found.get("items").and_then(Value::as_array).cloned().unwrap_or_default();
-  let unfinished =
-    |item: &&Value| !matches!(text(item, "state").as_deref(), Some("done" | "dropped" | "merged"));
-
-  items
-    .iter()
-    .find(unfinished)
-    .or_else(|| items.first())
-    .cloned()
-    .ok_or_else(|| format!("there is no item {said:?} in the queue"))
+  Ok(tool_call::item_named(service, said).await?)
 }
 
 fn joined(parts: &[Option<String>]) -> String {
@@ -195,6 +192,7 @@ pub async fn answer(handed: &Handed) -> Answer {
     "todo_append" => append(&service, &handed.arguments, handed).await,
     "todo_wait" => wait(&service, &handed.arguments, handed).await,
     "todo_approve" => approve(&service, &handed.arguments).await,
+    "todo_set" => set(&service, &handed.arguments).await,
     other => Answer::refusal(format!("this executable holds no entry {other}")),
   }
 }
@@ -491,10 +489,16 @@ async fn wait(service: &Service, arguments: &Value, handed: &Handed) -> Answer {
   };
   let id = item.get("id").and_then(Value::as_i64).unwrap_or(0);
   let why = args.why.map(|why| why.trim().to_owned()).filter(|why| !why.is_empty());
-  let labels = json!({ "labels": { WAITING_WHY: why } });
+  let mut labels = serde_json::Map::new();
+  labels.insert(WAITING_WHY.to_owned(), json!(why));
 
-  if let Err(refused) = tool_call::patch(service, &format!("/items/{id}"), &labels).await {
-    return Answer::refusal(refused);
+  match labels::relabel(service, &[id], &labels).await {
+    Ok(answered) => {
+      if let Some(refused) = members(&answered, "refused").first() {
+        return Answer::refusal(labels::refused_line(refused));
+      }
+    }
+    Err(refused) => return Answer::refusal(refused),
   }
 
   let Some(why) = why else {
@@ -507,6 +511,43 @@ async fn wait(service: &Service, arguments: &Value, handed: &Handed) -> Answer {
     Ok(_) => Answer::text(format!("Item #{id} waits: {why}")),
     Err(refused) => Answer::refusal(refused),
   }
+}
+
+/// Labels merged onto the items a call names, each changed or refused on its own, a line for each; the call is a
+/// refusal only where nothing changed.
+async fn set(service: &Service, arguments: &Value) -> Answer {
+  let args: SetArgs = match serde_json::from_value(arguments.clone()) {
+    Ok(args) => args,
+    Err(why) => return Answer::refusal(format!("todo_set: {why}")),
+  };
+  let merge = match labels::merge_of(&args.labels) {
+    Ok(merge) => merge,
+    Err(why) => return Answer::refusal(why),
+  };
+  let named = match labels::Named::of(args.item, args.items, args.waiting) {
+    Ok(named) => named,
+    Err(why) => return Answer::refusal(why),
+  };
+  let ids = match named.ids(service).await {
+    Ok(ids) => ids,
+    Err(why) => return Answer::refusal(why),
+  };
+  let answered = match labels::relabel(service, &ids, &merge).await {
+    Ok(answered) => answered,
+    Err(why) => return Answer::refusal(why),
+  };
+  let changed: Vec<String> = members(&answered, "changed").iter().map(labels::changed_line).collect();
+  let refused: Vec<String> = members(&answered, "refused").iter().map(labels::refused_line).collect();
+
+  if changed.is_empty() {
+    return Answer::refusal(refused.join("\n"));
+  }
+
+  Answer::lines(changed.into_iter().chain(refused).collect())
+}
+
+fn members<'a>(answered: &'a Value, key: &str) -> &'a [Value] {
+  answered.get(key).and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default()
 }
 
 async fn approve(service: &Service, arguments: &Value) -> Answer {

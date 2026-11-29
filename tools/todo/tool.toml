@@ -87,3 +87,13 @@ input = "todo_approve.json"
 manual = "manual.md"
 hints = { idempotent = true }
 capabilities = ["room.tools"]
+
+[[entry]]
+namespace = "bmo"
+name = "todo_set"
+description = "Set or take off labels on one TODO item, several, or every waiting one at once."
+input = "todo_set.json"
+manual = "manual.md"
+output = "reading.json"
+hints = { idempotent = true }
+capabilities = ["room.tools"]

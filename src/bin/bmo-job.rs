@@ -54,9 +54,12 @@ enum Verb {
     #[arg(long, value_name = "tools", env = "BMO_JOB_MCP_WITHOUT", value_delimiter = ',')]
     without: Vec<String>,
   },
-  /// The run's account left on an item it finished or stopped short on, a step left for a later stage of it, or a
-  /// row raised, each through the service's own routes; a run moves no item's state.
+  /// The run's account left on an item it finished or stopped short on, a step left for a later stage of it, a
+  /// row raised, or labels set on items, each through the service's own routes; a run moves no item's state.
+  #[command(args_conflicts_with_subcommands = true)]
   Todo {
+    #[command(subcommand)]
+    verb: Option<Box<TodoVerb>>,
     /// The item the run finished, by its number, with or without a leading `#`.
     #[arg(long, value_name = "item", conflicts_with_all = ["stop_here", "next", "add"])]
     done: Option<String>,
@@ -123,7 +126,45 @@ enum Verb {
 }
 
 #[derive(Subcommand)]
+enum TodoVerb {
+  /// Sets and takes off labels on items, a merge: the items by their numbers, or every waiting one carrying a label.
+  Set {
+    /// The items, by their numbers, with or without a leading `#`.
+    #[arg(value_name = "item", conflicts_with = "waiting")]
+    items: Vec<String>,
+    /// Every waiting item (draft, open or held) carrying this label, `key` or `key=value`.
+    #[arg(long, value_name = "label")]
+    waiting: Option<String>,
+    /// A label set, `<key>=<value>`; may be given several times.
+    #[arg(long = "label", value_name = "key=value", allow_hyphen_values = true)]
+    labels: Vec<String>,
+    /// A label key taken off; may be given several times.
+    #[arg(long = "unset", value_name = "key")]
+    unset: Vec<String>,
+  },
+}
+
+#[derive(Subcommand)]
 enum JobVerb {
+  /// Moves an item's work to another agent, model or role on the owner's word: stops its job, changes its labels
+  /// and leaves it open for its next launch.
+  Reassign {
+    /// The item, by its number, with or without a leading `#`.
+    #[arg(value_name = "item")]
+    item: String,
+    /// The agent the work moves to.
+    #[arg(long, value_name = "name")]
+    agent: Option<String>,
+    /// The model the work moves to; with no --agent, the item's agent label is taken off.
+    #[arg(long, value_name = "model")]
+    model: Option<String>,
+    /// The role the work runs as.
+    #[arg(long, value_name = "role")]
+    role: Option<String>,
+    /// Why, in one line: the stopped job's report and the note's words.
+    #[arg(long, value_name = "why", allow_hyphen_values = true)]
+    reason: Option<String>,
+  },
   /// Checks what the job changed, merges its commits onto the remote's main and leaves the item waiting for its
   /// repository's batch deployment.
   Close {
@@ -463,6 +504,105 @@ async fn awaited(
   }
 }
 
+// `todo set`: the labels merged onto the items named, each changed or refused printed on a line of its own; it ends
+// 1 where any item was refused.
+async fn todo_set(
+  items: Vec<String>,
+  waiting: Option<String>,
+  set: Vec<String>,
+  unset: Vec<String>,
+) -> ExitCode {
+  let mut numbers = Vec::with_capacity(items.len());
+
+  for said in &items {
+    match numbered(said) {
+      Some(number) => numbers.push(number),
+      None => {
+        eprintln!("todo set: {said:?} is not an item number");
+        return ExitCode::FAILURE;
+      }
+    }
+  }
+
+  let args = todo_cli::SetArgs {
+    items: numbers,
+    waiting,
+    set,
+    unset,
+  };
+  let answered = match todo_cli::service() {
+    Ok(service) => todo_cli::set(&service, &args).await,
+    Err(why) => Err(why),
+  };
+
+  match answered {
+    Ok((lines, every)) => {
+      for line in lines {
+        println!("{line}");
+      }
+
+      if every { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+    }
+    Err(why) => {
+      eprintln!("todo set: {why}");
+      ExitCode::FAILURE
+    }
+  }
+}
+
+// `job reassign`: the move made for the run's agent, a line a step, or the refusal saying why, who may act and the
+// next step.
+async fn job_reassign(item: String, moved: tool_call::reassign::Move) -> ExitCode {
+  let refused = |why: &str| {
+    eprintln!("reassign: refused — {why}");
+    ExitCode::FAILURE
+  };
+  let Some(number) = numbered(&item) else {
+    return refused(&format!("{item:?} is not an item number"));
+  };
+
+  if let Err(why) = moved.labels() {
+    return refused(&why);
+  }
+
+  let agent = std::env::var("BMO_TURN_AGENT").unwrap_or_default();
+
+  if agent.trim().is_empty() {
+    return refused(
+      "this shell names no BMO_TURN_AGENT, and a job is stopped only in the turn of the agent that carries the \
+       owner's word; run it from that turn",
+    );
+  }
+  let reached = todo_cli::service().and_then(|job| {
+    let agency = tool_call::agency_service(&tool_call::Session::default())?;
+    Ok((job, agency))
+  });
+  let (job, agency) = match reached {
+    Ok(reached) => reached,
+    Err(why) => return refused(&format!("{why}: nothing was stopped or changed")),
+  };
+  let read = match tool_call::get(&job, &format!("/items/{number}"), &[]).await {
+    Ok(read) => read,
+    Err(why) => return refused(&format!("item {number} could not be read: {why}")),
+  };
+  let reach = tool_call::reassign::Reach {
+    job: &job,
+    agency: &agency,
+    agent: &agent,
+  };
+
+  match tool_call::reassign::reassign(reach, &read, &moved).await {
+    Ok(lines) => {
+      for line in lines {
+        println!("{line}");
+      }
+
+      ExitCode::SUCCESS
+    }
+    Err(why) => refused(&why),
+  }
+}
+
 // A talk as the verb was given it: the question's number, the job's words, and whether they ask nothing.
 struct Talking {
   question: Option<String>,
@@ -678,6 +818,22 @@ async fn main() -> ExitCode {
       ExitCode::SUCCESS
     }
     Verb::Job { verb } => match verb {
+      JobVerb::Reassign {
+        item,
+        agent,
+        model,
+        role,
+        reason,
+      } => {
+        let moved = tool_call::reassign::Move {
+          agent,
+          model,
+          role,
+          reason,
+        };
+
+        job_reassign(item, moved).await
+      }
       JobVerb::Close {
         then_reason,
         skip_suite,
@@ -733,6 +889,19 @@ async fn main() -> ExitCode {
       }
     },
     Verb::Todo {
+      verb: Some(verb), ..
+    } => {
+      let TodoVerb::Set {
+        items,
+        waiting,
+        labels,
+        unset,
+      } = *verb;
+
+      todo_set(items, waiting, labels, unset).await
+    }
+    Verb::Todo {
+      verb: None,
       done,
       stop_here,
       next,

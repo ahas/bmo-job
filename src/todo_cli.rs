@@ -9,6 +9,10 @@ use bmo_job_client::{
   JobClient, NewItem, NewReport, NewStep, Report, ReportKind, ReviewKind, ReviewQuery, TaskAfter,
 };
 
+use serde_json::{Value, json};
+use tool_call::Service;
+use tool_call::labels::{self, Named};
+
 use crate::Settings;
 use crate::job_close::{waiting_commit, waiting_commits};
 use crate::outside::outside_refusal;
@@ -26,6 +30,13 @@ pub struct TodoArgs {
 /// The client a verb reaches the job service with: the address and token the worker's run already carries
 /// (docs/cli.md), else the deployment's settings beside the binary.
 pub fn client() -> Result<JobClient, String> {
+  let service = service()?;
+
+  JobClient::new(&service.url, service.token).map_err(|why| why.to_string())
+}
+
+/// The job service's address and token, as `client` reaches it.
+pub fn service() -> Result<Service, String> {
   let from_file = |name: &str| std::env::var(name).ok().map(|path| PathBuf::from(path.trim()));
   if let Some(url) = nonempty("BMO_JOB_URL") {
     let token = nonempty("BMO_JOB_TOKEN")
@@ -34,7 +45,10 @@ pub fn client() -> Result<JobClient, String> {
       .filter(|token| !token.is_empty())
       .ok_or("BMO_JOB_URL names the job service but no BMO_JOB_TOKEN or BMO_JOB_TOKEN_FILE does")?;
 
-    return JobClient::new(url.trim_end_matches('/'), token).map_err(|why| why.to_string());
+    return Ok(Service {
+      url: url.trim_end_matches('/').to_owned(),
+      token,
+    });
   }
 
   let settings = Settings::load(&settings_place())?;
@@ -50,7 +64,10 @@ pub fn client() -> Result<JobClient, String> {
     format!("http://{listen}")
   };
 
-  JobClient::new(&base, settings.token()?).map_err(|why| why.to_string())
+  Ok(Service {
+    url: base,
+    token: settings.token()?,
+  })
 }
 
 /// The settings file: the one the environment names, else `settings.toml` in the working directory, else the
@@ -340,4 +357,61 @@ pub async fn add(client: &JobClient, args: &AddArgs) -> Result<String, String> {
     .map_err(|why| format!("the row was not raised: {why}"))?;
 
   Ok(serde_json::to_string(&raised).unwrap_or_default())
+}
+
+/// Labels set and taken off on the items a shell names (docs/cli.md, 「`bmo-job todo`」): by their numbers, or every
+/// waiting item carrying a label.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SetArgs {
+  pub items: Vec<i64>,
+  pub waiting: Option<String>,
+  /// Each `<key>=<value>` set.
+  pub set: Vec<String>,
+  /// Each key taken off.
+  pub unset: Vec<String>,
+}
+
+/// The labels merged onto the items named through `PATCH /items`: each item changed printed as its JSON, then each
+/// refused with the step that mends it. Answers the lines and whether every item changed.
+pub async fn set(service: &Service, args: &SetArgs) -> Result<(Vec<String>, bool), String> {
+  let mut merge = serde_json::Map::new();
+
+  for said in &args.set {
+    let Some((key, value)) = said.split_once('=').filter(|(key, _)| !key.trim().is_empty()) else {
+      return Err(format!("--label {said:?} is not <key>=<value>"));
+    };
+
+    merge.insert(key.trim().to_owned(), json!(value.trim()));
+  }
+
+  for key in args.unset.iter().map(|key| key.trim()).filter(|key| !key.is_empty()) {
+    merge.insert(key.to_owned(), Value::Null);
+  }
+
+  if merge.is_empty() {
+    return Err("set takes --label <key>=<value> or --unset <key>, at least one".to_owned());
+  }
+
+  let named = Named::of(None, Some(args.items.clone()), args.waiting.clone()).map_err(
+    |_| "set names the items by their numbers, or every waiting one with --waiting <label>, not both",
+  )?;
+  let ids = named.ids(service).await?;
+  let answered = labels::relabel(service, &ids, &merge).await?;
+  let mut lines = Vec::new();
+  let listed = |key: &str| answered.get(key).and_then(Value::as_array).cloned().unwrap_or_default();
+
+  for item in listed("changed") {
+    lines.push(item.to_string());
+  }
+
+  let refused = listed("refused");
+
+  for mut one in refused.iter().cloned() {
+    let code = one.get("code").and_then(Value::as_str).unwrap_or_default().to_owned();
+
+    one["next"] = json!(labels::next_step(&code));
+    lines.push(one.to_string());
+  }
+
+  Ok((lines, refused.is_empty()))
 }

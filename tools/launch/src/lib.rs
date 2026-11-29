@@ -1,17 +1,45 @@
-//! The chat agent's launching entry for the tool host (the chat agent's `bmo` namespace): a research sent out at a
+//! The chat agent's launching entries for the tool host (the chat agent's `bmo` namespace): a research sent out at a
 //! depth, whose result comes back to the room, asked of the `research/run` entry the session holds, on the call's
-//! own socket back into the host.
+//! own socket back into the host; and an item's work moved to another agent, model or role on the owner's word
+//! (`tool_call::reassign`).
 
 use serde::Deserialize;
 use serde_json::json;
 
+use tool_call::reassign::{Move, Reach, reassign};
 use tool_call::{
-  Answer, Handed, call_back, entry_name, read_handed, result_failed, result_structured, result_text,
-  turn_agent, turn_room, write_answer,
+  Answer, Handed, agency_service, call_back, entry_name, item_named, job_service, read_handed,
+  result_failed, result_structured, result_text, turn_agent, turn_room, write_answer,
 };
 
 /// The entries this executable answers, as its manifest declares them.
-pub const ENTRIES: [&str; 1] = ["search"];
+pub const ENTRIES: [&str; 2] = ["search", "job_reassign"];
+
+/// An item's work moved.
+#[derive(Debug, Deserialize)]
+pub struct ReassignArgs {
+  pub item: String,
+  #[serde(default)]
+  pub agent: Option<String>,
+  #[serde(default)]
+  pub model: Option<String>,
+  #[serde(default)]
+  pub role: Option<String>,
+  #[serde(default)]
+  pub reason: Option<String>,
+}
+
+impl ReassignArgs {
+  /// Where the work moves, and why.
+  pub fn moved(&self) -> Move {
+    Move {
+      agent: self.agent.clone(),
+      model: self.model.clone(),
+      role: self.role.clone(),
+      reason: self.reason.clone(),
+    }
+  }
+}
 
 /// A research sent out.
 #[derive(Debug, Default, Deserialize)]
@@ -85,6 +113,7 @@ pub async fn answer(handed: &Handed) -> Answer {
 
   match name {
     "search" => search(handed).await,
+    "job_reassign" => job_reassign(handed).await,
     other => Answer::refusal(format!("this executable holds no entry {other}")),
   }
 }
@@ -124,6 +153,43 @@ async fn search(handed: &Handed) -> Answer {
       Some(value) => Answer::structured(value),
       None => Answer::text(result_text(&result)),
     },
+    Err(why) => Answer::refusal(why),
+  }
+}
+
+// The move made for the session's agent, the one whose turn carries the owner's word.
+async fn job_reassign(handed: &Handed) -> Answer {
+  let args: ReassignArgs = match serde_json::from_value(handed.arguments.clone()) {
+    Ok(args) => args,
+    Err(why) => return Answer::refusal(format!("job_reassign: {why}")),
+  };
+  let moved = args.moved();
+
+  if let Err(why) = moved.labels() {
+    return Answer::refusal(why);
+  }
+
+  let (job, agency) = match (job_service(&handed.session), agency_service(&handed.session)) {
+    (Ok(job), Ok(agency)) => (job, agency),
+    (Err(why), _) | (_, Err(why)) => {
+      return Answer::refusal(format!(
+        "{why}: nothing was stopped or changed. Say the work could not be moved"
+      ));
+    }
+  };
+  let item = match item_named(&job, &args.item).await {
+    Ok(item) => item,
+    Err(why) => return Answer::refusal(why),
+  };
+  let agent = turn_agent(&handed.session).unwrap_or_default();
+  let reach = Reach {
+    job: &job,
+    agency: &agency,
+    agent: &agent,
+  };
+
+  match reassign(reach, &item, &moved).await {
+    Ok(lines) => Answer::lines(lines),
     Err(why) => Answer::refusal(why),
   }
 }

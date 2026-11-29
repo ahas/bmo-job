@@ -22,6 +22,7 @@ mod openapi;
 mod plugin;
 mod port;
 mod questions;
+mod reassign;
 mod reviews;
 mod scopes;
 mod serve;

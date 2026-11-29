@@ -222,6 +222,7 @@ dependencies = [
  "thiserror",
  "tokio",
  "toml",
+ "tool-call",
  "url",
 ]
 

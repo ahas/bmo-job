@@ -31,6 +31,7 @@ pub enum Code {
   ReasonRequired,
   ReasonWithoutHold,
   StandingRequired,
+  RecordKept,
   Failed,
 }
 
@@ -55,6 +56,7 @@ impl Code {
       Self::ReasonRequired => "reason_required",
       Self::ReasonWithoutHold => "reason_without_hold",
       Self::StandingRequired => "standing_required",
+      Self::RecordKept => "record-kept",
       Self::Failed => "failed",
     }
   }
@@ -74,7 +76,8 @@ impl Code {
       | Self::NoRecommendation
       | Self::QueueNotOpen
       | Self::LabelValueUnknown
-      | Self::StandingRequired => 422,
+      | Self::StandingRequired
+      | Self::RecordKept => 422,
       Self::Failed => 500,
     }
   }

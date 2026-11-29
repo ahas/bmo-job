@@ -1,0 +1,27 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["item"],
+  "properties": {
+    "item": {
+      "type": "string",
+      "description": "The item, by its number or title."
+    },
+    "agent": {
+      "type": ["string", "null"],
+      "description": "The agent the work moves to."
+    },
+    "model": {
+      "type": ["string", "null"],
+      "description": "The model the work moves to; with no agent, the item's agent label is taken off."
+    },
+    "role": {
+      "type": ["string", "null"],
+      "description": "The role the work runs as."
+    },
+    "reason": {
+      "type": ["string", "null"],
+      "description": "One line: the stopped job's report and the note's words."
+    }
+  }
+}

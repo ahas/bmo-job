@@ -1,5 +1,6 @@
-# The chat agent's launching entry for the tool host: a research sent out at a depth, whose result comes back to
-# the room (docs/tools.md). A search is unbounded: a call ends with the research unit's answer, never on a clock.
+# The chat agent's launching entries for the tool host: a research sent out at a depth, whose result comes back to
+# the room, and an item's work moved to another agent or model (docs/tools.md). A search is unbounded: a call ends
+# with the research unit's answer, never on a clock.
 
 [tool]
 name = "launch"
@@ -17,5 +18,17 @@ description = "Send a web search or a browse out at a depth; its result comes ba
 input = "search.json"
 manual = "manual.md"
 hints = { open_world = true }
+capabilities = ["room.tools"]
+unbounded = true
+
+# Moving an item's work waits on the agency's stop, which answers once the job's turn has ended, however long that
+# takes: the call ends with its answer, never on a clock.
+[[entry]]
+namespace = "bmo"
+name = "job_reassign"
+description = "Move an item's work to another agent, model or role on the owner's word: stop its job, change its labels, open it again."
+input = "job_reassign.json"
+manual = "manual.md"
+hints = { idempotent = false }
 capabilities = ["room.tools"]
 unbounded = true

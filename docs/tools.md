@@ -4,9 +4,9 @@
 
 - **The service provides three tools to the tool host,** each a folder under `tools/` with its `tool.toml`,
   the executable it runs and the schemas its entries name: `todo`, the queue's readings, its filing, the words
-  added to a row and its approval; `state`, the chat agent's readings of what runs, a room's job runs, one
-  item's work order and a room's archived messages; and `launch`, a job filed on a worker and a research sent
-  out.
+  added to a row, its labels and its approval; `state`, the chat agent's readings of what runs, a room's job runs,
+  one item's work order and a room's archived messages; and `launch`, a research sent out and an item's work moved
+  to another agent or model.
 - **Each is declared in the tool host's manifest format,** protocol 1, and placed and registered by this
   repository's deployment (docs/deploy.md). The host reads every manifest alike and knows no entry by name.
 - **Every entry names its folder's `manual.md` as its manual:** how to call each entry of the tool, its
@@ -16,6 +16,8 @@
   `queue.read`, and every entry of the chat agent's `bmo` namespace asks for `room.tools`. No entry declares a
   grant: the job service's own caller tokens decide what a filing and an approval are, and the agency's route
   decides whether the turn may file an item.
+- **Every refusal says who may act and what to do next:** the entry's manual lists each with its next step, and a
+  refusal an entry makes itself carries both in its own words.
 
 ## The todo tool
 
@@ -46,6 +48,14 @@
 - **`bmo/todo_wait`** keeps why its orderer lets an item wait rather than launch it: one line set as the item's
   `waiting-why` label and said in a note, which agency's queue standing shows for the item in place of its own
   reason; a call naming no reason takes the label off.
+- **`bmo/todo_set`** changes labels through `PATCH /items`, a merge: a key given a value is set to it, a key given
+  null taken off, every other key standing, so `agent`, `model`, `role` and `repositories`, the comma-joined list
+  of every repository a change reaches, are set the same way. It changes one item, named by its number or title;
+  several, by their numbers; or every waiting one, `draft`, `open` or `held`, carrying a label `key` or
+  `key=value`, at most 200. Each item changes or is refused on its own, and the answer is a line for each: the item
+  and its labels as they now stand, or why it was refused with the next step. An item a running job's lease holds
+  fixed is refused, since what a job was launched with changes only once it has stopped: moving its work is
+  `bmo/job_reassign`.
 - **`bmo/todo_approve`** gives the chat caller's approval through `PATCH /items/{itemId}`. The job service
   records an approval and has no route that takes one away, so a call asking to unapprove is refused with that
   sentence.
@@ -64,6 +74,19 @@
 
 ## The launch tool
 
+- **`bmo/job_reassign`** moves an item's work to another agent, model or role in one call, on the owner's word.
+  A job is stopped only on the owner's word: nothing in the job service or its tools stops one by itself, and this
+  entry is the supervisor's explicit call, made in the turn that carries that word. It reads the item; a finished
+  one, `done`, `dropped` or `merged`, is refused, its work staying where it ran. It then stops the item's job that
+  is starting, running or under review, read from the agency's jobs by the item, through the agency's job stop for
+  the session's agent, with the call's reason as the job's report; the agency stops it only where every message of
+  the turn is the owner's, and its refusal, `no-turn` or `not-owner`, ends the call with nothing changed. Once no
+  job holds the item, its labels are merged as `bmo/todo_set` merges them: `agent`, `model` and `role` where named,
+  and, where a model is named and no agent, the `agent` label taken off, since an agent label stands over a model
+  label. A lease still holding them fixed, one an ended job keeps for its item's close, refuses the change with
+  its holder and reason. A held item is opened again, a note on the item says what moved, by whom and why, and the
+  answer says where the item stands. It launches nothing: an open item waits for its next launch, the
+  supervisor's, and a draft for its approval first.
 - **`search`** asks the `research/run` entry the session holds, on the call's own socket back into the host,
   with the depth the call names (`search:basic`, `search:thorough` or `search:exhaustive`) and the room the
   result is told to. A page named by `import` is asked for whole. The research's result comes back to the room

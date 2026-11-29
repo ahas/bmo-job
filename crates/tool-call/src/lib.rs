@@ -15,6 +15,9 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 
+pub mod labels;
+pub mod reassign;
+
 /// The protocol version every manifest and every handed object names.
 pub const PROTOCOL: u32 = 1;
 
@@ -325,21 +328,62 @@ fn client() -> reqwest::Client {
   reqwest::Client::new()
 }
 
-fn failure(status: reqwest::StatusCode, body: &str) -> String {
+/// Why a call of a service route did not answer: the code the service refused it with, where it answered one, and
+/// the sentence, read as `<sentence> (<code>)`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Refused {
+  /// The service's code, none where it was not reached or did not answer in the error shape.
+  pub code: Option<String>,
+  pub sentence: String,
+}
+
+impl Refused {
+  /// A failure with no answer of the service's own: it was not reached, or what it answered did not read.
+  pub fn unanswered(sentence: impl Into<String>) -> Self {
+    Self {
+      code: None,
+      sentence: sentence.into(),
+    }
+  }
+
+  /// Whether the service refused it with this code.
+  pub fn is(&self, code: &str) -> bool {
+    self.code.as_deref() == Some(code)
+  }
+}
+
+impl std::fmt::Display for Refused {
+  fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    match &self.code {
+      Some(code) => write!(formatter, "{} ({code})", self.sentence),
+      None => formatter.write_str(&self.sentence),
+    }
+  }
+}
+
+impl From<Refused> for String {
+  fn from(refused: Refused) -> Self {
+    refused.to_string()
+  }
+}
+
+fn failure(status: reqwest::StatusCode, body: &str) -> Refused {
   let said: Value = serde_json::from_str(body).unwrap_or(Value::Null);
   let code = said.get("code").and_then(Value::as_str).unwrap_or("error");
   let error = said.get("error").and_then(Value::as_str).unwrap_or(body).trim();
 
-  if error.is_empty() {
-    format!("{status} ({code})")
-  } else {
-    format!("{error} ({code})")
+  Refused {
+    code: Some(code.to_owned()),
+    sentence: if error.is_empty() { status.to_string() } else { error.to_owned() },
   }
 }
 
-async fn answered(response: reqwest::Response) -> Result<Value, String> {
+async fn answered(response: reqwest::Response) -> Result<Value, Refused> {
   let status = response.status();
-  let text = response.text().await.map_err(|why| format!("the answer could not be read: {why}"))?;
+  let text = response
+    .text()
+    .await
+    .map_err(|why| Refused::unanswered(format!("the answer could not be read: {why}")))?;
 
   if !status.is_success() {
     return Err(failure(status, &text));
@@ -349,49 +393,76 @@ async fn answered(response: reqwest::Response) -> Result<Value, String> {
     return Ok(Value::Null);
   }
 
-  serde_json::from_str(&text).map_err(|why| format!("the answer does not read: {why}"))
+  serde_json::from_str(&text).map_err(|why| Refused::unanswered(format!("the answer does not read: {why}")))
+}
+
+fn unreached(service: &Service) -> impl FnOnce(reqwest::Error) -> Refused + '_ {
+  move |why| Refused::unanswered(format!("{} could not be reached: {why}", service.url))
 }
 
 /// A read of one service route.
-pub async fn get(service: &Service, path: &str, query: &[(&str, String)]) -> Result<Value, String> {
+pub async fn get(service: &Service, path: &str, query: &[(&str, String)]) -> Result<Value, Refused> {
   let mut request = client().get(format!("{}{}", service.url, path)).bearer_auth(&service.token);
 
   for (key, value) in query {
     request = request.query(&[(key, value)]);
   }
 
-  let response = request
-    .send()
-    .await
-    .map_err(|why| format!("{} could not be reached: {why}", service.url))?;
+  let response = request.send().await.map_err(unreached(service))?;
 
   answered(response).await
 }
 
 /// A POST of one JSON body.
-pub async fn post(service: &Service, path: &str, body: &Value) -> Result<Value, String> {
+pub async fn post(service: &Service, path: &str, body: &Value) -> Result<Value, Refused> {
   let response = client()
     .post(format!("{}{}", service.url, path))
     .bearer_auth(&service.token)
     .json(body)
     .send()
     .await
-    .map_err(|why| format!("{} could not be reached: {why}", service.url))?;
+    .map_err(unreached(service))?;
 
   answered(response).await
 }
 
 /// A PATCH of one JSON body.
-pub async fn patch(service: &Service, path: &str, body: &Value) -> Result<Value, String> {
+pub async fn patch(service: &Service, path: &str, body: &Value) -> Result<Value, Refused> {
   let response = client()
     .patch(format!("{}{}", service.url, path))
     .bearer_auth(&service.token)
     .json(body)
     .send()
     .await
-    .map_err(|why| format!("{} could not be reached: {why}", service.url))?;
+    .map_err(unreached(service))?;
 
   answered(response).await
+}
+
+/// The item a call names: its number, with or without a leading `#`, where what was said is one, else the first
+/// unfinished item whose title holds the words and, where none is, the first item that does.
+pub async fn item_named(service: &Service, said: &str) -> Result<Value, Refused> {
+  let trimmed = said.trim();
+
+  if let Ok(id) = trimmed.trim_start_matches('#').parse::<i64>() {
+    return get(service, &format!("/items/{id}"), &[]).await;
+  }
+
+  let found = get(service, "/items", &[("q", trimmed.to_owned()), ("limit", "50".to_owned())]).await?;
+  let items = found.get("items").and_then(Value::as_array).cloned().unwrap_or_default();
+  let unfinished = |item: &&Value| !finished(item);
+
+  items
+    .iter()
+    .find(unfinished)
+    .or_else(|| items.first())
+    .cloned()
+    .ok_or_else(|| Refused::unanswered(format!("there is no item {said:?} in the queue")))
+}
+
+/// Whether an item stands in one of the final states, `done`, `dropped` or `merged`.
+pub fn finished(item: &Value) -> bool {
+  matches!(item.get("state").and_then(Value::as_str), Some("done" | "dropped" | "merged"))
 }
 
 /// One entry called on the call's own socket back into the host, answered as the host answers a call.

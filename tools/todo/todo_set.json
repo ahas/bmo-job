@@ -1,0 +1,27 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["labels"],
+  "properties": {
+    "item": {
+      "type": ["string", "null"],
+      "description": "One item, by its number or title."
+    },
+    "items": {
+      "type": ["array", "null"],
+      "items": { "type": "integer", "format": "int64" },
+      "maxItems": 200,
+      "description": "Several items, by their numbers."
+    },
+    "waiting": {
+      "type": ["string", "null"],
+      "description": "Every waiting item (draft, open or held) carrying this label, key or key=value."
+    },
+    "labels": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": { "type": ["string", "null"] },
+      "description": "The keys to change: a value sets the key, null takes it off, and every label not named stays. repositories is every repository a change reaches, joined with commas."
+    }
+  }
+}

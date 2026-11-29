@@ -8,7 +8,7 @@ use axum::Router;
 use axum::extract::{Extension, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use axum::routing::{delete, get, post};
+use axum::routing::{delete, get, patch, post};
 use bmo_job_client::{
   Health, ItemChange, ItemsRelabel, LabelValuesBody, LabelValuesQuery, LeaseAsk, LeaseQuery, LeaseRenewal,
   LeaseWait, NewEvent, NewItem, NewNote, NewQuestion, NewReply, NewReport, NewReview, NewStep,
@@ -26,6 +26,7 @@ use super::stream;
 use crate::access::Caller;
 use crate::refusal::Refusal;
 use crate::store::{Store, wait_span};
+use bmo_job_client::Code;
 
 type Answer = Result<Response, Refusal>;
 
@@ -45,8 +46,9 @@ pub(super) fn routes() -> Router<App> {
   Router::new()
     .route("/health", get(health))
     .route("/events", get(stream::events).post(publish))
+    .route("/events/{eventId}", patch(keep_event).put(keep_event).delete(keep_event))
     .route("/items", get(items).post(create_item).patch(relabel_items))
-    .route("/items/{itemId}", get(item).patch(change_item))
+    .route("/items/{itemId}", get(item).patch(change_item).delete(keep_item))
     .route("/rooms/{chat}/holdings", get(port::holdings))
     .route("/questions/open", get(port::open_questions))
     .route("/question", post(port::settle))
@@ -55,7 +57,15 @@ pub(super) fn routes() -> Router<App> {
     .route("/items/{itemId}/notes", get(notes).post(add_note))
     .route("/items/{itemId}/notes/{noteId}", delete(delete_note))
     .route("/items/{itemId}/reports", get(reports).post(add_report))
+    .route(
+      "/items/{itemId}/reports/{reportId}",
+      patch(keep_report).put(keep_report).delete(keep_report),
+    )
     .route("/items/{itemId}/reviews", get(reviews).post(add_review))
+    .route(
+      "/items/{itemId}/reviews/{reviewId}",
+      patch(keep_review).put(keep_review).delete(keep_review),
+    )
     .route(
       "/items/{itemId}/work-order",
       get(work_order).put(put_work_order).patch(change_work_order),
@@ -150,6 +160,48 @@ async fn change_item(
   InBody(change): InBody<ItemChange>,
 ) -> Answer {
   ok(app.store.change_item(item_id, change, &caller).await?)
+}
+
+// An item is closed, never deleted (docs/api.md, Items, "Closed, never deleted").
+async fn keep_item(InPath(item_id): InPath<i64>) -> Refusal {
+  Refusal::new(
+    Code::RecordKept,
+    format!(
+      "Item {item_id} is never deleted: an item is closed and stays readable. Whoever ordered it closes it with \
+       PATCH /items/{item_id} and state dropped, or done or merged where its work is."
+    ),
+  )
+}
+
+// A report, a review entry and an event stay as they were written (docs/api.md, Items, "Closed, never deleted").
+async fn keep_report(InPath((item_id, report_id)): InPath<(i64, i64)>) -> Refusal {
+  Refusal::new(
+    Code::RecordKept,
+    format!(
+      "Report {report_id} of item {item_id} is kept as it was written: nobody may change or delete it. Say what \
+       changed in a new report, POST /items/{item_id}/reports."
+    ),
+  )
+}
+
+async fn keep_review(InPath((item_id, review_id)): InPath<(i64, i64)>) -> Refusal {
+  Refusal::new(
+    Code::RecordKept,
+    format!(
+      "Review entry {review_id} of item {item_id} is kept as it was written: nobody may change or delete it. Say \
+       what changed in a new entry, POST /items/{item_id}/reviews."
+    ),
+  )
+}
+
+async fn keep_event(InPath(event_id): InPath<i64>) -> Refusal {
+  Refusal::new(
+    Code::RecordKept,
+    format!(
+      "Event {event_id} is the service's own record of a change: nobody may change or delete it. A change is told \
+       by the event its own write makes."
+    ),
+  )
 }
 
 async fn notes(

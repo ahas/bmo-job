@@ -195,6 +195,19 @@ to an item past `draft` is recorded beside the others and moves nothing.
 A queue comes to stand with the first item raised or moved into it. A queue name is 1 to 64 letters, digits,
 dots, underscores and hyphens.
 
+### Closed, never deleted
+
+- **An item is never deleted.** It is closed, `dropped`, `done` or `merged` (above), and every read answers it from
+  then on, with its notes, reports, review and work order. `DELETE /items/{itemId}` is answered 422 `record-kept`,
+  the sentence saying that whoever ordered the item closes it with a move to `dropped` instead.
+- **A record its writer cannot take back stays as written.** A report (Reports), a review entry (Reviews) and an
+  event (Events) are written once, by the one doing the work, by whoever examines it or by the service itself, and
+  nobody may change or delete one: a `PATCH`, `PUT` or `DELETE` of `/items/{itemId}/reports/{reportId}`,
+  `/items/{itemId}/reviews/{reviewId}` or `/events/{eventId}` is answered 422 `record-kept`, the sentence saying so
+  and naming the next step, a new report or a new entry that says what changed.
+- **These refusals are not in the OpenAPI document or the clients:** they answer a call no caller is given to make.
+- **Letting a scope go is the one road by which an item leaves the store** (Scopes).
+
 ## Label values
 
 A caller may publish, for a label key, the values that key may take; the service then takes on an item only a
@@ -732,4 +745,5 @@ harness:
 ## What the service calls
 
 Nothing but the `url` of each subscription that names one, as stated under Subscriptions. `bmo-job job ask` is a
-verb in the asker's own process, and it is that process that reaches the receiver (docs/cli.md).
+verb in the asker's own process, and it is that process that reaches the receiver (docs/cli.md); `bmo-job job
+reassign` is one in the supervisor's, which reaches the agency the same way.
