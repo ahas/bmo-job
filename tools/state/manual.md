@@ -42,7 +42,7 @@ bmo use bmo/work_order --json '{"item": <id>}'
 
 The first line is `item #<id> — <state>`, then `purpose:` and `directive:`, then under `tasks` one line per task:
 `<stage>. [<state>] <title> (<assignee>)`, with `· waits on item #<item> in <repository>` where its step waits on
-another item's work.
+another item's work, and `· task <id>` last, the number `bmo/work_order_task_set` names the task by.
 
 ## bmo/archive_scan
 

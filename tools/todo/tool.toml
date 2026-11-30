@@ -1,5 +1,6 @@
-# The queue's entries for the tool host: the worker's two readings and the chat agent's readings, filing, words
-# and approval, each answered out of the job service's own routes (docs/tools.md).
+# The queue's entries for the tool host: the worker's two readings and the chat agent's readings, filing, words,
+# labels and approval, and the operator's changes of items, work orders, queues, holds and leases, each answered out
+# of the job service's own routes (docs/tools.md).
 
 [tool]
 name = "todo"
@@ -91,9 +92,129 @@ capabilities = ["room.tools"]
 [[entry]]
 namespace = "bmo"
 name = "todo_set"
-description = "Set or take off labels on one TODO item, several, or every waiting one at once."
+description = "Set labels on TODO items, or change one item's state, place, title, brief or notices."
 input = "todo_set.json"
 manual = "manual.md"
 output = "reading.json"
 hints = { idempotent = true }
 capabilities = ["room.tools"]
+
+[[entry]]
+namespace = "bmo"
+name = "queue_list"
+description = "Every queue with its state, its counts and how many holds stand on it."
+input = "queue_list.json"
+manual = "manual.md"
+output = "reading.json"
+hints = { read_only = true }
+capabilities = ["room.tools"]
+
+[[entry]]
+namespace = "bmo"
+name = "queue_show"
+description = "One queue with its state, its counts and each hold standing on it."
+input = "queue_show.json"
+manual = "manual.md"
+output = "reading.json"
+hints = { read_only = true }
+capabilities = ["room.tools"]
+
+# The entries below operate the queue. Each declares the operator's grant, which the issuer writes into the record
+# of the platform's administrator alone, so the host refuses any other session before the tool runs (docs/tools.md,
+# 「Who may operate the queue」).
+[[entry]]
+namespace = "bmo"
+name = "queue_set"
+description = "Pause a queue or open it again; its leased work runs on."
+input = "queue_set.json"
+manual = "manual.md"
+output = "reading.json"
+hints = { idempotent = true }
+capabilities = ["room.tools"]
+grant = "node.admin"
+
+[[entry]]
+namespace = "bmo"
+name = "queue_hold_add"
+description = "Add one hold to a queue, so it gives no lease while the hold stands."
+input = "queue_hold_add.json"
+manual = "manual.md"
+output = "reading.json"
+hints = { idempotent = false }
+capabilities = ["room.tools"]
+grant = "node.admin"
+
+[[entry]]
+namespace = "bmo"
+name = "queue_hold_remove"
+description = "Release one hold of a queue by its number, the others standing."
+input = "queue_hold_remove.json"
+manual = "manual.md"
+output = "reading.json"
+hints = { idempotent = false }
+capabilities = ["room.tools"]
+grant = "node.admin"
+
+[[entry]]
+namespace = "bmo"
+name = "lease_list"
+description = "The leases standing now: each item held, its holder, its queue and when it runs out."
+input = "lease_list.json"
+manual = "manual.md"
+output = "reading.json"
+hints = { read_only = true }
+capabilities = ["room.tools"]
+
+[[entry]]
+namespace = "bmo"
+name = "lease_show"
+description = "One lease: its item, its holder, when it runs out and what it holds fixed."
+input = "lease_show.json"
+manual = "manual.md"
+output = "reading.json"
+hints = { read_only = true }
+capabilities = ["room.tools"]
+
+[[entry]]
+namespace = "bmo"
+name = "lease_remove"
+description = "Break a lease: its item opens again; the holder's run is not stopped."
+input = "lease_remove.json"
+manual = "manual.md"
+output = "reading.json"
+hints = { destructive = true }
+capabilities = ["room.tools"]
+grant = "node.admin"
+
+[[entry]]
+namespace = "bmo"
+name = "todo_note_remove"
+description = "Take one note of a TODO item back."
+input = "todo_note_remove.json"
+manual = "manual.md"
+output = "reading.json"
+hints = { destructive = true }
+capabilities = ["room.tools"]
+grant = "node.admin"
+
+[[entry]]
+namespace = "bmo"
+name = "work_order_set"
+description = "Move an item's work order (save, resume, close, reopen) or change its purpose or directive."
+input = "work_order_set.json"
+manual = "manual.md"
+output = "reading.json"
+hints = { idempotent = true }
+capabilities = ["room.tools"]
+grant = "node.admin"
+
+[[entry]]
+namespace = "bmo"
+name = "work_order_task_set"
+description = "Move one task of an item's work order: skip it, run it again or restore it."
+input = "work_order_task_set.json"
+manual = "manual.md"
+output = "reading.json"
+hints = { idempotent = true }
+capabilities = ["room.tools"]
+grant = "node.admin"

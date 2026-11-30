@@ -18,7 +18,7 @@ use crate::leases::{Lease, LeaseAsk, LeaseQuery, LeaseRenewal, LeaseWait};
 use crate::notes::{NewNote, Note, WaitQuery};
 use crate::page::{Page, PageQuery};
 use crate::questions::{NewQuestion, NewReply, Question, QuestionChange, QuestionQuery, Reply};
-use crate::queues::{Queue, QueueChange, QueueQuery};
+use crate::queues::{NewHold, Queue, QueueChange, QueueQuery};
 use crate::reports::{NewReport, Report};
 use crate::reviews::{NewReview, Review, ReviewQuery};
 use crate::scopes::{ScopeDeletion, ScopeHolding};
@@ -344,6 +344,16 @@ impl JobClient {
   /// Pauses or opens a queue, or replaces its holds.
   pub async fn change_queue(&self, queue_name: &str, change: &QueueChange) -> Result<Queue, ClientFailure> {
     answer(self.patch(&["queues", queue_name]).json(change)).await
+  }
+
+  /// Adds one hold to a queue: the queue as it then stands, the new hold among its holds.
+  pub async fn add_hold(&self, queue_name: &str, hold: &NewHold) -> Result<Queue, ClientFailure> {
+    answer(self.post(&["queues", queue_name, "holds"]).json(hold)).await
+  }
+
+  /// Releases one hold of a queue: the queue as it then stands.
+  pub async fn release_hold(&self, queue_name: &str, hold_id: i64) -> Result<Queue, ClientFailure> {
+    answer(self.delete(&["queues", queue_name, "holds", &hold_id.to_string()])).await
   }
 
   /// Takes a lease: the item, or `None` where nothing waits once the wait has run out.

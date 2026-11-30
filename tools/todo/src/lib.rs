@@ -4,6 +4,7 @@
 //! approver's (bmo-job's `docs/api.md`, 「Items」). The worker's readings show each title in the worker's language
 //! (`titles`).
 
+pub mod operate;
 pub mod titles;
 
 use serde::Deserialize;
@@ -18,7 +19,7 @@ use tool_call::{
 use crate::titles::{AsWritten, Kept, Titles};
 
 /// The entries this executable answers, as its manifest declares them.
-pub const ENTRIES: [&str; 9] = [
+pub const ENTRIES: [&str; 20] = [
   "todo_list",
   "todo_show",
   "bmo_todo_list",
@@ -28,6 +29,17 @@ pub const ENTRIES: [&str; 9] = [
   "todo_approve",
   "todo_wait",
   "todo_set",
+  "queue_list",
+  "queue_show",
+  "queue_set",
+  "queue_hold_add",
+  "queue_hold_remove",
+  "lease_list",
+  "lease_show",
+  "lease_remove",
+  "todo_note_remove",
+  "work_order_set",
+  "work_order_task_set",
 ];
 
 /// The label an item carries why its orderer lets it wait (docs/tools.md, `todo_wait`), which agency's queue
@@ -93,7 +105,8 @@ pub struct WaitArgs {
   pub why: Option<String>,
 }
 
-/// Labels set and taken off on one item, several or every waiting one (docs/tools.md, `bmo/todo_set`).
+/// Labels set and taken off on one item, several or every waiting one, and one item's state, place, words and
+/// notices changed (docs/tools.md, `bmo/todo_set`).
 #[derive(Debug, Deserialize)]
 pub struct SetArgs {
   #[serde(default)]
@@ -102,7 +115,10 @@ pub struct SetArgs {
   pub items: Option<Vec<i64>>,
   #[serde(default)]
   pub waiting: Option<String>,
-  pub labels: Value,
+  #[serde(default)]
+  pub labels: Option<Value>,
+  #[serde(flatten)]
+  pub change: operate::ItemArgs,
 }
 
 /// An approval, or its taking back.
@@ -192,7 +208,8 @@ pub async fn answer(handed: &Handed) -> Answer {
     "todo_append" => append(&service, &handed.arguments, handed).await,
     "todo_wait" => wait(&service, &handed.arguments, handed).await,
     "todo_approve" => approve(&service, &handed.arguments).await,
-    "todo_set" => set(&service, &handed.arguments).await,
+    "todo_set" => set(&service, handed).await,
+    other if operate::ENTRIES.contains(&other) => operate::answer(&service, other, handed).await,
     other => Answer::refusal(format!("this executable holds no entry {other}")),
   }
 }
@@ -296,11 +313,7 @@ async fn show(service: &Service, arguments: &Value, handed: &Handed, reader: Rea
     lines.push("Notes".to_owned());
     lines.extend(left_out(notes.len(), SHOWN_NOTES, "notes"));
     for note in newest(&notes, SHOWN_NOTES) {
-      lines.push(format!(
-        "- {}: {}",
-        text(note, "actorName").unwrap_or_default(),
-        cut(&text(note, "text").unwrap_or_default())
-      ));
+      lines.push(note_line(note));
     }
   }
 
@@ -333,6 +346,17 @@ async fn show(service: &Service, arguments: &Value, handed: &Handed, reader: Rea
   }
 
   Answer::lines(lines)
+}
+
+/// One note as a reading shows it: its writer, its number, the one `bmo/todo_note_remove` names it by, and its words
+/// cut as `cut` cuts them.
+pub fn note_line(note: &Value) -> String {
+  format!(
+    "- {} (note {}): {}",
+    text(note, "actorName").unwrap_or_default(),
+    note.get("id").and_then(Value::as_i64).unwrap_or(0),
+    cut(&text(note, "text").unwrap_or_default())
+  )
 }
 
 /// How many of an item's newest notes and reports a reading shows (docs/tools.md): an item a long job wrote on
@@ -515,12 +539,31 @@ async fn wait(service: &Service, arguments: &Value, handed: &Handed) -> Answer {
 
 /// Labels merged onto the items a call names, each changed or refused on its own, a line for each; the call is a
 /// refusal only where nothing changed.
-async fn set(service: &Service, arguments: &Value) -> Answer {
-  let args: SetArgs = match serde_json::from_value(arguments.clone()) {
+pub async fn set(service: &Service, handed: &Handed) -> Answer {
+  let args: SetArgs = match serde_json::from_value(handed.arguments.clone()) {
     Ok(args) => args,
     Err(why) => return Answer::refusal(format!("todo_set: {why}")),
   };
-  let merge = match labels::merge_of(&args.labels) {
+  let change = match args.change.change() {
+    Ok(change) => change,
+    Err(refused) => return Answer::refusal(refused.to_string()),
+  };
+
+  if change.names_anything() {
+    return match change_one(service, handed, args.item, args.items, args.waiting, args.labels, &change)
+      .await
+    {
+      Ok(lines) => Answer::lines(lines),
+      Err(refused) => Answer::refusal(refused.to_string()),
+    };
+  }
+
+  let Some(labels) = args.labels else {
+    return Answer::refusal(
+      "todo_set names nothing to change: give labels, or one item's state, place, title, brief or notices",
+    );
+  };
+  let merge = match labels::merge_of(&labels) {
     Ok(merge) => merge,
     Err(why) => return Answer::refusal(why),
   };
@@ -544,6 +587,51 @@ async fn set(service: &Service, arguments: &Value) -> Answer {
   }
 
   Answer::lines(changed.into_iter().chain(refused).collect())
+}
+
+/// One item's state, place, words or notices changed, by the operator alone, and then its labels where the call
+/// names them too.
+async fn change_one(
+  service: &Service,
+  handed: &Handed,
+  item: Option<String>,
+  items: Option<Vec<i64>>,
+  waiting: Option<String>,
+  labels: Option<Value>,
+  change: &tool_call::item_changes::Change,
+) -> Result<Vec<String>, tool_call::Refused> {
+  let one = match labels::Named::of(item, items, waiting) {
+    Ok(labels::Named::One(one)) => one,
+    _ => {
+      return Err(tool_call::Refused::unanswered(
+        "a change of an item's state, place, title, brief or notices names one item, by item: its number or title; \
+         nothing was changed",
+      ));
+    }
+  };
+  let merge = labels
+    .as_ref()
+    .map(labels::merge_of)
+    .transpose()
+    .map_err(tool_call::Refused::unanswered)?;
+
+  tool_call::operator::session_may(
+    &handed.session,
+    "changing an item's state, place, title, brief or notices",
+  )?;
+
+  let item = tool_call::item_named(service, &one).await?;
+  let mut lines = tool_call::item_changes::change(service, &item, change).await?;
+
+  if let Some(merge) = merge {
+    let id = item.get("id").and_then(Value::as_i64).unwrap_or(0);
+    let answered = labels::relabel(service, &[id], &merge).await?;
+
+    lines.extend(members(&answered, "changed").iter().map(labels::changed_line));
+    lines.extend(members(&answered, "refused").iter().map(labels::refused_line));
+  }
+
+  Ok(lines)
 }
 
 fn members<'a>(answered: &'a Value, key: &str) -> &'a [Value] {

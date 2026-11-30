@@ -1,0 +1,33 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "item",
+    "task",
+    "state"
+  ],
+  "properties": {
+    "item": {
+      "type": "string",
+      "description": "The item's number, or the title of one that is not finished."
+    },
+    "task": {
+      "type": "integer",
+      "format": "int64",
+      "description": "The task's number, as the work order shows it."
+    },
+    "state": {
+      "type": "string",
+      "enum": [
+        "waiting",
+        "current",
+        "done",
+        "skipped",
+        "skip",
+        "rerun",
+        "restore"
+      ],
+      "description": "Where the task moves: skip is skipped, rerun and restore are waiting."
+    }
+  }
+}

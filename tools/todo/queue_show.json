@@ -1,0 +1,13 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "queue"
+  ],
+  "properties": {
+    "queue": {
+      "type": "string",
+      "description": "The queue's name."
+    }
+  }
+}

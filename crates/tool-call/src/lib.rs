@@ -15,8 +15,13 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 
+pub mod item_changes;
 pub mod labels;
+pub mod leases;
+pub mod operator;
+pub mod queues;
 pub mod reassign;
+pub mod work_orders;
 
 /// The protocol version every manifest and every handed object names.
 pub const PROTOCOL: u32 = 1;
@@ -41,6 +46,23 @@ pub struct Session {
   pub capabilities: BTreeSet<String>,
   #[serde(default)]
   pub variables: BTreeMap<String, String>,
+  /// The resources the session may act on, as its issuer wrote them.
+  #[serde(default)]
+  pub grants: Vec<Granted>,
+}
+
+/// One resource a session may act on, as the record names it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+pub struct Granted {
+  #[serde(default)]
+  pub resource: String,
+}
+
+impl Session {
+  /// Whether the record's grants hold the resource, compared whole.
+  pub fn holds_grant(&self, resource: &str) -> bool {
+    self.grants.iter().any(|granted| granted.resource == resource)
+  }
 }
 
 /// One call handed by the host.
@@ -335,6 +357,10 @@ pub struct Refused {
   /// The service's code, none where it was not reached or did not answer in the error shape.
   pub code: Option<String>,
   pub sentence: String,
+  /// Who may do what was refused, where the service said it.
+  pub who_may: Option<String>,
+  /// The step the caller takes instead, where the service said it.
+  pub next: Option<String>,
 }
 
 impl Refused {
@@ -343,6 +369,18 @@ impl Refused {
     Self {
       code: None,
       sentence: sentence.into(),
+      who_may: None,
+      next: None,
+    }
+  }
+
+  /// A refusal a tool makes itself, saying who may act and what to do next.
+  pub fn judged(sentence: impl Into<String>, who_may: impl Into<String>, next: impl Into<String>) -> Self {
+    Self {
+      code: None,
+      sentence: sentence.into(),
+      who_may: Some(who_may.into()),
+      next: Some(next.into()),
     }
   }
 
@@ -355,9 +393,16 @@ impl Refused {
 impl std::fmt::Display for Refused {
   fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
     match &self.code {
-      Some(code) => write!(formatter, "{} ({code})", self.sentence),
-      None => formatter.write_str(&self.sentence),
+      Some(code) => write!(formatter, "{} ({code})", self.sentence)?,
+      None => formatter.write_str(&self.sentence)?,
     }
+    if let Some(who_may) = &self.who_may {
+      write!(formatter, " Who may: {who_may}.")?;
+    }
+    if let Some(next) = &self.next {
+      write!(formatter, " Next: {next}")?;
+    }
+    Ok(())
   }
 }
 
@@ -372,9 +417,13 @@ fn failure(status: reqwest::StatusCode, body: &str) -> Refused {
   let code = said.get("code").and_then(Value::as_str).unwrap_or("error");
   let error = said.get("error").and_then(Value::as_str).unwrap_or(body).trim();
 
+  let said_text = |key: &str| said.get(key).and_then(Value::as_str).map(str::to_owned);
+
   Refused {
     code: Some(code.to_owned()),
     sentence: if error.is_empty() { status.to_string() } else { error.to_owned() },
+    who_may: said_text("whoMay"),
+    next: said_text("next"),
   }
 }
 
@@ -432,6 +481,18 @@ pub async fn patch(service: &Service, path: &str, body: &Value) -> Result<Value,
     .patch(format!("{}{}", service.url, path))
     .bearer_auth(&service.token)
     .json(body)
+    .send()
+    .await
+    .map_err(unreached(service))?;
+
+  answered(response).await
+}
+
+/// A DELETE of one route, answered with what it answers, null where it answers nothing.
+pub async fn delete(service: &Service, path: &str) -> Result<Value, Refused> {
+  let response = client()
+    .delete(format!("{}{}", service.url, path))
+    .bearer_auth(&service.token)
     .send()
     .await
     .map_err(unreached(service))?;

@@ -19,6 +19,7 @@ mod layout;
 mod leases;
 mod notes;
 mod openapi;
+mod operate;
 mod plugin;
 mod port;
 mod questions;

@@ -19,8 +19,8 @@ most 200 rows, one line each: `#<id> [<state>] <title> · <assignee> · merged i
 - `chat`: one room's items, by chat id; default: this turn's room, or the whole queue outside a turn.
 
 `worker/todo_show` and `bmo/todo_show` read one item: `#<id> <title> [<state>]`, a line of `queueName`,
-`requesterName`, `assigneeName` and `scope`, the brief, then `Notes`, `Questions` and `Reports`. A question line
-is `#<id> [<state>] <text>`, with `→ <answer>` once answered. It shows the newest 30 notes and the newest 5
+`requesterName`, `assigneeName` and `scope`, the brief, then `Notes`, `Questions` and `Reports`. A note line is
+`- <writer> (note <id>): <text>`. A question line is `#<id> [<state>] <text>`, with `→ <answer>` once answered. It shows the newest 30 notes and the newest 5
 reports, with a line saying how many older ones it left out, and cuts a note or report past 4,000 characters,
 saying how many it left out.
 
@@ -78,7 +78,10 @@ The answer is `Item #<id> waits: <why>`, or `Item #<id> waits for its orderer no
 
 ## bmo/todo_set
 
-Sets and takes off labels on one item, several, or every waiting one at once. `labels` is a merge: a key given a
+Changes what the call names and nothing else: labels on one item, several or every waiting one, and, on one item
+named by `item`, its state, place, title, brief or notices (below, "One item beyond its labels").
+
+Labels: sets and takes off labels on one item, several, or every waiting one at once. `labels` is a merge: a key given a
 value is set to it, a key given `null` is taken off, and every label it does not name stays. Name exactly one of:
 
 - `item`: one item, by its number or title.
@@ -86,7 +89,7 @@ value is set to it, a key given `null` is taken off, and every label it does not
 - `waiting`: every waiting item (`draft`, `open` or `held`) carrying this label, `key` or `key=value`. Where more
   than 200 carry it, the call is refused with their count and nothing changes.
 
-`labels` (required): the keys to change, e.g. `agent`, `model`, `role`, or `repositories`, every repository a change
+`labels`: the keys to change, e.g. `agent`, `model`, `role`, or `repositories`, every repository a change
 reaches joined with commas.
 
 ```
@@ -98,6 +101,87 @@ bmo use bmo/todo_set --json '{"items": [<id>, <id>], "labels": {"follows": null}
 The answer is a line for each item: `#<id> [<state>] <title> · <key>=<value>, …` once changed, or `#<id> refused:
 <why> Next: <what to do>`. One refused does not hold back the rest; the call is a refusal only where nothing changed.
 To move the work of an item a job is running, use `bmo/job_reassign`.
+
+### One item beyond its labels
+
+These change one item, named by `item`, and only the operator may make them ("Who may operate the queue"):
+
+- `state`: `held` with `reason` (a sentence), `open` to release it, `dropped` to close it, `merged` with
+  `mergedInto`. `done` is refused: an item closes by its final report and its orderer's review.
+- `mergedInto`: the item's number it is folded into; alone it moves the item to `merged`.
+- `title`, `brief`: replaced as given.
+- `place`: `top` or `bottom`, first or last among the unfinished items of its queue and priority; or `position`, a
+  number, lowest first. `priority`: highest first.
+- `noticesOff`: the reason notices of it are switched off; `noticesOn: true` switches them on.
+
+Labels named in the same call are merged after the change. Approving is `bmo/todo_approve`.
+
+```
+bmo use bmo/todo_set --json '{"item": "<id>", "state": "held", "reason": "<why it waits>"}'
+bmo use bmo/todo_set --json '{"item": "<id>", "state": "open"}'
+bmo use bmo/todo_set --json '{"item": "<id>", "mergedInto": <other id>}'
+bmo use bmo/todo_set --json '{"item": "<id>", "place": "top"}'
+bmo use bmo/todo_set --json '{"item": "<id>", "title": "<title>", "brief": "<brief>"}'
+bmo use bmo/todo_set --json '{"item": "<id>", "noticesOff": "<why>"}'
+```
+
+The answer is the item as it now stands: `#<id> [<state>] <title> · queue <q> · priority <n> · position <n>`, a
+`held:` and a `notices off:` line where they stand, and, where a job had leased it, a line saying the job is not
+stopped and its run goes on to its end.
+
+## bmo/todo_note_remove
+
+Takes one note of an item back: `item` and `note`, the number `todo_show` shows as `(note <id>)`. Only the operator.
+
+## bmo/work_order_set
+
+Changes an item's work order, naming only what changes: `state`, `purpose`, `directive`. `state` is `draft`,
+`saved`, `running` or `done`, or `save` (saved), `resume` (running), `reopen` (running, from done), `close` (done).
+The job service judges which move its state allows. Read it first with `bmo/work_order`. Only the operator.
+
+```
+bmo use bmo/work_order_set --json '{"item": "<id>", "state": "resume"}'
+```
+
+## bmo/work_order_task_set
+
+Moves one task: `item`, `task` (the `task <id>` of `bmo/work_order`'s line) and `state`: `skip` (skipped), `rerun`
+or `restore` (waiting), `current`, `done`. Only the operator.
+
+## bmo/queue_list and bmo/queue_show
+
+`queue_list`: every queue, `<name> [<state>] · <n> open · <n> leased · <n> holds`. `queue_show` with `queue`: that
+line, then `- hold <id>: <reason> · <holder> · until <ms>` or `· until released` for each hold.
+
+## bmo/queue_set
+
+`queue` and `state`, `paused` or `open`. A paused queue gives no next lease; items already leased keep their leases
+and their work runs on, which the answer says. Only the operator.
+
+## bmo/queue_hold_add and bmo/queue_hold_remove
+
+`queue_hold_add`: `queue`, `reason`, and `until` (epoch milliseconds) where the hold ends by itself; the turn's agent
+holds it. `queue_hold_remove`: `queue` and `hold`, the number `queue_show` shows; the other holds stand. A hold is
+added and released one at a time, never the list whole. Only the operator.
+
+```
+bmo use bmo/queue_hold_add --json '{"queue": "todo", "reason": "<why>"}'
+bmo use bmo/queue_hold_remove --json '{"queue": "todo", "hold": <id>}'
+```
+
+## bmo/lease_list, bmo/lease_show and bmo/lease_remove
+
+`lease_list`, narrowed by `holder` or `queue`: `lease <id> · #<item> <title> · held by <holder> · queue <q> · runs
+out at <ms>`. `lease_show` with `lease`: that line and what it holds fixed and why. `lease_remove` with `lease` breaks
+it: its item is open again for the next lease, and the holder's run is not stopped. Only the operator.
+
+## Who may operate the queue
+
+A state, place, title, brief or notices change, a note taken back, a work order or task moved, a queue paused or
+held, and a lease broken are the operator's: the platform's administrator, whose supervisors' sessions hold the
+grant `node.admin`, or a person who may change the console's live screen. Another session is refused before
+anything changes: the host's refusal names the missing grant `node.admin`, and `todo_set`'s own says who may and the
+next step. Do not retry; ask the owner, or the person who asked for it, to make it in the console's live screen.
 
 ## bmo/todo_approve
 
@@ -112,7 +196,7 @@ caller is no approver, and the item waits for one.
 
 ## Refusals
 
-An answer with `isError: true` is a refusal; its text says why.
+An answer with `isError: true` is a refusal; its text says why, and where it says them, `Who may:` and `Next:`.
 
 | Refusal | What to do |
 |---|---|
@@ -126,4 +210,10 @@ An answer with `isError: true` is a refusal; its text says why.
 | `<n> waiting items carry ..., more than the 200 one change takes` | Nothing changed. Narrow the label, e.g. `key=value` in place of `key`, or name the items by their numbers, 200 at most a call. |
 | `no waiting item carries ...` | Nothing matched. Read `bmo/todo_list` with `all: true` and name the items. |
 | `conflict` | The item's state does not allow it. Read it with `bmo/todo_show` and act on its state. |
+| missing grant `node.admin`, or `... holds no operator's grant node.admin` | Not this session's to do. Ask the owner, or the person who asked, to do it in the console's live screen. |
+| `an item moves to done only by its close` | The job's close and its orderer's review close it. |
+| `reason_required` / `reason_without_hold` | A move to `held` carries `reason`; give `reason` with `held` alone. |
+| `unknown-item` | `mergedInto` names no item. Read `bmo/todo_list` with `all: true`. |
+| `not-found` on a hold, a lease or a note | Read `bmo/queue_show`, `bmo/lease_list` or `bmo/todo_show` again and pass a number it shows. |
+| `gone` | The lease has ended already; its item is no longer held by it. |
 | `the job service records an approval and moves nothing back` | Pass no `unapprove`. To stop the work, say so on the item with `bmo/todo_append`. |

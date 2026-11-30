@@ -4,7 +4,8 @@
 
 - **The service provides three tools to the tool host,** each a folder under `tools/` with its `tool.toml`,
   the executable it runs and the schemas its entries name: `todo`, the queue's readings, its filing, the words
-  added to a row, its labels and its approval; `state`, the chat agent's readings of what runs, a room's job runs,
+  added to a row, its labels and its approval, and the operator's changes of items, work orders, queues, holds and
+  leases; `state`, the chat agent's readings of what runs, a room's job runs,
   one item's work order and a room's archived messages; and `launch`, a research sent out and an item's work moved
   to another agent or model.
 - **Each is declared in the tool host's manifest format,** protocol 1, and placed and registered by this
@@ -13,9 +14,11 @@
   arguments, its answer and each refusal with what to do next. The host hands it to a session with the entry's
   first call. The `description` is one line of what the entry does.
 - **The owner of an entry is the capability a session must hold:** the worker's two queue readings ask for
-  `queue.read`, and every entry of the chat agent's `bmo` namespace asks for `room.tools`. No entry declares a
-  grant: the job service's own caller tokens decide what a filing and an approval are, and the agency's route
-  decides whether the turn may file an item.
+  `queue.read`, and every entry of the chat agent's `bmo` namespace asks for `room.tools`. The job service's own
+  caller tokens decide what a filing and an approval are, and the agency's route decides whether the turn may file
+  an item.
+- **The entries that operate the queue declare the operator's grant** (「Who may operate the queue」), and no other
+  entry declares one.
 - **Every refusal says who may act and what to do next:** the entry's manual lists each with its next step, and a
   refusal an entry makes itself carries both in its own words.
 
@@ -26,7 +29,7 @@
   person's approval, `held` what is set aside, `merged` what was merged away, and `chat` one room, by the
   item's scope.
 - **`worker/todo_show`** and **`bmo/todo_show`** read one item whole: its number, or the title of one that is
-  not finished. The answer carries the item, its notes, its questions, each with its number, its state, its
+  not finished. The answer carries the item, its notes, each with its number, its questions, each with its number, its state, its
   words and the answer it was settled with, and its reports. It shows the newest thirty notes and the newest five
   reports, saying how many older ones it left out, and cuts a note or a report past four thousand characters,
   saying how much it left out, so an item a long job wrote on does not fill the reader's context.
@@ -48,7 +51,7 @@
 - **`bmo/todo_wait`** keeps why its orderer lets an item wait rather than launch it: one line set as the item's
   `waiting-why` label and said in a note, which agency's queue standing shows for the item in place of its own
   reason; a call naming no reason takes the label off.
-- **`bmo/todo_set`** changes labels through `PATCH /items`, a merge: a key given a value is set to it, a key given
+- **`bmo/todo_set`** changes what a call names and nothing else. Labels it changes through `PATCH /items`, a merge: a key given a value is set to it, a key given
   null taken off, every other key standing, so `agent`, `model`, `role` and `repositories`, the comma-joined list
   of every repository a change reaches, are set the same way. It changes one item, named by its number or title;
   several, by their numbers; or every waiting one, `draft`, `open` or `held`, carrying a label `key` or
@@ -56,10 +59,67 @@
   count and the next step, nothing changed, so no item is left unchanged unsaid. Each item changes or is refused on its own, and the answer is a line for each: the item
   and its labels as they now stand, or why it was refused with the next step. An item a running job's lease holds
   fixed is refused, since what a job was launched with changes only once it has stopped: moving its work is
-  `bmo/job_reassign`.
+  `bmo/job_reassign`. Beyond its labels it changes one item, named by `item`, through `PATCH /items/{itemId}`, as
+  「Items, work orders and tasks」 says.
 - **`bmo/todo_approve`** gives the chat caller's approval through `PATCH /items/{itemId}`. The job service
   records an approval and has no route that takes one away, so a call asking to unapprove is refused with that
   sentence.
+
+## Who may operate the queue
+
+- **The console lets the platform's administrator operate the queue, and a person who may change its live
+  screen;** the agent road judges the first alone. Operating the queue is moving an item's state, its place, its
+  title, brief or notices, taking a note back, moving a work order or a task, pausing or opening a queue, adding or
+  releasing a hold, and breaking a lease.
+- **A hosted entry judges it by the session's record.** Each entry that operates the queue declares the grant
+  `node.admin`, the resource the issuer writes into the record of the platform's operator alone, a supervisor of no
+  account and the administrator's own, so the host refuses any other session before the tool runs, naming the
+  grant. `bmo/todo_set` declares none, since its labels are anyone's, and judges a change beyond them by the same
+  grant in the record before it asks the service. A person's supervisor, a role agent and a job hold no such grant,
+  so the change is refused: who may is the administrator or a person who may change the console's live screen, and
+  the next step is to ask the owner, or the person who asked for it, to make it in the console's live screen.
+- **A shell judges it by whose shell it is.** The verbs of the command line (docs/cli.md, 「Operating the queue」)
+  make a change from a person's shell alone. A harness's shell, one naming `CLAUDE_PID`, and a job's run, one naming
+  `BMO_RUN_NAME`, set any variable they like and so name nobody a verb could judge: the change is refused with who
+  may and the next step, the hosted entry for a supervisor, the console or his own shell for a person.
+- **The readings are anyone's** who holds the entry: the queues, their holds and the leases standing.
+- **Every change stops nothing.** A hold, a drop or a merge of a leased item, a pause or a hold of its queue, and a
+  lease broken leave the holder's run going on to its end; each answer says so where the service says the item or
+  the queue stood leased.
+
+## Items, work orders and tasks
+
+- **`bmo/todo_set` changes one item beyond its labels:** `state` to `open` (its release), `held` with `reason`,
+  `dropped`, or `merged` with `mergedInto`, a `mergedInto` alone moving it to `merged`; `title` and `brief`;
+  `place`, `top` or `bottom`, first or last among the unfinished items of its queue and priority, read from the
+  queue as it stands, or `position`; `priority`; and `noticesOff`, the reason notices of it are switched off, or
+  `noticesOn` to switch them on. A move to `done` is refused: an item closes by its final report and whoever ordered
+  the work takes it. Approving stays `bmo/todo_approve`. Labels named in the same call are merged after the change,
+  as above.
+- **`bmo/todo_note_remove`** takes one note of an item back, by the item and the note's number.
+- **`bmo/work_order_set`** changes an item's work order as a merge, naming only what changes: `state`, `purpose`
+  and `directive`. The state is named as the work order's own, `draft`, `saved`, `running` or `done`, or by the
+  console's words for the same moves: `save` is `saved`, `resume` and `reopen` are `running`, `close` is `done`. The
+  service judges which move the work order's state allows (docs/api.md, "Work orders and tasks"). Its steps are
+  added one at a time with `bmo-job todo --next`, never replaced whole from here.
+- **`bmo/work_order_task_set`** moves one task: `waiting`, `current`, `done` or `skipped`, or `skip` for
+  `skipped` and `rerun` or `restore` for `waiting`.
+- **The state tool's `work_order`** reads the work order and its tasks, each with the number this entry names it by.
+
+## The queue, its holds and its leases
+
+- **`bmo/queue_list`** reads every queue, a line each: its name, its state, its open and leased counts and how many
+  holds stand on it. **`bmo/queue_show`** reads one, with a line for each hold: its number, its reason, who holds
+  it and until when.
+- **`bmo/queue_set`** pauses a queue or opens it again, by its `state`: a paused queue gives no next lease.
+- **`bmo/queue_hold_add`** adds one hold through `POST /queues/{queueName}/holds`: its reason, and `until`, the time
+  after which it no longer stands, where it ends by itself. Its holder is the turn's agent. **`bmo/queue_hold_remove`**
+  releases one hold by its number through `DELETE /queues/{queueName}/holds/{holdId}`, every other hold standing. A
+  queue's holds are never replaced whole from here.
+- **`bmo/lease_list`** reads the leases standing now, a line each, narrowed to a `holder` or a `queue` where named;
+  **`bmo/lease_show`** reads one, with what of its item it holds fixed and why.
+- **`bmo/lease_remove`** breaks a lease: it reads it, gives it back through `DELETE /leases/{leaseId}`, and answers
+  that its item is open again for the next lease and that the run its holder holds was not stopped.
 
 ## The state tool
 
@@ -68,8 +128,8 @@
 - **`jobs`** is the agency's jobs for the room the call names or the turn's own, newest first, each with its
   state, its item, its worker, its role and its room, and its report where `full` asks for it.
 - **`work_order`** is the job service's work order of one item: its state, its purpose, its directive and its
-  tasks in stage order, each task with the item whose work its step waits on and the repository that work must
-  stand on, where it waits on any.
+  tasks in stage order, each task with its number, and with the item whose work its step waits on and the
+  repository that work must stand on, where it waits on any.
 - **`archive_scan`** is the receiver's messages of one room, newest first: one message by its id, or a page
   narrowed by the text it holds, the message it carries on before and its sender.
 

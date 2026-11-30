@@ -13,8 +13,22 @@ wire_enum! {
 
 /// A hold on a queue: while it stands, the queue gives no lease.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(rename_all = "camelCase")]
 pub struct Hold {
+  /// The hold's key within its queue, given by the service as it is written: larger than that of every hold the
+  /// queue carries.
+  pub id: i64,
+  pub reason: String,
+  pub actor_name: String,
+  /// Epoch milliseconds after which the hold no longer stands, or null for one that stands until released.
+  #[serde(default)]
+  pub until: Option<i64>,
+}
+
+/// A hold as a caller adds it: the service gives it its key.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct NewHold {
   pub reason: String,
   pub actor_name: String,
   /// Epoch milliseconds after which the hold no longer stands, or null for one that stands until released.
@@ -51,12 +65,12 @@ pub struct QueueQuery {
   pub limit: Option<i64>,
 }
 
-/// A change of a queue, as a merge patch: its state, and its holds replaced whole.
+/// A change of a queue, as a merge patch: its state, and its holds replaced whole, each given its key afresh.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct QueueChange {
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub state: Option<QueueState>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
-  pub holds: Option<Vec<Hold>>,
+  pub holds: Option<Vec<NewHold>>,
 }

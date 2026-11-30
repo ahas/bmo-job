@@ -1,5 +1,6 @@
 //! The queue tool's manifest and its two readings' shapes.
 
+mod operate;
 mod titles;
 
 use std::path::Path;

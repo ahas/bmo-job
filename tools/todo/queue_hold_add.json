@@ -1,0 +1,26 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "queue",
+    "reason"
+  ],
+  "properties": {
+    "queue": {
+      "type": "string",
+      "description": "The queue's name."
+    },
+    "reason": {
+      "type": "string",
+      "description": "Why the queue is held, a sentence."
+    },
+    "until": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "int64",
+      "description": "Epoch milliseconds after which the hold no longer stands; left out, it stands until released."
+    }
+  }
+}

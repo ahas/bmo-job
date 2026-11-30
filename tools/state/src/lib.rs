@@ -103,12 +103,13 @@ pub fn task_line(task: &Value) -> String {
     .unwrap_or_default();
 
   format!(
-    "  {}. [{}] {}{}{}",
+    "  {}. [{}] {}{}{} · task {}",
     number(task, "stage").unwrap_or(0),
     text(task, "state").unwrap_or_default(),
     text(task, "title").unwrap_or_default(),
     assignee,
-    waits
+    waits,
+    number(task, "id").unwrap_or(0)
   )
 }
 

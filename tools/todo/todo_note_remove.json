@@ -1,0 +1,19 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "item",
+    "note"
+  ],
+  "properties": {
+    "item": {
+      "type": "string",
+      "description": "The item's number, or the title of one that is not finished."
+    },
+    "note": {
+      "type": "integer",
+      "format": "int64",
+      "description": "The note's number."
+    }
+  }
+}

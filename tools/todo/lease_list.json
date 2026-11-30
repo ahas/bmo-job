@@ -1,0 +1,21 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [],
+  "properties": {
+    "holder": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Only the leases this holder name holds."
+    },
+    "queue": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Only the leases of this queue."
+    }
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "queue",
+    "hold"
+  ],
+  "properties": {
+    "queue": {
+      "type": "string",
+      "description": "The queue's name."
+    },
+    "hold": {
+      "type": "integer",
+      "format": "int64",
+      "description": "The hold's number, as bmo/queue_show shows it."
+    }
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "queue",
+    "state"
+  ],
+  "properties": {
+    "queue": {
+      "type": "string",
+      "description": "The queue's name."
+    },
+    "state": {
+      "type": "string",
+      "enum": [
+        "open",
+        "paused"
+      ],
+      "description": "paused gives no next lease; open gives leases again."
+    }
+  }
+}

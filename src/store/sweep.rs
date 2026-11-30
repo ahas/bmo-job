@@ -7,9 +7,9 @@ use sqlx::Row;
 use super::events::EVENT_WINDOW_MS;
 use super::leases::expire_leases;
 use super::questions::tell_due_questions;
-use super::queues::{find_queue, hold_stands, told_queue};
+use super::queues::{find_queue, hold_stands, stored_holds, told_queue};
 use super::subscriptions::expire_subscriptions;
-use super::{Store, Tx, from_json, to_json};
+use super::{Store, Tx, to_json};
 use crate::refusal::Refusal;
 
 /// Drops every hold whose end has come by `now`, telling each queue it changed.
@@ -20,7 +20,7 @@ async fn end_holds(tx: &mut Tx, now: i64) -> Result<usize, Refusal> {
   let mut ended = 0;
   for row in &rows {
     let name: String = row.try_get("name")?;
-    let holds: Vec<Hold> = from_json(row.try_get::<&str, _>("holds")?)?;
+    let holds: Vec<Hold> = stored_holds(row.try_get::<&str, _>("holds")?)?;
     let standing: Vec<Hold> = holds.iter().filter(|hold| hold_stands(hold, now)).cloned().collect();
     if standing.len() == holds.len() {
       continue;

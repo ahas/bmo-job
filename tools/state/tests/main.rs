@@ -76,7 +76,7 @@ fn a_task_reads_as_one_line() {
     "after": null
   });
 
-  assert_eq!(task_line(&task), "  2. [waiting] Mend the reading (bmo-job)");
+  assert_eq!(task_line(&task), "  2. [waiting] Mend the reading (bmo-job) · task 11");
 }
 
 /// A step that waits on another item's work says which item, and the repository its commit must stand on.
@@ -91,7 +91,10 @@ fn a_task_that_waits_names_the_item_and_its_repository() {
     "after": { "itemId": 41, "repository": "web" }
   });
 
-  assert_eq!(task_line(&task), "  3. [waiting] Deploy the reading · waits on item #41 in web");
+  assert_eq!(
+    task_line(&task),
+    "  3. [waiting] Deploy the reading · waits on item #41 in web · task 12"
+  );
 }
 
 #[test]

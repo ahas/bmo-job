@@ -358,19 +358,31 @@ An item has at most one work order: `itemId`, `purpose`, `directive`, `steps` (l
 ## Queues
 
 A queue is `name`, `state` (`open` or `paused`), `holds`, `openCount` and `leasedCount` (its items in those
-states), and `changedAt`. A hold is `reason`, `actorName` and `until`, a time after which it no longer
+states), and `changedAt`. A hold is `id`, `reason`, `actorName` and `until`, a time after which it no longer
 stands, or null for one that stands until it is released.
 
 - **A queue that is paused or under a standing hold gives no lease.** Its next item is not taken, and a lease
   asked for one item of it is answered 422 `queue-not-open`, its `next` saying to read the queue's state and ask
   again once it is open.
 - A hold whose `until` has passed is dropped from the queue, which is told as `queue.changed`.
+- **A hold is added and released one at a time.** The service gives each hold its `id` as it is written, a number
+  larger than that of every hold the queue carries, so a hold is named by it from then on and a release names the
+  one hold it means. Every hold carries one on every read.
+- **A hold's `reason` and `actorName` are sentences that are not blank;** a hold with either blank is answered 400
+  `bad-request`.
+- **A pause or a hold takes no lease back:** the items leased in the queue keep their leases and their work runs on,
+  and only the next lease waits. Every change of a queue, its state or its holds, answers `runningWork`,
+  `run-to-end`, where an item of the queue stands leased, and none where none does.
 
 | Method and path | Does |
 |---|---|
 | `GET /queues` | Every queue, by name |
 | `GET /queues/{queueName}` | One queue |
-| `PATCH /queues/{queueName}` | Pauses or opens it with `state`, and replaces its holds whole with `holds`: a hold added or released is the list with or without it. A pause or a hold takes no lease back: the items leased in the queue keep their leases and their work runs on, and only the next lease waits, so the answer carries `runningWork`, `run-to-end`, where an item of the queue stands leased, and none where none does |
+| `PATCH /queues/{queueName}` | Pauses or opens it with `state`. `holds` replaces its holds whole, each given its `id` afresh, the list given empty releasing every one |
+| `POST /queues/{queueName}/holds` | Adds one hold: `reason` and `actorName` required, `until` optional. Answers 201 and the queue, the new hold among its holds |
+| `DELETE /queues/{queueName}/holds/{holdId}` | Releases one hold. A hold the queue does not carry is answered 404 `not-found`. Answers 200 and the queue |
+
+A queue none of whose items was ever raised or moved into it is answered 404 `not-found` by each of them.
 
 ## Leases
 

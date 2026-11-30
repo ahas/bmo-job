@@ -14,7 +14,7 @@ use crate::leases::{Lease, LeaseAsk, LeaseQuery, LeaseRenewal, LeaseWait};
 use crate::notes::{NewNote, Note, WaitQuery};
 use crate::page::{Page, PageQuery};
 use crate::questions::{NewQuestion, NewReply, Question, QuestionChange, QuestionQuery, Reply};
-use crate::queues::{Queue, QueueChange, QueueQuery};
+use crate::queues::{NewHold, Queue, QueueChange, QueueQuery};
 use crate::reports::{NewReport, Report};
 use crate::reviews::{NewReview, Review, ReviewQuery};
 use crate::scopes::{ScopeDeletion, ScopeHolding};
@@ -439,7 +439,7 @@ pub fn routes() -> Vec<Route> {
       "/queues/{queueName}",
       "changeQueuesByQueueName",
       "queues",
-      "Pause or open a queue, or add or release a hold on it.",
+      "Pause or open a queue, or replace its holds whole.",
     )
     .with(
       None,
@@ -447,6 +447,21 @@ pub fn routes() -> Vec<Route> {
       vec![json::<Queue>(200, "The queue changed.")],
       &[BadRequest, NotFound],
     ),
+    route(Post, "/queues/{queueName}/holds", "createQueuesHoldsByQueueName", "queues", "Add one hold to a queue.")
+      .with(
+        None,
+        Some(referred::<NewHold>),
+        vec![json::<Queue>(201, "The queue, the new hold among its holds.")],
+        &[BadRequest, NotFound],
+      ),
+    route(
+      Delete,
+      "/queues/{queueName}/holds/{holdId}",
+      "deleteQueuesHoldsByQueueNameHoldId",
+      "queues",
+      "Release one hold of a queue.",
+    )
+    .with(None, None, vec![json::<Queue>(200, "The queue, the hold released.")], &[NotFound]),
     route(
       Post,
       "/leases",

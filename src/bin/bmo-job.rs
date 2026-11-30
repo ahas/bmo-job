@@ -109,6 +109,21 @@ enum Verb {
     #[arg(long, value_name = "name")]
     by: Option<String>,
   },
+  /// The queues and their holds read, a queue paused or opened, and one hold added or released.
+  Queue {
+    #[command(subcommand)]
+    verb: bmo_job::operate_cli::QueueVerb,
+  },
+  /// The leases standing now read, and one broken.
+  Lease {
+    #[command(subcommand)]
+    verb: bmo_job::operate_cli::LeaseVerb,
+  },
+  /// An item's work order and its tasks moved.
+  WorkOrder {
+    #[command(subcommand)]
+    verb: bmo_job::operate_cli::WorkOrderVerb,
+  },
   /// Prints the OpenAPI document.
   Openapi,
   /// Moves the old archive's exported rows into this store (docs/schema.md, TODO #1923).
@@ -141,6 +156,14 @@ enum TodoVerb {
     /// A label key taken off; may be given several times.
     #[arg(long = "unset", value_name = "key")]
     unset: Vec<String>,
+    /// One item's state, place, words or notices, the operator's change.
+    #[command(flatten)]
+    change: Box<bmo_job::operate_cli::ItemFlags>,
+  },
+  /// One note of an item.
+  Note {
+    #[command(subcommand)]
+    verb: bmo_job::operate_cli::NoteVerb,
   },
 }
 
@@ -511,7 +534,43 @@ async fn todo_set(
   waiting: Option<String>,
   set: Vec<String>,
   unset: Vec<String>,
+  flags: bmo_job::operate_cli::ItemFlags,
 ) -> ExitCode {
+  let change = match flags.change() {
+    Ok(change) => change,
+    Err(why) => {
+      eprintln!("todo set: refused — {why}");
+      return ExitCode::FAILURE;
+    }
+  };
+
+  // One item's state, place, words or notices are the operator's change, made first; its labels, where named too,
+  // are then merged as any other's.
+  if change.names_anything() {
+    let [item] = items.as_slice() else {
+      eprintln!(
+        "todo set: refused — a change of an item's state, place, title, brief or notices names one item by its \
+         number, and no --waiting; nothing was changed"
+      );
+      return ExitCode::FAILURE;
+    };
+
+    if waiting.is_some() {
+      eprintln!("todo set: refused — --waiting names labels alone; nothing was changed");
+      return ExitCode::FAILURE;
+    }
+
+    if bmo_job::operate_cli::ended("todo set", bmo_job::operate_cli::item_set(item, &change).await)
+      != ExitCode::SUCCESS
+    {
+      return ExitCode::FAILURE;
+    }
+
+    if set.is_empty() && unset.is_empty() {
+      return ExitCode::SUCCESS;
+    }
+  }
+
   let mut numbers = Vec::with_capacity(items.len());
 
   for said in &items {
@@ -828,6 +887,9 @@ async fn main() -> ExitCode {
       println!("job");
       println!("job ask\thome");
       println!("todo");
+      println!("queue");
+      println!("lease");
+      println!("work-order");
 
       ExitCode::SUCCESS
     }
@@ -904,16 +966,19 @@ async fn main() -> ExitCode {
     },
     Verb::Todo {
       verb: Some(verb), ..
-    } => {
-      let TodoVerb::Set {
+    } => match *verb {
+      TodoVerb::Set {
         items,
         waiting,
         labels,
         unset,
-      } = *verb;
-
-      todo_set(items, waiting, labels, unset).await
-    }
+        change,
+      } => todo_set(items, waiting, labels, unset, *change).await,
+      TodoVerb::Note { verb } => bmo_job::operate_cli::note(verb).await,
+    },
+    Verb::Queue { verb } => bmo_job::operate_cli::queue(verb, writer).await,
+    Verb::Lease { verb } => bmo_job::operate_cli::lease(verb).await,
+    Verb::WorkOrder { verb } => bmo_job::operate_cli::work_order(verb).await,
     Verb::Todo {
       verb: None,
       done,

@@ -90,7 +90,7 @@ phase = "after-health"
 command = '''
 set -eu
 "$HOME/.local/share/bmo-pocket/deploy/bin/bmo-pocket" put --service bmo-job --placed \
-  --allow queue.read --allow room.tools tools/todo/.placed
+  --allow queue.read --allow room.tools --allow node.admin tools/todo/.placed
 '''
 
 [[deploy.step]]

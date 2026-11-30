@@ -4,13 +4,16 @@ The binary `bmo-job` carries these commands.
 
 | Command | Does |
 |---|---|
-| `bmo-job nouns` | Every noun this unit carries (`job`, `job ask` and `todo`), one a line, `job ask` marked `home` after a tab, which `bmo` reads to find the commands it hands this unit |
+| `bmo-job nouns` | Every noun this unit carries (`job`, `job ask`, `todo`, `queue`, `lease` and `work-order`), one a line, `job ask` marked `home` after a tab, which `bmo` reads to find the commands it hands this unit |
 | `bmo-job serve` | Serves the API by the settings file (docs/settings.md) until it is told to stop by an interrupt or a termination signal; every open event stream ends then, so the stop is not held. Once it listens it prints one line, `bmo-job: listening on <address>:<port>`, naming the port it took |
 | `bmo-job mcp --service <url>` | Serves the harness plugin's MCP server on standard input and output, reaching the service at the address (docs/api.md, "The harness plugin") |
 | `bmo-job job close` | Checks what the job changed, merges its commits onto the remote's main and leaves the item waiting for its repository's batch deployment (「`bmo-job job close`」) |
 | `bmo-job job ask` | Puts a question to the job's supervisor in the middle of a job, which settles it or puts it to the owner, and waits for it to be settled (「`bmo-job job ask`」) |
 | `bmo-job job reassign` | Moves an item's work to another agent, model or role on the owner's word: stops its job, changes its labels and leaves it open for its next launch (「`bmo-job job reassign`」) |
-| `bmo-job todo` | Closes an item, holds it with the run's account on it, leaves a step for a later stage of it, raises a new one, or sets labels on one item or many, each through the service's own routes (「`bmo-job todo`」) |
+| `bmo-job todo` | Closes an item, holds it with the run's account on it, leaves a step for a later stage of it, raises a new one, or sets labels on one item or many, each through the service's own routes (「`bmo-job todo`」); and, the operator's, changes one item's state, place, words or notices and takes a note back (「Operating the queue」) |
+| `bmo-job queue` | Reads the queues and their holds; the operator's, pauses or opens a queue and adds or releases one hold (「Operating the queue」) |
+| `bmo-job lease` | Reads the leases standing; the operator's, breaks one (「Operating the queue」) |
+| `bmo-job work-order` | The operator's: moves an item's work order or one of its tasks (「Operating the queue」) |
 | `bmo-job openapi` | Prints the OpenAPI document, the one committed as `docs/openapi.json` |
 
 A command a stop ends, `serve`, `job close` and `job ask`, hears the stop from the moment it starts: a signal that
@@ -423,7 +426,7 @@ The worker's run already names the job service in `BMO_JOB_URL` and its token in
 | `--done <item> [--report <text>] [--unfinished <text>]` | Leaves the run's account of the finished work on the item: `--report` kept as a `final` report and `--unfinished` as a `held` one through `POST /items/{itemId}/reports`, the `held` one with the label `account` at `unfinished`, which tells the unfinished note from a hold's reason and a `--stop-here` account, both `held` reports with no labels. It moves no state: the item is done once whoever ordered the work takes it — its review, or, for an item whose commit waits on main for its repository's batch deployment (a label `close-phase:<repository>` reading `waiting-batch`, 「`bmo-job job close`」), whoever puts every such commit live. The verb prints one line saying what the item waits on: `deployment` with `commit`, the commit its label `close-commit` names, and `commits`, each waiting repository with its commit, `review`, or `orderer` |
 | `--stop-here <item> --report <text>` | Leaves the run's account on the item as a `held` report, for the run that picks the work up: what is finished and where the next run goes on. It moves no state; holding the item is its orderer's |
 | `--next <item> --step <words> [--after <item>:<repository>]` | Adds one step behind the item's plan, for a later stage of the same item: what is left once the stage under way has done all it can. `--after` names the item whose commit must first stand on the main branch of that repository, so the step waits on that work without the run waiting on it (docs/api.md, "Work orders and tasks"). Where the item has no work order, the work under way becomes its first step, titled `The work of the brief that waits on nothing`. It prints the step's task |
-| `set <item>… [--label <key>=<value>]… [--unset <key>]…` or `set --waiting <key>[=<value>] …` | Sets and takes off labels through `PATCH /items`, a merge: each `--label` set, each `--unset` taken off, every other label standing, `repositories` among them. It changes the items named by their numbers, or with `--waiting` every `draft`, `open` or `held` item carrying that label; a label more than 200 such items carry is refused whole with their count, nothing changed. It prints each item changed as JSON, then each refused as `itemId`, `code`, `error` and `next`, the step that mends it, and ends 1 where any was refused. An item a running job's lease holds fixed is refused: moving its work is `bmo-job job reassign` |
+| `set <item>… [--label <key>=<value>]… [--unset <key>]…` or `set --waiting <key>[=<value>] …` | Sets and takes off labels through `PATCH /items`, a merge: each `--label` set, each `--unset` taken off, every other label standing, `repositories` among them. It changes the items named by their numbers, or with `--waiting` every `draft`, `open` or `held` item carrying that label; a label more than 200 such items carry is refused whole with their count, nothing changed. It prints each item changed as JSON, then each refused as `itemId`, `code`, `error` and `next`, the step that mends it, and ends 1 where any was refused. An item a running job's lease holds fixed is refused: moving its work is `bmo-job job reassign`. One item's state, place, words and notices are the operator's flags of the same verb (「Operating the queue」) |
 | `--add --title <words> --judgement <words> --raised-by <item> [--repository <name>[,<name>]]… [--from-todo <id>:<strand>[,<id>:<strand>]]` | Raises a draft in the queue and scope of the item it was raised from, the judgement as its brief, the first `--repository` as its assignee (the repository its work is in), else the assignee of the item it was raised from, and `--from-todo` as its label `from-todo`, and prints it. Where its work spans two repositories or more, named by `--repository` given again or by names joined with commas, the whole list, in the order given and each name once, is its label `repositories`, joined with commas |
 
 - **`--by <name>`** names who writes it: the run's `BMO_TURN_AGENT` where left out, then `USER`.
@@ -431,6 +434,42 @@ The worker's run already names the job service in `BMO_JOB_URL` and its token in
 - **Each answer is printed as JSON,** one a line. The verb reads no database of its own.
 - **A run never moves its own item's state.** Whether the item is done, held or open again is decided by whoever
   ordered the work, through the service's routes; the verb leaves the run's words on the item and nothing else.
+
+## Operating the queue
+
+These verbs read the queues, their holds and the leases, and operate the queue, through the same operations the
+queue tool's entries make (docs/tools.md, 「Who may operate the queue」, 「Items, work orders and tasks」 and 「The
+queue, its holds and its leases」). They reach the job service as `bmo-job todo` does (below).
+
+| Form | What it does |
+|---|---|
+| `queue list` | Every queue, a line each: `<name> [<state>] · <n> open · <n> leased · <n> holds` |
+| `queue show <queue>` | That line, then `- hold <id>: <reason> · <holder> · until <ms>` for each hold |
+| `queue set <queue> --state paused\|open` | Pauses the queue or opens it again |
+| `queue hold add <queue> --reason <words> [--until <ms>] [--by <name>]` | Adds one hold, held by `--by`, else the run's `BMO_TURN_AGENT`, else `USER` |
+| `queue hold remove <queue> <hold>` | Releases the one hold that number names, the others standing |
+| `lease list [--holder <name>] [--queue <name>]` | The leases standing now, a line each |
+| `lease show <lease>` | One lease and what of its item it holds fixed |
+| `lease remove <lease>` | Breaks the lease: its item is open again, and the holder's run is not stopped |
+| `work-order set <item> [--state <state>] [--purpose <words>] [--directive <words>]` | Changes the work order, naming only what changes; `--state` takes `save`, `resume`, `reopen` and `close` as the tool's entry does |
+| `work-order task set <item> <task> --state <state>` | Moves one task; `--state` takes `skip`, `rerun` and `restore` |
+| `todo set <item> [--state open\|held\|dropped\|merged] [--reason <words>] [--merged-into <item>] [--title <words>] [--brief <words>] [--top\|--bottom\|--position <n>] [--priority <n>] [--notices-off <words>\|--notices-on]` | Changes one item as `bmo/todo_set` does beyond its labels; `--label` and `--unset` named too are merged after |
+| `todo note remove <item> <note>` | Takes one note of the item back |
+
+- **A reading is anyone's.** `queue list`, `queue show`, `lease list` and `lease show` read from any shell.
+- **A change is a person's shell's alone.** Every other form refuses a harness's shell, one naming `CLAUDE_PID`,
+  and a job's run, one naming `BMO_RUN_NAME`, before anything is asked, since such a shell sets any variable it
+  likes and names nobody the verb could judge: the refusal says who may, the platform's administrator or a person
+  who may change the console's live screen, and the next step, the hosted entry for a supervisor and the console
+  for a person.
+- **It stops nothing.** A change that meets a leased item or a queue with leased items says the holder's run goes
+  on to its end.
+- **How it ends:**
+
+  | What happened | Standard output | Standard error | Exit |
+  |---|---|---|---|
+  | It was read or changed | The lines above, or the item, work order, task or queue as it now stands | | 0 |
+  | It was refused: a harness's shell or a job's run, an argument out of shape, or the service's refusal | | `<verb>: refused —`, why, `Who may:` and `Next:` where they are known | 1 |
 
 ## `bmo-job mcp`
 

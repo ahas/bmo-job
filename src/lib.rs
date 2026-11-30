@@ -13,6 +13,7 @@ pub mod delivery;
 pub mod import;
 pub mod job_ask;
 pub mod job_close;
+pub mod operate_cli;
 pub mod outside;
 pub mod refusal;
 pub mod server;

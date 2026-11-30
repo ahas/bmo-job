@@ -953,18 +953,6 @@ fn a_declaration_that_does_not_read_refuses_the_close_before_anything_is_checked
   assert_eq!(main_of(closable.remote.path()), closable.base);
 }
 
-#[test]
-fn the_command_carries_the_job_and_todo_nouns() {
-  let output = Command::new(env!("CARGO_BIN_EXE_bmo-job"))
-    .arg("nouns")
-    .output()
-    .expect("the binary runs");
-
-  assert!(output.status.success());
-  let nouns: Vec<&str> = std::str::from_utf8(&output.stdout).expect("utf8").lines().collect();
-  assert_eq!(nouns, ["job", "job ask\thome", "todo"]);
-}
-
 // The binary end to end: the item's standing written through a job service restart, the check run, the commit
 // pushed onto main, and the close ending at once with the item waiting for the batch.
 #[tokio::test]

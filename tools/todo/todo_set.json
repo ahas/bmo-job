@@ -1,27 +1,129 @@
 {
   "type": "object",
   "additionalProperties": false,
-  "required": ["labels"],
+  "required": [],
   "properties": {
     "item": {
-      "type": ["string", "null"],
-      "description": "One item, by its number or title."
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "One item, by its number or title. Every change beyond labels names one item this way."
     },
     "items": {
-      "type": ["array", "null"],
-      "items": { "type": "integer", "format": "int64" },
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "integer",
+        "format": "int64"
+      },
       "maxItems": 200,
       "description": "Several items, by their numbers."
     },
     "waiting": {
-      "type": ["string", "null"],
+      "type": [
+        "string",
+        "null"
+      ],
       "description": "Every waiting item (draft, open or held) carrying this label, key or key=value."
     },
     "labels": {
       "type": "object",
       "minProperties": 1,
-      "additionalProperties": { "type": ["string", "null"] },
+      "additionalProperties": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
       "description": "The keys to change: a value sets the key, null takes it off, and every label not named stays. repositories is every repository a change reaches, joined with commas."
+    },
+    "state": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "open",
+        "held",
+        "dropped",
+        "merged",
+        null
+      ],
+      "description": "Where the item moves: held with a reason, open to release it, dropped to close it, merged with mergedInto."
+    },
+    "reason": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Why it is held, with state held."
+    },
+    "mergedInto": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "int64",
+      "description": "The item it is merged into; moves it to merged."
+    },
+    "title": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Its title, replaced."
+    },
+    "brief": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Its brief, replaced."
+    },
+    "place": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "top",
+        "bottom",
+        null
+      ],
+      "description": "First or last among the unfinished items of its queue and priority."
+    },
+    "position": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "int64",
+      "description": "Its position in its queue, lowest first."
+    },
+    "priority": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "int64",
+      "description": "Its priority, highest first."
+    },
+    "noticesOff": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Switch its notices off, for this reason."
+    },
+    "noticesOn": {
+      "type": [
+        "boolean",
+        "null"
+      ],
+      "description": "Switch its notices back on."
     }
   }
 }

@@ -1,0 +1,14 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "lease"
+  ],
+  "properties": {
+    "lease": {
+      "type": "integer",
+      "format": "int64",
+      "description": "The lease's number, as bmo/lease_list shows it."
+    }
+  }
+}

@@ -11,7 +11,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, patch, post};
 use bmo_job_client::{
   Health, ItemChange, ItemsRelabel, LabelValuesBody, LabelValuesQuery, LeaseAsk, LeaseQuery, LeaseRenewal,
-  LeaseWait, NewEvent, NewItem, NewNote, NewQuestion, NewReply, NewReport, NewReview, NewStep,
+  LeaseWait, NewEvent, NewHold, NewItem, NewNote, NewQuestion, NewReply, NewReport, NewReview, NewStep,
   NewSubscription, Page, PageQuery, QuestionChange, QuestionQuery, QueueChange, QueueQuery, ReviewQuery,
   ScopeDeletion, SubscriptionChange, SubscriptionQuery, TaskChange, TaskQuery, WaitQuery, WorkOrderBody,
   WorkOrderChange,
@@ -80,6 +80,8 @@ pub(super) fn routes() -> Router<App> {
     )
     .route("/queues", get(queues))
     .route("/queues/{queueName}", get(queue).patch(change_queue))
+    .route("/queues/{queueName}/holds", post(add_hold))
+    .route("/queues/{queueName}/holds/{holdId}", delete(release_hold))
     .route("/leases", get(leases).post(take_lease))
     .route("/leases/{leaseId}", get(lease).patch(renew_lease).delete(release_lease))
     .route("/questions", get(questions).post(ask))
@@ -348,6 +350,18 @@ async fn change_queue(
   InBody(change): InBody<QueueChange>,
 ) -> Answer {
   ok(app.store.change_queue(&name, change).await?)
+}
+
+async fn add_hold(
+  State(app): State<App>,
+  InPath(name): InPath<String>,
+  InBody(hold): InBody<NewHold>,
+) -> Answer {
+  created(app.store.add_hold(&name, hold).await?)
+}
+
+async fn release_hold(State(app): State<App>, InPath((name, hold_id)): InPath<(String, i64)>) -> Answer {
+  ok(app.store.release_hold(&name, hold_id).await?)
 }
 
 async fn take_lease(

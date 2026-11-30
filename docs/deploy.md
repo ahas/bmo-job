@@ -30,15 +30,17 @@ bmo-testbed's. This document states what the declaration says of this service.
   executable, the tool's manifest, its schemas and its manual are copied into `tools/<tool>/.placed`, the
   folder the tool host reads.
 - **Each is registered after the service answers ready,** by a `[[deploy.step]]` named
-  `register-<tool>-tool`: `bmo-pocket put --service bmo-job --placed`, allowing the capabilities the tool
-  declares, so every release carries its tools without a hand on the registry (docs/tools.md).
+  `register-<tool>-tool`: `bmo-pocket put --service bmo-job --placed`, allowing the capabilities and the grant
+  the tool declares, the `todo` tool's operator's grant `node.admin` among them, so every release carries its tools
+  without a hand on the registry (docs/tools.md).
 
 ## The unit command
 
 - **The deployment links the release's binary into `~/.local/bin/bmo-job`,** by the `[[deploy.step]]` named
   `link-command`, so the platform `bmo` finds the unit command and reads the nouns it declares.
-- **`bmo` hands it `job` and `todo`:** `bmo job close` runs `bmo-job job close`, and `bmo todo --done`
-  runs `bmo-job todo --done` (docs/cli.md).
+- **`bmo` hands it `job`, `todo`, `queue`, `lease` and `work-order`:** `bmo job close` runs `bmo-job job close`,
+  `bmo todo --done` runs `bmo-job todo --done`, and `bmo queue show todo` runs `bmo-job queue show todo`
+  (docs/cli.md).
 
 ## A job closes
 

@@ -210,11 +210,15 @@
         "type": "object"
       },
       "Hold": {
-        "additionalProperties": false,
         "description": "A hold on a queue: while it stands, the queue gives no lease.",
         "properties": {
           "actorName": {
             "type": "string"
+          },
+          "id": {
+            "description": "The hold's key within its queue, given by the service as it is written: larger than that of every hold the\nqueue carries.",
+            "format": "int64",
+            "type": "integer"
           },
           "reason": {
             "type": "string"
@@ -230,6 +234,7 @@
           }
         },
         "required": [
+          "id",
           "reason",
           "actorName",
           "until"
@@ -922,6 +927,33 @@
         "required": [
           "kind",
           "data"
+        ],
+        "type": "object"
+      },
+      "NewHold": {
+        "additionalProperties": false,
+        "description": "A hold as a caller adds it: the service gives it its key.",
+        "properties": {
+          "actorName": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "until": {
+            "default": null,
+            "description": "Epoch milliseconds after which the hold no longer stands, or null for one that stands until released.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "reason",
+          "actorName",
+          "until"
         ],
         "type": "object"
       },
@@ -1713,11 +1745,11 @@
       },
       "QueueChange": {
         "additionalProperties": false,
-        "description": "A change of a queue, as a merge patch: its state, and its holds replaced whole.",
+        "description": "A change of a queue, as a merge patch: its state, and its holds replaced whole, each given its key afresh.",
         "properties": {
           "holds": {
             "items": {
-              "$ref": "#/components/schemas/Hold"
+              "$ref": "#/components/schemas/NewHold"
             },
             "type": [
               "array",
@@ -4646,13 +4678,109 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "summary": "Pause or open a queue, or add or release a hold on it.",
+        "summary": "Pause or open a queue, or replace its holds whole.",
         "tags": [
           "queues"
         ],
         "x-codes": [
           "unauthorized",
           "bad-request",
+          "not-found"
+        ]
+      }
+    },
+    "/queues/{queueName}/holds": {
+      "post": {
+        "operationId": "createQueuesHoldsByQueueName",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "queueName",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewHold"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Queue"
+                }
+              }
+            },
+            "description": "The queue, the new hold among its holds."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Add one hold to a queue.",
+        "tags": [
+          "queues"
+        ],
+        "x-codes": [
+          "unauthorized",
+          "bad-request",
+          "not-found"
+        ]
+      }
+    },
+    "/queues/{queueName}/holds/{holdId}": {
+      "delete": {
+        "operationId": "deleteQueuesHoldsByQueueNameHoldId",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "queueName",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "holdId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Queue"
+                }
+              }
+            },
+            "description": "The queue, the hold released."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Release one hold of a queue.",
+        "tags": [
+          "queues"
+        ],
+        "x-codes": [
+          "unauthorized",
           "not-found"
         ]
       }

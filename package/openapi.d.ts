@@ -376,8 +376,42 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Pause or open a queue, or add or release a hold on it. */
+        /** Pause or open a queue, or replace its holds whole. */
         patch: operations["changeQueuesByQueueName"];
+        trace?: never;
+    };
+    "/queues/{queueName}/holds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add one hold to a queue. */
+        post: operations["createQueuesHoldsByQueueName"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/queues/{queueName}/holds/{holdId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Release one hold of a queue. */
+        delete: operations["deleteQueuesHoldsByQueueNameHoldId"];
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/scopes/{scope}": {
@@ -573,6 +607,12 @@ export interface components {
         /** @description A hold on a queue: while it stands, the queue gives no lease. */
         Hold: {
             actorName: string;
+            /**
+             * Format: int64
+             * @description The hold's key within its queue, given by the service as it is written: larger than that of every hold the
+             *     queue carries.
+             */
+            id: number;
             reason: string;
             /**
              * Format: int64
@@ -825,6 +865,17 @@ export interface components {
             };
             /** @description `<resource>.<change>`. */
             kind: string;
+        };
+        /** @description A hold as a caller adds it: the service gives it its key. */
+        NewHold: {
+            actorName: string;
+            reason: string;
+            /**
+             * Format: int64
+             * @description Epoch milliseconds after which the hold no longer stands, or null for one that stands until released.
+             * @default null
+             */
+            until: number | null;
         };
         /** @description An item raised. */
         NewItem: {
@@ -1145,9 +1196,9 @@ export interface components {
             runningWork?: components["schemas"]["RunningWork"] | null;
             state: components["schemas"]["QueueState"];
         };
-        /** @description A change of a queue, as a merge patch: its state, and its holds replaced whole. */
+        /** @description A change of a queue, as a merge patch: its state, and its holds replaced whole, each given its key afresh. */
         QueueChange: {
-            holds?: components["schemas"]["Hold"][] | null;
+            holds?: components["schemas"]["NewHold"][] | null;
             state?: components["schemas"]["QueueState"] | null;
         };
         /** @description One page of a list, and whether anything stands past its last member. */
@@ -2530,6 +2581,57 @@ export interface operations {
         };
         responses: {
             /** @description The queue changed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Queue"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createQueuesHoldsByQueueName: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                queueName: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewHold"];
+            };
+        };
+        responses: {
+            /** @description The queue, the new hold among its holds. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Queue"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteQueuesHoldsByQueueNameHoldId: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                queueName: string;
+                holdId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The queue, the hold released. */
             200: {
                 headers: {
                     [name: string]: unknown;

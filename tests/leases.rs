@@ -4,8 +4,8 @@
 use crate::support;
 
 use bmo_job_client::{
-  Frozen, Hold, ItemChange, ItemField, ItemState, ItemsRelabel, LeaseAsk, LeaseQuery, LeaseRenewal,
-  LeaseWait, NewItem, QueueChange, QueueState, RunningWork,
+  Frozen, ItemChange, ItemField, ItemState, ItemsRelabel, LeaseAsk, LeaseQuery, LeaseRenewal, LeaseWait,
+  NewHold, NewItem, QueueChange, QueueState, RunningWork,
 };
 
 use support::{START, Service};
@@ -139,7 +139,7 @@ async fn a_paused_or_held_queue_gives_no_lease_until_it_opens() {
 
   let held = QueueChange {
     state: Some(QueueState::Open),
-    holds: Some(vec![Hold {
+    holds: Some(vec![NewHold {
       reason: "a release is going out".to_owned(),
       actor_name: "operator".to_owned(),
       until: Some(START + 1_000),
@@ -516,4 +516,45 @@ async fn several_items_labels_change_at_once_and_a_leased_one_keeps_what_its_lea
   ] {
     assert_eq!(client.relabel_items(&wrong).await.expect_err("refused").code(), Some("bad-request"));
   }
+}
+
+fn hold(reason: &str) -> NewHold {
+  NewHold {
+    reason: reason.to_owned(),
+    actor_name: "operator".to_owned(),
+    until: None,
+  }
+}
+
+// Holds are added and released one at a time, each named by the key the service gives it, so a release takes the
+// one hold it names and leaves the rest standing; the queue gives a lease once none stands (docs/api.md, Queues).
+#[tokio::test]
+async fn one_hold_is_added_and_released_by_its_key_the_others_standing() {
+  let service = Service::start().await;
+  let client = service.client();
+  service.open_item("build", "waiting").await;
+
+  let first = client.add_hold("build", &hold("a release is going out")).await.expect("held");
+  let second = client.add_hold("build", &hold("the disk is full")).await.expect("held again");
+  let keys: Vec<i64> = second.holds.iter().map(|hold| hold.id).collect();
+  assert_eq!(
+    keys,
+    [first.holds[0].id, first.holds[0].id + 1],
+    "each hold takes a key past the others"
+  );
+
+  let released = client.release_hold("build", keys[0]).await.expect("released");
+  assert_eq!(released.holds.len(), 1);
+  assert_eq!(released.holds[0].reason, "the disk is full", "the other hold stands");
+  assert!(client.take_lease(&ask("build", "taker"), &AT_ONCE).await.expect("answered").is_none());
+
+  let gone = client.release_hold("build", keys[0]).await.expect_err("released already");
+  assert_eq!(gone.code(), Some("not-found"));
+  let blank = client.add_hold("build", &hold(" ")).await.expect_err("a blank reason");
+  assert_eq!(blank.code(), Some("bad-request"));
+  let nowhere = client.add_hold("nowhere", &hold("no such queue")).await.expect_err("no queue");
+  assert_eq!(nowhere.code(), Some("not-found"));
+
+  client.release_hold("build", keys[1]).await.expect("released the last");
+  assert!(client.take_lease(&ask("build", "taker"), &AT_ONCE).await.expect("answered").is_some());
 }

@@ -202,11 +202,14 @@ async fn each_repository_s_close_is_written_on_the_item_and_a_closing_names_ever
 }
 
 #[test]
-fn the_unit_declares_the_todo_and_job_nouns_bmo_finds_them_by() {
+fn the_unit_declares_every_noun_bmo_finds_it_by() {
   let output = std::process::Command::new(env!("CARGO_BIN_EXE_bmo-job")).arg("nouns").output().unwrap();
 
   assert!(output.status.success());
-  assert_eq!(String::from_utf8_lossy(&output.stdout), "job\njob ask\thome\ntodo\n");
+  assert_eq!(
+    String::from_utf8_lossy(&output.stdout),
+    "job\njob ask\thome\ntodo\nqueue\nlease\nwork-order\n"
+  );
 }
 
 #[tokio::test]
