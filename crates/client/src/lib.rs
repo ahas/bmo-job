@@ -84,7 +84,7 @@ pub use questions::{
   NewQuestion, NewReply, Question, QuestionAddressee, QuestionChange, QuestionQuery,
   QuestionRecommendation, QuestionState, Reply, ReplySource,
 };
-pub use queues::{Hold, NewHold, Queue, QueueChange, QueueQuery, QueueState};
+pub use queues::{Hold, NewHold, Queue, QueueChange, QueueQuery, QueueState, ReplacedHold};
 pub use reports::{NewReport, Report, ReportKind};
 pub use reviews::{NewReview, Review, ReviewKind, ReviewQuery};
 pub use routes::{Method, Route, routes};

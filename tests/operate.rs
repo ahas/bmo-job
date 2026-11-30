@@ -387,3 +387,78 @@ async fn the_command_operates_from_a_person_s_shell_and_refuses_a_job_s_run() {
     .unwrap();
   assert!(output.status.success(), "a reading is anyone's");
 }
+
+// Every other form of the command answers from a person's shell: the readings, a pause, a work order and its task
+// moved, a note taken back and a lease broken, each printing what now stands.
+#[tokio::test]
+async fn every_other_form_of_the_command_reads_and_changes_what_it_names() {
+  let service = Service::start().await;
+  let client = service.client();
+  let item = service.open_item("todo", "worked").await;
+  let body = WorkOrderBody {
+    purpose: "plan".to_owned(),
+    directive: "do it".to_owned(),
+    steps: vec!["one step".to_owned()],
+    state: Some(WorkOrderState::Saved),
+  };
+  client.put_work_order(item.id, &body).await.unwrap();
+  let task = client.tasks(item.id, &TaskQuery::default()).await.unwrap().items[0].id;
+  let note = client
+    .add_note(
+      item.id,
+      &NewNote {
+        text: "a word".to_owned(),
+        actor_name: "tester".to_owned(),
+        labels: Default::default(),
+      },
+    )
+    .await
+    .unwrap();
+  let lease = leased(&service, "todo", item.id).await;
+  let id = item.id.to_string();
+
+  let forms: [(Vec<String>, &str); 8] = [
+    (vec!["queue".into(), "list".into()], "todo [open]"),
+    (
+      vec!["queue".into(), "set".into(), "todo".into(), "--state".into(), "paused".into()],
+      "todo [paused]",
+    ),
+    (
+      vec!["lease".into(), "list".into(), "--queue".into(), "todo".into()],
+      &format!("lease {lease} "),
+    ),
+    (vec!["lease".into(), "show".into(), lease.to_string()], "held by runner"),
+    (
+      vec!["work-order".into(), "set".into(), id.clone(), "--state".into(), "resume".into()],
+      "[running]",
+    ),
+    (
+      vec![
+        "work-order".into(),
+        "task".into(),
+        "set".into(),
+        id.clone(),
+        task.to_string(),
+        "--state".into(),
+        "skip".into(),
+      ],
+      "[skipped]",
+    ),
+    (
+      vec!["todo".into(), "note".into(), "remove".into(), id.clone(), note.id.to_string()],
+      "Took note",
+    ),
+    (vec!["lease".into(), "remove".into(), lease.to_string()], "is open again"),
+  ];
+
+  for (args, printed) in forms {
+    let output = command(&service).args(&args).output().await.unwrap();
+    let said = String::from_utf8_lossy(&output.stdout);
+
+    assert!(output.status.success(), "{args:?}: {}", String::from_utf8_lossy(&output.stderr));
+    assert!(said.contains(printed), "{args:?}: {said}");
+  }
+
+  assert_eq!(client.queue("todo").await.unwrap().state, QueueState::Paused);
+  assert_eq!(client.item(item.id).await.unwrap().state, ItemState::Open);
+}

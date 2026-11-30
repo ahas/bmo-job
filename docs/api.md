@@ -366,8 +366,8 @@ stands, or null for one that stands until it is released.
   again once it is open.
 - A hold whose `until` has passed is dropped from the queue, which is told as `queue.changed`.
 - **A hold is added and released one at a time.** The service gives each hold its `id` as it is written, a number
-  larger than that of every hold the queue carries, so a hold is named by it from then on and a release names the
-  one hold it means. Every hold carries one on every read.
+  its queue never gave a hold before, so a hold is named by it from then on and a release names the one hold it
+  means, never one added after it. Every hold carries one on every read.
 - **A hold's `reason` and `actorName` are sentences that are not blank;** a hold with either blank is answered 400
   `bad-request`.
 - **A pause or a hold takes no lease back:** the items leased in the queue keep their leases and their work runs on,
@@ -378,7 +378,7 @@ stands, or null for one that stands until it is released.
 |---|---|
 | `GET /queues` | Every queue, by name |
 | `GET /queues/{queueName}` | One queue |
-| `PATCH /queues/{queueName}` | Pauses or opens it with `state`. `holds` replaces its holds whole, each given its `id` afresh, the list given empty releasing every one |
+| `PATCH /queues/{queueName}` | Pauses or opens it with `state`. `holds` replaces its holds whole: a hold given with the `id` of one the queue carries keeps it, once, and every other takes a new one; the list given empty releases every one |
 | `POST /queues/{queueName}/holds` | Adds one hold: `reason` and `actorName` required, `until` optional. Answers 201 and the queue, the new hold among its holds |
 | `DELETE /queues/{queueName}/holds/{holdId}` | Releases one hold. A hold the queue does not carry is answered 404 `not-found`. Answers 200 and the queue |
 

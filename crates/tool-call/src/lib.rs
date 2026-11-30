@@ -392,9 +392,13 @@ impl Refused {
 
 impl std::fmt::Display for Refused {
   fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-    match &self.code {
-      Some(code) => write!(formatter, "{} ({code})", self.sentence)?,
-      None => formatter.write_str(&self.sentence)?,
+    let said = match &self.code {
+      Some(code) => format!("{} ({code})", self.sentence),
+      None => self.sentence.clone(),
+    };
+    formatter.write_str(&said)?;
+    if (self.who_may.is_some() || self.next.is_some()) && !said.ends_with(['.', '!', '?']) {
+      formatter.write_str(".")?;
     }
     if let Some(who_may) = &self.who_may {
       write!(formatter, " Who may: {who_may}.")?;

@@ -6,8 +6,11 @@ use bmo_job::{Clock, Store};
 
 const SCHEMA: &str = include_str!("../src/store/schema.sql");
 
-/// The steps from the baseline, version 9, to the current version, 10.
-const STEPS: &str = include_str!("../src/store/migrate_v9.sql");
+/// The steps from the baseline, version 9, to the current version, 11.
+const STEPS: &str = concat!(
+  include_str!("../src/store/migrate_v9.sql"),
+  include_str!("../src/store/migrate_v10.sql")
+);
 
 // Every object of the database as SQLite keeps it, and its user version.
 async fn shape(pool: &sqlx::SqlitePool) -> (i64, Vec<(String, String)>) {
@@ -49,13 +52,13 @@ async fn a_database_with_no_tables_takes_the_baseline_whole_and_every_step() {
   let laid_directory = tempfile::tempdir().expect("a directory");
   let laid_url = format!("sqlite://{}?mode=rwc", laid_directory.path().join("job.db").display());
   let laid = sqlx::SqlitePool::connect(&laid_url).await.expect("the store");
-  sqlx::raw_sql(&format!("{SCHEMA} {STEPS} PRAGMA user_version = 10;"))
+  sqlx::raw_sql(&format!("{SCHEMA} {STEPS} PRAGMA user_version = 11;"))
     .execute(&laid)
     .await
     .expect("the schema");
 
   assert_eq!(shape(&opened).await, shape(&laid).await);
-  assert_eq!(shape(&opened).await.0, 10);
+  assert_eq!(shape(&opened).await.0, 11);
 }
 
 #[tokio::test]

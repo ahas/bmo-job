@@ -1,7 +1,7 @@
 //! Queues: paused or open, under holds or not, and how many items wait in each (docs/api.md, "Queues").
 
 use bmo_job_client::{
-  EventKind, Hold, NewHold, Page, Queue, QueueChange, QueueQuery, QueueState, RunningWork,
+  EventKind, Hold, NewHold, Page, Queue, QueueChange, QueueQuery, QueueState, ReplacedHold, RunningWork,
 };
 use serde::Deserialize;
 use sqlx::Row;
@@ -11,7 +11,7 @@ use super::events::{EventKeys, emit};
 use super::{Store, Tx, filled, from_json, page_limit, paged, stored, to_json};
 use crate::refusal::Refusal;
 
-const QUEUE_COLUMNS: &str = "name, state, holds, changed_at, \
+const QUEUE_COLUMNS: &str = "name, state, holds, last_hold_id, changed_at, \
   (SELECT COUNT(*) FROM items WHERE items.queue_name = queues.name AND items.state = 'open') AS open_count, \
   (SELECT COUNT(*) FROM items WHERE items.queue_name = queues.name AND items.state = 'leased') AS leased_count";
 
@@ -19,7 +19,7 @@ fn queue_from(row: &SqliteRow) -> Result<Queue, Refusal> {
   Ok(Queue {
     name: row.try_get("name")?,
     state: stored(row.try_get("state")?, QueueState::parse)?,
-    holds: stored_holds(row.try_get::<&str, _>("holds")?)?,
+    holds: stored_holds(row.try_get::<&str, _>("holds")?, row.try_get("last_hold_id")?)?,
     open_count: row.try_get("open_count")?,
     leased_count: row.try_get("leased_count")?,
     changed_at: row.try_get("changed_at")?,
@@ -39,11 +39,11 @@ struct StoredHold {
   until: Option<i64>,
 }
 
-/// A queue's holds as its column keeps them, each with its key: one kept with none takes the next past the
-/// highest, in the order they stand, so every read names it alike until a change writes it.
-pub(crate) fn stored_holds(text: &str) -> Result<Vec<Hold>, Refusal> {
+/// A queue's holds as its column keeps them, each with its key: one kept with none takes the next past the last
+/// key the queue gave, in the order they stand, so every read names it alike until a change writes it.
+pub(crate) fn stored_holds(text: &str, last_hold_id: i64) -> Result<Vec<Hold>, Refusal> {
   let stored: Vec<StoredHold> = from_json(text)?;
-  let mut next = stored.iter().filter_map(|hold| hold.id).max().unwrap_or(0);
+  let mut next = last_hold_id.max(stored.iter().filter_map(|hold| hold.id).max().unwrap_or(0));
 
   Ok(
     stored
@@ -61,22 +61,79 @@ pub(crate) fn stored_holds(text: &str) -> Result<Vec<Hold>, Refusal> {
   )
 }
 
-/// The key the next hold of `holds` takes: larger than every one of them.
-fn next_hold_id(holds: &[Hold]) -> i64 {
-  holds.iter().map(|hold| hold.id).max().unwrap_or(0) + 1
+/// The keys a queue gives its holds: past every key it gave before, so a key released, run out or replaced is never
+/// given again.
+pub(crate) struct HoldKeys {
+  last: i64,
 }
 
-/// A hold as a caller gave it, checked, keyed as the next of `holds`.
-fn keyed(hold: NewHold, holds: &[Hold]) -> Result<Hold, Refusal> {
-  filled("hold's reason", &hold.reason)?;
-  filled("hold's actorName", &hold.actor_name)?;
+impl HoldKeys {
+  /// The keys of a queue whose last given key is `last`, past every hold it carries.
+  pub(crate) fn past(last: i64, holds: &[Hold]) -> Self {
+    Self {
+      last: holds.iter().map(|hold| hold.id).fold(last, i64::max),
+    }
+  }
 
-  Ok(Hold {
-    id: next_hold_id(holds),
-    reason: hold.reason,
-    actor_name: hold.actor_name,
-    until: hold.until,
-  })
+  /// The last key given, which the queue's row keeps.
+  pub(crate) fn last(&self) -> i64 {
+    self.last
+  }
+
+  /// A hold as a caller gave it, checked, under the key `kept` names where it is given, else the next one.
+  fn keyed(
+    &mut self,
+    reason: String,
+    actor_name: String,
+    until: Option<i64>,
+    kept: Option<i64>,
+  ) -> Result<Hold, Refusal> {
+    filled("hold's reason", &reason)?;
+    filled("hold's actorName", &actor_name)?;
+    let id = match kept {
+      Some(id) => id,
+      None => {
+        self.last += 1;
+        self.last
+      }
+    };
+
+    Ok(Hold {
+      id,
+      reason,
+      actor_name,
+      until,
+    })
+  }
+}
+
+/// The last key a queue gave a hold, as its row keeps it.
+async fn last_hold_id(tx: &mut Tx, name: &str) -> Result<i64, Refusal> {
+  Ok(
+    sqlx::query_scalar("SELECT last_hold_id FROM queues WHERE name = $1")
+      .bind(name)
+      .fetch_optional(&mut **tx)
+      .await?
+      .unwrap_or(0),
+  )
+}
+
+/// Writes a queue's holds and the last key it gave.
+pub(crate) async fn write_holds(
+  tx: &mut Tx,
+  name: &str,
+  holds: &[Hold],
+  keys: &HoldKeys,
+  now: i64,
+) -> Result<(), Refusal> {
+  sqlx::query("UPDATE queues SET holds = $1, last_hold_id = $2, changed_at = $3 WHERE name = $4")
+    .bind(to_json(&holds))
+    .bind(keys.last())
+    .bind(now)
+    .bind(name)
+    .execute(&mut **tx)
+    .await?;
+  Ok(())
 }
 
 /// Makes the queue stand where it does not yet.
@@ -147,23 +204,28 @@ impl Store {
     Ok(queue)
   }
 
-  /// Pauses or opens a queue, and replaces its holds whole, each keyed afresh.
+  /// Pauses or opens a queue, and replaces its holds whole: a hold given with the key of one the queue carries keeps
+  /// it, and every other takes a new one.
   pub async fn change_queue(&self, name: &str, change: QueueChange) -> Result<Queue, Refusal> {
-    let mut holds: Option<Vec<Hold>> = None;
-    if let Some(given) = change.holds {
-      let mut keyed_holds = Vec::with_capacity(given.len());
-      for hold in given {
-        let hold = keyed(hold, &keyed_holds)?;
-        keyed_holds.push(hold);
-      }
-      holds = Some(keyed_holds);
-    }
     self
-      .write_queue(name, |queue| {
+      .write_queue(name, |queue, keys| {
         if let Some(state) = change.state {
           queue.state = state;
         }
-        if let Some(holds) = holds {
+        if let Some(given) = change.holds {
+          let mut holds: Vec<Hold> = Vec::with_capacity(given.len());
+          for ReplacedHold {
+            id,
+            reason,
+            actor_name,
+            until,
+          } in given
+          {
+            let carried = id.filter(|id| {
+              queue.holds.iter().any(|hold| hold.id == *id) && !holds.iter().any(|hold| hold.id == *id)
+            });
+            holds.push(keys.keyed(reason, actor_name, until, carried)?);
+          }
           queue.holds = holds;
         }
         Ok(())
@@ -171,11 +233,11 @@ impl Store {
       .await
   }
 
-  /// Adds one hold to a queue, keyed past every hold it carries.
+  /// Adds one hold to a queue, under a key it never gave before.
   pub async fn add_hold(&self, name: &str, hold: NewHold) -> Result<Queue, Refusal> {
     self
-      .write_queue(name, |queue| {
-        let hold = keyed(hold, &queue.holds)?;
+      .write_queue(name, |queue, keys| {
+        let hold = keys.keyed(hold.reason, hold.actor_name, hold.until, None)?;
         queue.holds.push(hold);
         Ok(())
       })
@@ -185,7 +247,7 @@ impl Store {
   /// Releases the one hold of a queue its key names.
   pub async fn release_hold(&self, name: &str, hold_id: i64) -> Result<Queue, Refusal> {
     self
-      .write_queue(name, |queue| {
+      .write_queue(name, |queue, _| {
         let before = queue.holds.len();
         queue.holds.retain(|hold| hold.id != hold_id);
         if queue.holds.len() == before {
@@ -201,20 +263,20 @@ impl Store {
   async fn write_queue(
     &self,
     name: &str,
-    change: impl FnOnce(&mut Queue) -> Result<(), Refusal>,
+    change: impl FnOnce(&mut Queue, &mut HoldKeys) -> Result<(), Refusal>,
   ) -> Result<Queue, Refusal> {
     let now = self.now();
     let mut tx = self.begin().await?;
     let mut queue = queue_at(&mut tx, name).await?;
-    change(&mut queue)?;
+    let mut keys = HoldKeys::past(last_hold_id(&mut tx, name).await?, &queue.holds);
+    change(&mut queue, &mut keys)?;
     queue.changed_at = now;
-    sqlx::query("UPDATE queues SET state = $1, holds = $2, changed_at = $3 WHERE name = $4")
+    sqlx::query("UPDATE queues SET state = $1 WHERE name = $2")
       .bind(queue.state.as_str())
-      .bind(to_json(&queue.holds))
-      .bind(now)
       .bind(&queue.name)
       .execute(&mut *tx)
       .await?;
+    write_holds(&mut tx, &queue.name, &queue.holds, &keys, now).await?;
     told_queue(&mut tx, now, &queue).await?;
     self.commit(tx).await?;
 

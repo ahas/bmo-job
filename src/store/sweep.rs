@@ -7,30 +7,26 @@ use sqlx::Row;
 use super::events::EVENT_WINDOW_MS;
 use super::leases::expire_leases;
 use super::questions::tell_due_questions;
-use super::queues::{find_queue, hold_stands, stored_holds, told_queue};
+use super::queues::{HoldKeys, find_queue, hold_stands, stored_holds, told_queue, write_holds};
 use super::subscriptions::expire_subscriptions;
-use super::{Store, Tx, to_json};
+use super::{Store, Tx};
 use crate::refusal::Refusal;
 
 /// Drops every hold whose end has come by `now`, telling each queue it changed.
 async fn end_holds(tx: &mut Tx, now: i64) -> Result<usize, Refusal> {
-  let rows = sqlx::query("SELECT name, holds FROM queues WHERE holds != '[]'")
+  let rows = sqlx::query("SELECT name, holds, last_hold_id FROM queues WHERE holds != '[]'")
     .fetch_all(&mut **tx)
     .await?;
   let mut ended = 0;
   for row in &rows {
     let name: String = row.try_get("name")?;
-    let holds: Vec<Hold> = stored_holds(row.try_get::<&str, _>("holds")?)?;
+    let holds: Vec<Hold> = stored_holds(row.try_get::<&str, _>("holds")?, row.try_get("last_hold_id")?)?;
+    let keys = HoldKeys::past(row.try_get("last_hold_id")?, &holds);
     let standing: Vec<Hold> = holds.iter().filter(|hold| hold_stands(hold, now)).cloned().collect();
     if standing.len() == holds.len() {
       continue;
     }
-    sqlx::query("UPDATE queues SET holds = $1, changed_at = $2 WHERE name = $3")
-      .bind(to_json(&standing))
-      .bind(now)
-      .bind(&name)
-      .execute(&mut **tx)
-      .await?;
+    write_holds(tx, &name, &standing, &keys, now).await?;
     let queue: Queue = find_queue(tx, &name).await?.expect("the queue just read stands");
     told_queue(tx, now, &queue).await?;
     ended += 1;

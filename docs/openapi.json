@@ -216,7 +216,7 @@
             "type": "string"
           },
           "id": {
-            "description": "The hold's key within its queue, given by the service as it is written: larger than that of every hold the\nqueue carries.",
+            "description": "The hold's key within its queue, given by the service as it is written: a number the queue never gave a hold\nbefore.",
             "format": "int64",
             "type": "integer"
           },
@@ -1745,11 +1745,11 @@
       },
       "QueueChange": {
         "additionalProperties": false,
-        "description": "A change of a queue, as a merge patch: its state, and its holds replaced whole, each given its key afresh.",
+        "description": "A change of a queue, as a merge patch: its state, and its holds replaced whole, a hold given with the key of one\nthe queue carries keeping it.",
         "properties": {
           "holds": {
             "items": {
-              "$ref": "#/components/schemas/NewHold"
+              "$ref": "#/components/schemas/ReplacedHold"
             },
             "type": [
               "array",
@@ -1795,6 +1795,40 @@
           "paused"
         ],
         "type": "string"
+      },
+      "ReplacedHold": {
+        "additionalProperties": false,
+        "description": "A hold as a whole replacement of a queue's holds gives it: with the key of a hold the queue carries, that hold\nis kept under it; with none, or one the queue does not carry, the service gives it a new key.",
+        "properties": {
+          "actorName": {
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "until": {
+            "default": null,
+            "description": "Epoch milliseconds after which the hold no longer stands, or null for one that stands until released.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "reason",
+          "actorName",
+          "until"
+        ],
+        "type": "object"
       },
       "Reply": {
         "description": "A reply to a question.",

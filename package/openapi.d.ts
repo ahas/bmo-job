@@ -609,8 +609,8 @@ export interface components {
             actorName: string;
             /**
              * Format: int64
-             * @description The hold's key within its queue, given by the service as it is written: larger than that of every hold the
-             *     queue carries.
+             * @description The hold's key within its queue, given by the service as it is written: a number the queue never gave a hold
+             *     before.
              */
             id: number;
             reason: string;
@@ -1196,9 +1196,12 @@ export interface components {
             runningWork?: components["schemas"]["RunningWork"] | null;
             state: components["schemas"]["QueueState"];
         };
-        /** @description A change of a queue, as a merge patch: its state, and its holds replaced whole, each given its key afresh. */
+        /**
+         * @description A change of a queue, as a merge patch: its state, and its holds replaced whole, a hold given with the key of one
+         *     the queue carries keeping it.
+         */
         QueueChange: {
-            holds?: components["schemas"]["NewHold"][] | null;
+            holds?: components["schemas"]["ReplacedHold"][] | null;
             state?: components["schemas"]["QueueState"] | null;
         };
         /** @description One page of a list, and whether anything stands past its last member. */
@@ -1211,6 +1214,22 @@ export interface components {
          * @enum {string}
          */
         QueueState: "open" | "paused";
+        /**
+         * @description A hold as a whole replacement of a queue's holds gives it: with the key of a hold the queue carries, that hold
+         *     is kept under it; with none, or one the queue does not carry, the service gives it a new key.
+         */
+        ReplacedHold: {
+            actorName: string;
+            /** Format: int64 */
+            id?: number | null;
+            reason: string;
+            /**
+             * Format: int64
+             * @description Epoch milliseconds after which the hold no longer stands, or null for one that stands until released.
+             * @default null
+             */
+            until: number | null;
+        };
         /** @description A reply to a question. */
         Reply: {
             /** @description The caller's name. */

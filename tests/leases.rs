@@ -5,7 +5,7 @@ use crate::support;
 
 use bmo_job_client::{
   Frozen, ItemChange, ItemField, ItemState, ItemsRelabel, LeaseAsk, LeaseQuery, LeaseRenewal, LeaseWait,
-  NewHold, NewItem, QueueChange, QueueState, RunningWork,
+  NewHold, NewItem, QueueChange, QueueState, ReplacedHold, RunningWork,
 };
 
 use support::{START, Service};
@@ -139,7 +139,8 @@ async fn a_paused_or_held_queue_gives_no_lease_until_it_opens() {
 
   let held = QueueChange {
     state: Some(QueueState::Open),
-    holds: Some(vec![NewHold {
+    holds: Some(vec![ReplacedHold {
+      id: None,
       reason: "a release is going out".to_owned(),
       actor_name: "operator".to_owned(),
       until: Some(START + 1_000),
@@ -557,4 +558,45 @@ async fn one_hold_is_added_and_released_by_its_key_the_others_standing() {
 
   client.release_hold("build", keys[1]).await.expect("released the last");
   assert!(client.take_lease(&ask("build", "taker"), &AT_ONCE).await.expect("answered").is_some());
+
+  let again = client.add_hold("build", &hold("held once more")).await.expect("held once more");
+  assert_eq!(again.holds[0].id, keys[1] + 1, "a key released is never given again");
+}
+
+// A whole replacement read back and sent again keeps each hold under its key, and a hold it adds takes a new one.
+#[tokio::test]
+async fn a_whole_replacement_keeps_the_keys_of_the_holds_it_carries_on() {
+  let service = Service::start().await;
+  let client = service.client();
+  service.open_item("build", "waiting").await;
+  let read = client.add_hold("build", &hold("a release is going out")).await.expect("held");
+  let carried = &read.holds[0];
+  let mut given: Vec<ReplacedHold> = read
+    .holds
+    .iter()
+    .map(|hold| ReplacedHold {
+      id: Some(hold.id),
+      reason: hold.reason.clone(),
+      actor_name: hold.actor_name.clone(),
+      until: hold.until,
+    })
+    .collect();
+  given.push(ReplacedHold {
+    id: Some(carried.id),
+    reason: "the same key twice".to_owned(),
+    actor_name: "operator".to_owned(),
+    until: None,
+  });
+  let change = QueueChange {
+    state: None,
+    holds: Some(given),
+  };
+
+  let replaced = client.change_queue("build", &change).await.expect("replaced");
+  let keys: Vec<i64> = replaced.holds.iter().map(|hold| hold.id).collect();
+  assert_eq!(
+    keys,
+    [carried.id, carried.id + 1],
+    "the carried hold keeps its key, the repeat takes a new one"
+  );
 }
