@@ -33,7 +33,7 @@ Never make the same call unchanged.
 | `reason_required` | A hold or a notices switch-off needs a `reason`. Add one. |
 | `reason_without_hold` | `reason` was given without a move to `held`. Drop it, or add `"state": "held"`. |
 | `not-the-addressee` | This token may not settle or move that question. Leave it to its addressee. |
-| `no-choices` | A question for a person needs two to four `choices`. Add them. |
+| `no-choices` | Every question needs two to four `choices`, each an option open to doubt; it is never a talk, an order or a request. Add them. |
 | `no-recommendation` | A question moved to a person needs a `recommendation`. Add one. |
 | `not-a-choice` | A reply's `choice` must be one of the question's choices word for word. Pass one. |
 

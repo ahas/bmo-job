@@ -285,11 +285,11 @@ another, with neither settling it nor putting it to him: nothing the verb does p
   | The question was withdrawn, or the run was told to stop, which withdraws a question already opened | Nothing | Why | 1 |
   | The words were refused; no question opened | Nothing | Why, and the usage | 1 |
 
-- **A question asks for what the job cannot settle or do itself,** said in words read at a glance: a decision
-  that is not the job's, or something only the supervisor's reach grants, such as a command on a node the job's
-  account does not reach or a deployment the work cannot go on without. A choice puts two options or more with
-  the one the job would take; a request the supervisor answers in its own words puts none. Either way it says
-  why the job cannot settle it itself.
+- **A question asks for a decision the job cannot make itself,** said in words read at a glance: two options or
+  more, each open to doubt, with the one the job would take and why the job cannot settle it itself. It is never a
+  talk, an order or a request with one answer: what only the supervisor's reach grants, such as a command on a node
+  the job's account does not reach, is asked as the choice between having it done and the work's way without it.
+  An ask offering fewer than two options is refused and no question opened.
 - **It is written for someone who knows nothing of the work,** since the supervisor may put it before the owner:
   what the work is, what each option does and how the options differ, and what follows under each, with no step
   number, internal name or term left unexplained. An option says what it does in words of its own, so the owner

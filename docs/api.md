@@ -421,7 +421,7 @@ given back, run out or ended by its item's move, is answered 410 `gone` from the
 ## Questions and replies
 
 A question is asked about an item or on its own: `id`, `itemId`, `askerName`, `scope`, `addressee` (who it is
-put to, below), `text`, `choices` (empty for an open question, which only the supervisor holds), `recommendation` (the answer the asker would take
+put to, below), `text`, `choices` (the two or more options it decides between; 「The addressee」), `recommendation` (the answer the asker would take
 by itself, and why, or null), `state`, `dueAt`, `toldByAsker` (whether the asker puts it before whoever answers it
 itself), `toldAs` (the asker's own reference to the notice it put the question before whoever answers it with,
 opaque to the service, or null), `heardThrough` (the last reply its asker has been handed, or null), `readdressedBy`
@@ -471,8 +471,9 @@ recommendation's reason. The source is the voice a reply is heard in, whatever `
 - **When the due time passes** on an open question the supervisor holds, the service puts it to a person as it
   stands, its words, its choices and the asker's recommendation or none: it stands `open` for a person with its
   `dueAt` the question wait from that moment, its `readdressedBy` `due time` and its `readdressedAt` the moment,
-  and it is told as `question.changed`. It is put to him even where it offers fewer than two choices, so he
-  answers it in his own words; the rules a move to a person is judged by bind the supervisor's move, never this.
+  and it is told as `question.changed`; the rules a move to a person is judged by bind the supervisor's move, never
+  this. A question the supervisor holds that offers fewer than two choices, which a store from before every question
+  offered two keeps, is never put to a person: it stays with the supervisor.
   From then it is his as any question put to a person is, and the supervisor may take it back as from a move.
 - **When the due time passes** on an open question put to a person:
   - **with a recommendation,** the service settles it with that recommendation: a settling reply whose `source`
@@ -496,10 +497,11 @@ recommendation's reason. The source is the voice a reply is heard in, whatever `
   - **who asks a person:** a question is opened for a person only by a caller the settings mark as supervising;
     one any other caller asks for a person, by naming `person` or no addressee, is opened for the supervisor,
     with the supervisor's due time, as one that caller had put to the supervisor;
-  - **what a person is offered:** a question an ask or the supervisor puts to a person offers two choices or more, so he always decides
-    between named answers and never meets an open question. An ask that opens a question for a person with fewer,
-    a move that puts one before a person with fewer, and a change that leaves a person's question with fewer are
-    answered 422 `no-choices`, and nothing is changed. A move that puts a question before a person also carries a
+  - **what a question offers:** every question, put to the supervisor or to a person, offers two choices or more:
+    a question is a decision between named options that are each open to doubt, never a talk, an order or a
+    request with one answer, so whoever settles it always decides between named answers. An ask with fewer, a move
+    that puts one before a person with fewer, and a change that leaves a question with fewer are answered 422
+    `no-choices`, and nothing is changed. A move that puts a question before a person also carries a
     recommendation, given in the same change or standing on the question already, or is answered 422
     `no-recommendation`. A change that names neither `choices` nor `addressee` is not judged on these: it pauses,
     opens or withdraws a person's question as it stands;

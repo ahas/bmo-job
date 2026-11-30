@@ -322,16 +322,15 @@ fn refused(reason: &str) -> String {
   format!("ask: {reason}\n{USAGE}")
 }
 
-// What a set of options must hold: none, for an open question, which takes no recommendation; or at least two, each
-// one line and said, the recommendation one of them.
+// What a set of options must hold: at least two, each one line and said, the recommendation one of them. A question
+// is a decision between options open to doubt, never a talk, an order or a request (docs/cli.md).
 fn options_refusal(options: &[String], recommend: Option<i64>) -> Option<String> {
-  if options.is_empty() {
-    return recommend
-      .map(|_| "--recommend names one of the options, and an open question puts none.".to_owned());
-  }
-
   if options.len() < 2 {
-    return Some("a question puts two options or more: --option '<one>' --option '<another>'.".to_owned());
+    return Some(
+      "a question is a decision between two options or more, each open to doubt, never a talk, an order or a \
+       request: --option '<one>' --option '<another>'."
+        .to_owned(),
+    );
   }
 
   if options.iter().any(|option| option.trim().is_empty() || option.contains('\n')) {
@@ -372,13 +371,8 @@ fn item_line(item: i64, title: Option<&str>) -> String {
   }
 }
 
-// The question as data: its words, its options numbered as the owner answers them or the word that it is open, and
-// why it is asked.
+// The question as data: its words, its options numbered as the owner answers them, and why it is asked.
 fn question_data(text: &str, options: &[String], recommend: i64, why: &str) -> String {
-  if options.is_empty() {
-    return format!("{text}\n\nchoices: an open answer\n\nwhy: {why}");
-  }
-
   let lines: Vec<String> = options
     .iter()
     .enumerate()

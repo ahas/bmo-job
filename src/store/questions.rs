@@ -159,17 +159,18 @@ fn judged_choices(choices: &[String]) -> Result<(), Refusal> {
   Ok(())
 }
 
-/// The fewest choices a question put to a person offers: he decides between named answers, never an open question.
-const LEAST_CHOICES_FOR_A_PERSON: usize = 2;
+/// The fewest choices a question offers: whoever settles it decides between named options, each open to doubt.
+const LEAST_CHOICES: usize = 2;
 
-/// The choices a question put to a person offers: two or more (docs/api.md, 「The addressee」).
-fn offered_to_a_person(choices: &[String]) -> Result<(), Refusal> {
-  if choices.len() < LEAST_CHOICES_FOR_A_PERSON {
+/// The choices every question offers: two or more, since a question is a decision and never a talk, an order or a
+/// request with one answer (docs/api.md, 「The addressee」).
+fn offered(choices: &[String]) -> Result<(), Refusal> {
+  if choices.len() < LEAST_CHOICES {
     return Err(Refusal::new(
       Code::NoChoices,
       format!(
-        "A question put to a person offers {LEAST_CHOICES_FOR_A_PERSON} choices or more, each saying what it does; \
-         an open question stays with the supervisor."
+        "A question offers {LEAST_CHOICES} choices or more, each an option open to doubt and saying what it does; \
+         it is never a talk, an order or a request."
       ),
     ));
   }
@@ -179,7 +180,7 @@ fn offered_to_a_person(choices: &[String]) -> Result<(), Refusal> {
 /// What a question put to a person must offer: its choices and, where the supervisor moves it to him, a
 /// recommendation.
 fn judged_for_a_person(question: &Question, moved: bool) -> Result<(), Refusal> {
-  offered_to_a_person(&question.choices)?;
+  offered(&question.choices)?;
   if moved && question.recommendation.is_none() {
     return Err(Refusal::new(
       Code::NoRecommendation,
@@ -279,7 +280,9 @@ async fn hand_over_due_questions(tx: &mut Tx, now: i64, wait: i64) -> Result<usi
   for row in &rows {
     let mut kept = kept_from(row)?;
     let question = &mut kept.question;
-    if question.due_at.is_some() {
+    // A question offering fewer than two choices, which a store from before every question offered two keeps, is
+    // never put to a person: it stays with the supervisor.
+    if question.due_at.is_some() && question.choices.len() >= LEAST_CHOICES {
       question.addressee = QuestionAddressee::Person;
       question.readdressed_by = Some(DUE_TIME_ACTOR.to_owned());
       question.readdressed_at = Some(now);
@@ -375,6 +378,7 @@ impl Store {
     filled("askerName", &new.asker_name)?;
     filled("text", &new.text)?;
     judged_choices(&new.choices)?;
+    offered(&new.choices)?;
     if let Some(recommendation) = &new.recommendation {
       judged_recommendation(recommendation, &new.choices)?;
     }
@@ -382,9 +386,6 @@ impl Store {
       QuestionAddressee::Person if !caller.supervises => QuestionAddressee::Supervisor,
       named => named,
     };
-    if addressee == QuestionAddressee::Person {
-      offered_to_a_person(&new.choices)?;
-    }
     let wait = judged_wait(new.wait_ms, self.question_wait_ms)?;
     let now = self.now();
     let mut tx = self.begin().await?;
@@ -508,6 +509,7 @@ impl Store {
       }
       if let Some(choices) = choices {
         judged_choices(&choices)?;
+        offered(&choices)?;
         kept.question.choices = choices;
       }
       if let Some(recommendation) = recommendation {

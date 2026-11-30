@@ -9,7 +9,7 @@ use bmo_job_client::{
 
 use support::{START, Service};
 
-// Two choices, the fewest a question put to a person offers (docs/api.md, 「The addressee」).
+// Two choices, the fewest a question offers (docs/api.md, 「The addressee」).
 fn either() -> Vec<String> {
   vec!["go ahead".into(), "hold off".into()]
 }
@@ -85,6 +85,7 @@ async fn a_question_with_choices_is_settled_by_a_choice_and_takes_words_beside()
     item_id: Some(9_999),
     asker_name: "x".into(),
     text: "y".into(),
+    choices: either(),
     ..NewQuestion::default()
   };
   assert_eq!(client.ask(&unknown).await.expect_err("no item").code(), Some("unknown-item"));
@@ -169,14 +170,15 @@ async fn the_clock_pauses_resumes_and_tells_once_when_due() {
 }
 
 #[tokio::test]
-async fn an_open_question_is_settled_by_its_first_reply_and_a_wait_ends_on_it() {
+async fn a_question_the_supervisor_holds_is_settled_by_its_first_reply_and_a_wait_ends_on_it() {
   let service = Service::start().await;
   let client = service.client();
-  // An open question is the supervisor's alone: a person is never asked one.
+  // A caller that does not supervise the work puts its question to the supervisor.
   let question = client
     .ask(&NewQuestion {
       asker_name: "builder".into(),
       text: "What should it be called?".into(),
+      choices: vec!["Name it after the unit".into(), "Name it after the task".into()],
       ..NewQuestion::default()
     })
     .await
@@ -198,7 +200,7 @@ async fn an_open_question_is_settled_by_its_first_reply_and_a_wait_ends_on_it() 
   };
   service
     .supervisor()
-    .reply(question.id, &reply(None, "call it reader"))
+    .reply(question.id, &reply(Some("Name it after the unit"), "call it reader"))
     .await
     .expect("answered");
   let replies = waiting.await.expect("the wait ends").expect("read");
@@ -664,7 +666,8 @@ fn put_to_the_supervisor(item_id: Option<i64>) -> NewQuestion {
     item_id,
     asker_name: "builder".into(),
     addressee: Some(QuestionAddressee::Supervisor),
-    text: "Run the read-only probe on the build node.".into(),
+    text: "Run the read-only probe on the build node, or go on without it?".into(),
+    choices: vec!["Run the probe".into(), "Go on without it".into()],
     wait_ms: Some(30_000),
     ..NewQuestion::default()
   }
@@ -796,11 +799,11 @@ async fn a_question_the_supervisor_leaves_for_a_minute_goes_to_a_person_and_sett
 }
 
 #[tokio::test]
-async fn an_open_question_the_supervisor_leaves_goes_to_a_person_as_it_stands_and_is_told_due() {
+async fn a_question_the_supervisor_leaves_goes_to_a_person_as_it_stands_and_is_told_due() {
   let service = Service::start().await;
   let client = service.client();
   let question = client.ask(&put_to_the_supervisor(None)).await.expect("asked");
-  assert!(question.choices.is_empty() && question.recommendation.is_none());
+  assert!(question.choices.len() == 2 && question.recommendation.is_none());
 
   service.pass(60_000).await;
   let handed = client.question(question.id).await.expect("read");
@@ -1013,7 +1016,7 @@ async fn a_move_to_a_person_names_his_wait_and_only_a_move_does() {
 }
 
 #[tokio::test]
-async fn a_person_is_never_asked_an_open_question() {
+async fn every_question_offers_two_choices_whoever_it_is_put_to() {
   let service = Service::start().await;
   let asked = |addressee: Option<QuestionAddressee>, choices: Vec<String>| NewQuestion {
     asker_name: "lead".into(),
@@ -1023,25 +1026,24 @@ async fn a_person_is_never_asked_an_open_question() {
     ..NewQuestion::default()
   };
 
-  for addressee in [None, Some(QuestionAddressee::Person)] {
+  for addressee in [None, Some(QuestionAddressee::Person), Some(QuestionAddressee::Supervisor)] {
     for choices in [vec![], vec!["go ahead".to_owned()]] {
-      let refused =
-        service.supervisor().ask(&asked(addressee, choices)).await.expect_err("too few choices");
-      assert_eq!(refused.code(), Some("no-choices"));
+      for asker in [service.supervisor(), service.client()] {
+        let refused = asker.ask(&asked(addressee, choices.clone())).await.expect_err("too few choices");
+        assert_eq!(refused.code(), Some("no-choices"));
+      }
     }
   }
   let held = service
     .client()
-    .ask(&asked(Some(QuestionAddressee::Person), vec![]))
+    .ask(&asked(Some(QuestionAddressee::Person), either()))
     .await
     .expect("asked");
-  assert_eq!(held.addressee, QuestionAddressee::Supervisor, "an open question goes to the supervisor");
-  let open = service
-    .supervisor()
-    .ask(&asked(Some(QuestionAddressee::Supervisor), vec![]))
-    .await
-    .expect("the supervisor holds an open question");
-  assert_eq!(open.addressee, QuestionAddressee::Supervisor);
+  assert_eq!(
+    held.addressee,
+    QuestionAddressee::Supervisor,
+    "a question the caller does not supervise goes to the supervisor"
+  );
 }
 
 #[tokio::test]
@@ -1056,7 +1058,7 @@ async fn a_move_to_a_person_offers_two_choices_and_a_recommendation() {
       ..QuestionChange::default()
     };
 
-  for choices in [None, Some(vec!["go ahead".to_owned()])] {
+  for choices in [Some(vec![]), Some(vec!["go ahead".to_owned()])] {
     let refused = service
       .supervisor()
       .change_question(question.id, &moved(choices, recommended("go ahead")))
@@ -1074,7 +1076,7 @@ async fn a_move_to_a_person_offers_two_choices_and_a_recommendation() {
   let standing = service.client().question(question.id).await.expect("read");
   assert_eq!(
     (standing.addressee, standing.choices.len()),
-    (QuestionAddressee::Supervisor, 0),
+    (QuestionAddressee::Supervisor, 2),
     "nothing changed"
   );
 }

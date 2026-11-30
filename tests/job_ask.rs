@@ -1248,54 +1248,32 @@ async fn a_notice_let_go_untaken_wakes_the_supervisor_again_and_the_question_sta
 }
 
 #[tokio::test]
-async fn an_open_question_puts_no_options_and_the_supervisor_answers_it_in_its_own_words() {
+async fn a_question_without_two_options_is_refused_and_none_opened() {
   let service = Service::start().await;
   let client = service.client();
-  let (address, heard) = receiver(false).await;
+  let (address, _heard) = receiver(false).await;
   let item = item(&client).await;
   let id = item.to_string();
-  let child = command(
-    &service,
-    &address,
-    &[
+
+  for options in [vec![], vec!["--option", "Deploy it now"]] {
+    let mut words = vec![
       "--todo",
-      &id,
+      id.as_str(),
       "--question",
       "Deploy the docs unit at main.",
       "--why",
       "a job never deploys",
-    ],
-  )
-  .spawn()
-  .expect("runs");
-  let question = opened(&client, &heard, 1).await;
+    ];
 
-  assert!(question.choices.is_empty() && question.recommendation.is_none());
-  assert!(order_text(&heard, 0).contains("choices: an open answer"));
+    words.extend(options);
 
-  service
-    .supervisor()
-    .reply(question.id, &person(None, "live at main"))
-    .await
-    .expect("settled");
+    let (code, _, err) = ended(command(&service, &address, &words).spawn().expect("runs")).await;
 
-  let (code, out, err) = ended(child).await;
+    assert_eq!(code, 1);
+    assert!(err.contains("a decision between two options or more"), "{err}");
+  }
 
-  assert_eq!(code, 0, "{err}");
-  assert_eq!(out, "live at main\n");
-
-  let (code, _, err) = ended(
-    command(
-      &service,
-      &address,
-      &["--todo", &id, "--question", "q", "--why", "w", "--recommend", "1"],
-    )
-    .spawn()
-    .expect("runs"),
-  )
-  .await;
-  assert_eq!(code, 1);
-  assert!(err.contains("an open question puts none"), "{err}");
+  assert!(client.questions(&QuestionQuery::default()).await.expect("listed").items.is_empty());
 }
 
 fn supervisors_word(text: &str) -> NewReply {

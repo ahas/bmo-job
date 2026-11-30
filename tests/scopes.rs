@@ -70,6 +70,7 @@ async fn a_scope_is_counted_previewed_and_let_go() {
       item_id: Some(item.id),
       asker_name: "taker".into(),
       text: "how?".into(),
+      choices: vec!["this way".into(), "that way".into()],
       ..NewQuestion::default()
     })
     .await
