@@ -12,8 +12,8 @@ use serde_json::{Value, json};
 
 use tool_call::labels;
 use tool_call::{
-  Answer, Handed, Service, entry_name, gate_service, job_service, queue_name, read_handed, turn_agent,
-  turn_room, write_answer,
+  Answer, Handed, Service, Session, entry_name, gate_service, job_service, queue_name, read_handed,
+  turn_agent, turn_room, write_answer,
 };
 
 use crate::titles::{AsWritten, Kept, Titles};
@@ -447,6 +447,22 @@ async fn question_line(service: &Service, question: &Value) -> String {
   line
 }
 
+/// The labels a filed row carries: the model where one is named, and the account the session acts for where it acts
+/// for one, so the row is that account's (docs/tools.md, 「The todo tool」).
+pub fn filed_labels(model: Option<String>, session: &Session) -> serde_json::Map<String, Value> {
+  let mut labels = serde_json::Map::new();
+
+  if let Some(model) = model {
+    labels.insert("model".to_owned(), json!(model));
+  }
+
+  if let Some(account) = session.owner_account.as_deref().filter(|account| !account.is_empty()) {
+    labels.insert("account".to_owned(), json!(account));
+  }
+
+  labels
+}
+
 async fn add(service: &Service, arguments: &Value, handed: &Handed) -> Answer {
   let args: AddArgs = match serde_json::from_value(arguments.clone()) {
     Ok(args) => args,
@@ -455,10 +471,7 @@ async fn add(service: &Service, arguments: &Value, handed: &Handed) -> Answer {
   let brief = joined(&[args.what, args.r#do, args.conclusion]);
   let scope = args.chat.or_else(|| turn_room(&handed.session)).map(|chat| chat.to_string());
   let requester = args.requester.or_else(|| turn_agent(&handed.session));
-  let mut labels = serde_json::Map::new();
-  if let Some(model) = args.model {
-    labels.insert("model".to_owned(), json!(model));
-  }
+  let labels = filed_labels(args.model, &handed.session);
   let body = json!({
     "title": args.title,
     "brief": brief,

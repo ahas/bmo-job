@@ -45,8 +45,9 @@
   stand as written, since what is written for a worker is English at its source.
 - **The chat agent's readings show every title as written,** in the language a person filed it in.
 - **`bmo/todo_add`** files a row through `POST /items`: its title, its brief from what is to be done and what
-  was concluded, the room it came from as its scope, its requester and, where named, its model. A row filed
-  this way is a draft until an approver approves it.
+  was concluded, the room it came from as its scope, its requester and, where named, its model. A session that
+  acts for an account, a person's own supervisor's, files the row under it as its `account` label, so the row is
+  that account's to read and work in the console. A row filed this way is a draft until an approver approves it.
 - **`bmo/todo_append`** adds words to an item as a note, so a running job reads them before it reports.
 - **`bmo/todo_wait`** keeps why its orderer lets an item wait rather than launch it: one line set as the item's
   `waiting-why` label and said in a note, which agency's queue standing shows for the item in place of its own

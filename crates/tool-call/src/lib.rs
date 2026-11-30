@@ -49,6 +49,9 @@ pub struct Session {
   /// The resources the session may act on, as its issuer wrote them.
   #[serde(default)]
   pub grants: Vec<Granted>,
+  /// The account the session acts for, as its issuer wrote it; none for the deployment's own callers.
+  #[serde(default)]
+  pub owner_account: Option<String>,
 }
 
 /// One resource a session may act on, as the record names it.

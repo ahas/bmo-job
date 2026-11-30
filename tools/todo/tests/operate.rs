@@ -84,3 +84,16 @@ async fn todo_set_judges_a_change_beyond_labels_and_reaches_the_service_for_the_
   let nothing = todo_tool::set(&nowhere(), &handed("todo_set", json!({ "item": "1" }), &[])).await;
   assert!(said(&nothing).contains("names nothing to change"), "{}", said(&nothing));
 }
+
+#[test]
+fn a_row_filed_for_an_account_carries_it_as_its_account_label() {
+  let mine = Session {
+    owner_account: Some("65".to_owned()),
+    ..Session::default()
+  };
+  let labels = todo_tool::filed_labels(Some("opus".to_owned()), &mine);
+
+  assert_eq!(labels.get("account"), Some(&json!("65")));
+  assert_eq!(labels.get("model"), Some(&json!("opus")));
+  assert!(!todo_tool::filed_labels(None, &Session::default()).contains_key("account"));
+}
