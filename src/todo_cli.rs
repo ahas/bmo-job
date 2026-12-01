@@ -300,6 +300,10 @@ pub struct AddArgs {
 /// read it; whoever lends a run its checkouts does.
 pub const REPOSITORIES_LABEL: &str = "repositories";
 
+/// The label naming the supervisor that ordered an item (docs/cli.md, 「`bmo-job job ask`」), agency's own, written
+/// when its supervisor files one. The service does not read it; whoever tells of the item speaks in that voice.
+pub const ORDERED_BY: &str = "ordered-by";
+
 /// The row raised in the queue and scope of the item it was raised from, a draft until an approver takes it,
 /// assigned to the first repository named, else to the raising item's own. Where two repositories or more are
 /// named, each once in the order given, the whole list is its label `repositories`, joined with commas.
@@ -325,6 +329,18 @@ pub async fn add(client: &JobClient, args: &AddArgs) -> Result<String, String> {
 
   if let Some(strands) = args.from_todo.as_deref().map(str::trim).filter(|strands| !strands.is_empty()) {
     labels.insert("from-todo".to_owned(), strands.to_owned());
+  }
+
+  // A row raised out of an item is the same supervisor's work: it carries that item's orderer, so a question
+  // about it is told in the voice its orderer's own notices use.
+  if let Some(ordered_by) = from
+    .labels
+    .get(ORDERED_BY)
+    .map(String::as_str)
+    .map(str::trim)
+    .filter(|name| !name.is_empty())
+  {
+    labels.insert(ORDERED_BY.to_owned(), ordered_by.to_owned());
   }
 
   let mut repositories: Vec<&str> = Vec::with_capacity(args.repositories.len());

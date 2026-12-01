@@ -467,6 +467,73 @@ async fn a_row_raised_by_a_job_stands_a_draft_in_its_items_queue_and_scope() {
     .expect_err("a row names its title, judgement and source");
 }
 
+/// A row raised out of an item carries that item's orderer, so a question about the row is told by the supervisor
+/// that ordered the work (docs/cli.md, 「`bmo-job todo`」).
+#[tokio::test]
+async fn a_row_raised_out_of_an_item_carries_its_orderer() {
+  let service = Service::start().await;
+  let client = service.client();
+  let ordered = client
+    .create_item(&NewItem {
+      title: "an item a supervisor filed".to_owned(),
+      brief: "the source of the row".to_owned(),
+      queue_name: "todo".to_owned(),
+      scope: Some("56".to_owned()),
+      labels: BTreeMap::from([("ordered-by".to_owned(), "chat-agent".to_owned())]),
+      ..NewItem::default()
+    })
+    .await
+    .unwrap();
+
+  let raised = add(
+    &client,
+    &AddArgs {
+      title: "what the run left".to_owned(),
+      judgement: "It was left for a later stage of the same work.".to_owned(),
+      raised_by: Some(ordered.id),
+      repositories: Vec::new(),
+      by: "job-7".to_owned(),
+      ..AddArgs::default()
+    },
+  )
+  .await
+  .expect("raised");
+  let raised: serde_json::Value = serde_json::from_str(&raised).unwrap();
+  let row = client.item(raised["id"].as_i64().unwrap()).await.unwrap();
+
+  assert_eq!(row.labels["ordered-by"], "chat-agent");
+  assert_eq!(row.scope.as_deref(), Some("56"));
+
+  // An item that names no orderer leaves the row without one; the voice is then the room's own.
+  let plain = add(
+    &client,
+    &AddArgs {
+      title: "a row out of an unlabelled item".to_owned(),
+      judgement: "The source names no supervisor.".to_owned(),
+      raised_by: Some(
+        client
+          .create_item(&NewItem {
+            title: "an item of no orderer".to_owned(),
+            brief: "no label".to_owned(),
+            queue_name: "todo".to_owned(),
+            ..NewItem::default()
+          })
+          .await
+          .unwrap()
+          .id,
+      ),
+      repositories: Vec::new(),
+      by: "job-7".to_owned(),
+      ..AddArgs::default()
+    },
+  )
+  .await
+  .expect("raised");
+  let plain: serde_json::Value = serde_json::from_str(&plain).unwrap();
+
+  assert_eq!(plain["labels"], serde_json::json!({}), "no orderer is invented: {plain}");
+}
+
 #[tokio::test]
 async fn a_leased_item_s_steps_stand_fixed() {
   let service = Service::start_unattended(&["lane=todo"]).await;

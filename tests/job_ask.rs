@@ -1247,6 +1247,69 @@ async fn a_notice_let_go_untaken_wakes_the_supervisor_again_and_the_question_sta
   assert!(err.contains("woken again, 1 of 6"), "{err}");
 }
 
+/// Whose voice tells a question: the supervisor named by the `ordered-by` label of the item whose room the question
+/// stands in, and no supervisor where no item of the chain names one (docs/cli.md, 「`bmo-job job ask`」).
+#[tokio::test]
+async fn a_question_is_told_in_the_voice_of_the_supervisor_that_ordered_its_item() {
+  let service = Service::start().await;
+  let client = service.client();
+  let (address, heard) = receiver(false).await;
+
+  // The room's item was filed by a supervisor: its notices are that supervisor's.
+  let ordered = client
+    .create_item(&NewItem {
+      title: "an item a supervisor filed".to_owned(),
+      brief: "ask".to_owned(),
+      queue_name: "todo".to_owned(),
+      scope: Some(ROOM.to_string()),
+      labels: [("ordered-by".to_owned(), "chat-agent".to_owned())].into(),
+      ..NewItem::default()
+    })
+    .await
+    .expect("the ordered item");
+  // A row raised beside it names no orderer, and nothing above it names a room: it is told by the room's own.
+  let plain = client
+    .create_item(&NewItem {
+      title: "an item of no orderer".to_owned(),
+      brief: "ask".to_owned(),
+      queue_name: "todo".to_owned(),
+      scope: Some(ROOM.to_string()),
+      ..NewItem::default()
+    })
+    .await
+    .expect("the plain item");
+
+  let child = asked(&service, &address, ordered.id);
+  let question = opened(&client, &heard, 1).await;
+  assert_eq!(
+    heard.orders.lock().expect("the orders")[0]["agentName"],
+    "chat-agent",
+    "the orderer of the item's room tells the question"
+  );
+  service
+    .supervisor()
+    .reply(question.id, &person(None, "strict grammar"))
+    .await
+    .expect("settled");
+  let (code, out, err) = ended(child).await;
+  assert_eq!((code, out.trim()), (0, "strict grammar"), "{err}");
+
+  let child = asked(&service, &address, plain.id);
+  let question = opened(&client, &heard, 2).await;
+  assert_eq!(
+    heard.orders.lock().expect("the orders")[1]["agentName"],
+    Value::Null,
+    "an item no supervisor filed names no voice"
+  );
+  service
+    .supervisor()
+    .reply(question.id, &person(None, "strict grammar"))
+    .await
+    .expect("settled");
+  let (code, out, err) = ended(child).await;
+  assert_eq!((code, out.trim()), (0, "strict grammar"), "{err}");
+}
+
 #[tokio::test]
 async fn a_question_without_two_options_is_refused_and_none_opened() {
   let service = Service::start().await;

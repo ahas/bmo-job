@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use bmo_job_client::{
-  ClientFailure, JobClient, NewQuestion, NewReply, Page, Question, QuestionAddressee, QuestionChange,
+  ClientFailure, Item, JobClient, NewQuestion, NewReply, Page, Question, QuestionAddressee, QuestionChange,
   QuestionQuery, QuestionRecommendation, QuestionState, Reply, ReplySource, WaitQuery,
 };
 use serde::{Deserialize, Serialize};
@@ -22,6 +22,7 @@ use serde_json::{Value, json};
 use crate::again::{Halt, Rests, Unanswered, until_answered};
 use crate::ask_words::{direction_refusal, say_refusal, words_refusal};
 use crate::outside::outside_refusal;
+use crate::todo_cli::ORDERED_BY;
 
 /// The exit of a call that comes back with talk instead of an answer: the question is still open.
 pub const TALK_EXIT: u8 = 3;
@@ -238,10 +239,11 @@ impl Receiver {
       .ok_or_else(|| ReceiverFailure::Answered("the receiver's GET /owner names no room".to_owned()))
   }
 
-  /// An order queued for the room's supervisor: the instruction's number where the receiver answers one.
+  /// An order queued for the room's supervisor, told in the voice of the supervisor the destination names where
+  /// that answers the room: the instruction's number where the receiver answers one.
   pub async fn order(
     &self,
-    room: i64,
+    at: &Destination<'_>,
     kind: &str,
     number: i64,
     summary: &str,
@@ -253,9 +255,9 @@ impl Receiver {
         .post(format!("{}/instructions", self.url))
         .bearer_auth(&self.token)
         .json(&json!({
-          "room": room,
+          "room": at.room,
           "said": { "order": order },
-          "agentName": Value::Null,
+          "agentName": at.voice,
           "sort": "job",
           "kind": format!("{kind}:{number}"),
           "summary": summary,
@@ -644,35 +646,73 @@ fn room_of(scope: Option<&str>) -> Option<i64> {
   scope.and_then(|scope| scope.trim().parse::<i64>().ok()).filter(|room| *room != 0)
 }
 
-// The room the item's own scope names, else the one the nearest item it was raised from names, following `raisedBy`
-// through at most `MOST_RAISERS` items and stopping at one met twice or one the service refuses to read
-// (docs/cli.md, 「`bmo-job job ask`」); none where no such item names one, and a failure where the run was told to
-// stop.
-async fn item_room(
+// The supervisor an item's notices are told in, as its `ordered-by` label names it; none where it names none.
+fn ordered_by(item: &Item) -> Option<String> {
+  item
+    .labels
+    .get(ORDERED_BY)
+    .map(String::as_str)
+    .map(str::trim)
+    .filter(|name| !name.is_empty())
+    .map(str::to_owned)
+}
+
+/// Where an item's questions are told, and by whom: the room it was ordered in and the supervisor that ordered it.
+#[derive(Clone, Debug, Default)]
+struct Orderer {
+  room: Option<i64>,
+  voice: Option<String>,
+}
+
+/// Where one order goes: the room it is handed in and the supervisor whose voice tells it, kept beside it because
+/// a room several supervisors answer is told by the one that ordered the work (docs/cli.md, 「`bmo-job job ask`」).
+#[derive(Clone, Copy, Debug)]
+pub struct Destination<'a> {
+  /// The room the order is queued in.
+  pub room: i64,
+  /// The supervisor it is told in, where one is known.
+  pub voice: Option<&'a str>,
+}
+
+// Where an item's questions are told: the room its own scope names, else the one the nearest item it was raised
+// from names, following `raisedBy` through at most `MOST_RAISERS` items and stopping at one met twice or one the
+// service refuses to read (docs/cli.md, 「`bmo-job job ask`」) — and the supervisor of that same item, the one its
+// `ordered-by` names. Where no item of the chain names a room, the room is none and the supervisor the item asked
+// about's own. A failure where the run was told to stop.
+async fn orderer_of_item(
   client: &JobClient,
   item: i64,
   mut stop: std::pin::Pin<&mut impl Future<Output = ()>>,
-) -> Result<Option<i64>, ()> {
+) -> Result<Orderer, ()> {
   let mut met = Vec::new();
   let mut next = Some(item);
+  let mut own = Orderer::default();
 
   while let Some(id) = next.filter(|id| met.len() < MOST_RAISERS && !met.contains(id)) {
     met.push(id);
 
     let read = match until_answered("ask", stop.as_mut(), || client.item(id)).await {
       Ok(read) => read,
-      Err(Halt::Answered(_)) => return Ok(None),
+      Err(Halt::Answered(_)) => break,
       Err(Halt::Stopped) => return Err(()),
     };
+    let told = Orderer {
+      room: room_of(read.scope.as_deref()),
+      voice: ordered_by(&read),
+    };
 
-    if let Some(room) = room_of(read.scope.as_deref()) {
-      return Ok(Some(room));
+    if id == item {
+      own = told.clone();
+    }
+
+    if told.room.is_some() {
+      return Ok(told);
     }
 
     next = read.raised_by;
   }
 
-  Ok(None)
+  Ok(own)
 }
 
 /// A new question opened in the item's room for its supervisor, handed to that supervisor and waited on.
@@ -756,9 +796,13 @@ pub async fn ask(
   // Nothing is opened until the room it goes to is known: the item's, else the owner's private room, so a
   // receiver that refuses to name that leaves no question.
   let stopped = || "ask: the run was told to stop, and nothing was opened".to_owned();
-  let room = match item_room(client, item, stop.as_mut()).await {
-    Ok(Some(room)) => room,
-    Ok(None) => {
+  let orderer = match orderer_of_item(client, item, stop.as_mut()).await {
+    Ok(orderer) => orderer,
+    Err(()) => return Err(stopped()),
+  };
+  let room = match orderer.room {
+    Some(room) => room,
+    None => {
       until_answered("ask", stop.as_mut(), || receiver.owner_room())
         .await
         .map_err(|halt| match halt {
@@ -766,24 +810,27 @@ pub async fn ask(
           Halt::Stopped => stopped(),
         })?
     }
-    Err(()) => return Err(stopped()),
   };
   opening.scope = Some(room.to_string());
+  let at = Destination {
+    room,
+    voice: orderer.voice.as_deref(),
+  };
 
   let (question, watch) =
-    put(client, receiver, &opening, room, recommend, &asked.why, stop.as_mut()).await?;
+    put(client, receiver, &opening, &at, recommend, &asked.why, stop.as_mut()).await?;
 
   wait_on(client, receiver, question, watch, stop).await
 }
 
-// The question opened and handed to the room's supervisor under the order its addressee takes: the question and
-// the notice it was handed with where the receiver answered one, kept on a question the supervisor holds. A question
-// that could not be handed over is closed `unsent`.
+// The question opened and handed to the room's supervisor under the order its addressee takes, told in the voice of
+// the supervisor `voice` names: the question and the notice it was handed with where the receiver answered one,
+// kept on a question the supervisor holds. A question that could not be handed over is closed `unsent`.
 async fn put(
   client: &JobClient,
   receiver: &Receiver,
   opening: &NewQuestion,
-  room: i64,
+  at: &Destination<'_>,
   recommend: i64,
   why: &str,
   mut stop: std::pin::Pin<&mut impl Future<Output = ()>>,
@@ -804,8 +851,7 @@ async fn put(
   let summary = format!("Question #{} awaits the {}", question.id, answerer(question.addressee));
   let kind = order_kind(question.addressee);
   let ordered =
-    until_answered("ask", stop.as_mut(), || receiver.order(room, kind, question.id, &summary, &order))
-      .await;
+    until_answered("ask", stop.as_mut(), || receiver.order(at, kind, question.id, &summary, &order)).await;
 
   match ordered {
     Ok(told) => {
@@ -942,6 +988,13 @@ async fn woken(
     },
     false => None,
   };
+  let voice = match item > 0 {
+    true => match orderer_of_item(client, item, stop.as_mut()).await {
+      Ok(orderer) => orderer.voice,
+      Err(()) => return Err(withdrawn(client, receiver, id, None).await),
+    },
+    false => None,
+  };
   let recommend = question
     .recommendation
     .as_ref()
@@ -955,8 +1008,12 @@ async fn woken(
   );
   let summary = format!("Question #{id} still awaits the supervisor");
   let kind = order_kind(QuestionAddressee::Supervisor);
+  let at = Destination {
+    room,
+    voice: voice.as_deref(),
+  };
   let ordered =
-    until_answered("ask", stop.as_mut(), || receiver.order(room, kind, id, &summary, &order)).await;
+    until_answered("ask", stop.as_mut(), || receiver.order(&at, kind, id, &summary, &order)).await;
   let since = heard_through.max(watched.since);
 
   match ordered {
@@ -1040,6 +1097,13 @@ pub async fn talk(
     },
     false => None,
   };
+  let voice = match item > 0 {
+    true => match orderer_of_item(client, item, stop.as_mut()).await {
+      Ok(orderer) => orderer.voice,
+      Err(()) => return stopped(client, receiver, question.id, None).await,
+    },
+    false => None,
+  };
   let mut put_again = None;
   let mut question = question;
 
@@ -1100,8 +1164,12 @@ pub async fn talk(
   let order = talk_order(item, title.as_deref(), question.id, &asked.say, put_again);
   let summary = format!("Question #{} goes on in talk", question.id);
 
+  let at = Destination {
+    room,
+    voice: voice.as_deref(),
+  };
   let ordered = until_answered("ask", stop.as_mut(), || {
-    receiver.order(room, "question-talk", question.id, &summary, &order)
+    receiver.order(&at, "question-talk", question.id, &summary, &order)
   })
   .await;
 
