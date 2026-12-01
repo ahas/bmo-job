@@ -14,7 +14,7 @@ publish = false
 [workspace.dependencies]
 axum = { version = "0.8.9", features = ["macros", "multipart", "ws"] }
 # The application SDK's service skeleton, a base library: the refusal every answer refuses in.
-bmo-app-service = { path = "../../../bmo-app-sdk/crates/service" }
+bmo-app-service = { path = "../../base/app-sdk/crates/service" }
 bmo-job-client = { path = "crates/client" }
 bmo-job-plugin = { path = "crates/plugin" }
 clap = { version = "4.5.40", default-features = false, features = ["std", "derive", "env", "help", "usage", "error-context"] }
