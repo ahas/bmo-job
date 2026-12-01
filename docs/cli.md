@@ -265,7 +265,7 @@ another, with neither settling it nor putting it to him: nothing the verb does p
 
 | Form | What it does |
 |---|---|
-| `--todo <item> --question <words> --why <words> [--option <words> --option <words> --recommend <n>]` | Opens the question for the supervisor of the item's room (below), hands it to that supervisor and waits |
+| `--todo <item> --question <words> --why <words> --option <words> --option <words> --recommend <n>` | Opens the question for the supervisor of the item's room (below), hands it to that supervisor and waits |
 | `--talk <question> --say <words>` | Puts the job's answer to the supervisor's or the owner's talk in the same room, then waits on the same question |
 | `--talk <question> --say <words> --option <words> --option <words> --recommend <n> [--question <words>] [--why <words>]` | The same, with the question put again in other words |
 | `--talk <question> --say <words> --ack` | Writes words that ask nothing on the question, an acknowledgement such as that the job waits, hands them to nobody and waits on the same question |
@@ -286,10 +286,19 @@ another, with neither settling it nor putting it to him: nothing the verb does p
   | The words were refused; no question opened | Nothing | Why, and the usage | 1 |
 
 - **A question asks for a decision the job cannot make itself,** said in words read at a glance: two options or
-  more, each open to doubt, with the one the job would take and why the job cannot settle it itself. It is never a
-  talk, an order or a request with one answer: what only the supervisor's reach grants, such as a command on a node
-  the job's account does not reach, is asked as the choice between having it done and the work's way without it.
-  An ask offering fewer than two options is refused and no question opened.
+  more, each genuinely open to doubt, with the one the job would take and why the job cannot settle it itself. It
+  is never a talk, an order or a request with one answer, and never whether to do a thing at all — what the item's
+  brief settles, the job does rather than asks. What only the supervisor's reach grants, such as a command on a
+  node the job's account does not reach, is handed over as a request naming the command to run and what to report,
+  asked as the choice between having it done and the work's way without it. An ask offering fewer than two
+  options is refused and no question opened; so is one whose options are yes and no or their kin (`Run it` and
+  `Do not run it`, `Do it` and `Don't`, `Proceed` and `Stop`), and one opened as a question of whether the job may
+  do the thing (`Should I…?`, `May I…?`, `Is it ok…?`, `…whether to…`) with no other way named in it.
+- **The recommendation carries the work forward.** The option `--recommend` names is the one that gets the work
+  done: never one that does nothing — since a question the owner leaves past its due time settles on its
+  recommendation, recommending a skip, a wait or a drop silently ends approved work. Such an option may stand
+  unrecommended among the choices; put as the recommendation it is refused, and the ask is to be worded again
+  with the way forward recommended.
 - **It is written for someone who knows nothing of the work,** since the supervisor may put it before the owner:
   what the work is, what each option does and how the options differ, and what follows under each, with no step
   number, internal name or term left unexplained. An option says what it does in words of its own, so the owner
@@ -323,7 +332,8 @@ another, with neither settling it nor putting it to him: nothing the verb does p
   it: which questions are the supervisor's to settle and how (a node command, a deployment the job waits on, a
   look-up, a choice the work or the owner's standing word settles: done, then settled with what was done), which
   are the owner's and how they are put to him (two to four choices, a recommendation that is one of them word for
-  word, no wait of its own, and one line to him in his chat), that an unclear question is talked on, that the
+  word and carries the work forward, no wait of its own, and one line to him in his chat), that an unclear question
+  is talked on, that the
   question wait runs from the moment the order arrived and nothing lengthens it, and that every turn taking it ends
   with the question settled, talked on or put to the owner; each beside the tool that does it (docs/api.md, 「The
   tools」). Its words are a constant of the verb.

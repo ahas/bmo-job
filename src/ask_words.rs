@@ -2,7 +2,126 @@
 //! said in words read at a glance, in a few lines, with options of one short line each. A script, a block of code or
 //! a long unbroken token — an encoded payload, a hash, a long address — is no such words and is refused, as is a
 //! question too long to read at a glance, and an option that is a bare label or a step number, which says nothing to
-//! a person who has not read the rest.
+//! a person who has not read the rest. A question is never whether to do a thing at all — that is what the item's
+//! brief settles — and its recommendation is never the option that does nothing.
+
+/// The sign of an option or a question that asks whether to do the thing: its words lowered, its apostrophes and
+/// its end punctuation taken off.
+fn sign(words: &str) -> String {
+  words
+    .chars()
+    .filter(|ch| !matches!(ch, '\'' | '’'))
+    .collect::<String>()
+    .trim()
+    .to_lowercase()
+    .trim_matches(|ch| matches!(ch, '.' | '!' | '?' | ',' | ':' | ';'))
+    .to_owned()
+}
+
+// The answers that only say to do the thing, and the ones that only say not to: put as options, they ask whether
+// to act at all, which is the very thing a question may not ask.
+const YES_SIGNS: [&str; 11] = [
+  "yes", "yeah", "yep", "yup", "ok", "okay", "sure", "run it", "do it", "go ahead", "proceed",
+];
+const NO_SIGNS: [&str; 19] = [
+  "no",
+  "nope",
+  "nah",
+  "not now",
+  "do not",
+  "dont",
+  "do not run it",
+  "dont run it",
+  "do not do it",
+  "dont do it",
+  "stop",
+  "stop it",
+  "cancel",
+  "cancel it",
+  "refuse",
+  "refuse it",
+  "deny it",
+  "reject it",
+  "skip it",
+];
+
+// How a job opens a question that asks the owner whether it may do the thing itself. Without another way named
+// in the same breath, such a question is a do-it-or-not, whatever its options then say.
+const DO_OR_NOT_OPENERS: [&str; 12] = [
+  "should i",
+  "shall i",
+  "may i",
+  "can i",
+  "could i",
+  "would i",
+  "do i",
+  "am i allowed",
+  "am i to",
+  "should we",
+  "shall we",
+  "do we",
+];
+const DO_OR_NOT_ASKERS: [&str; 10] = [
+  "do you want me",
+  "want me to",
+  "would you like me",
+  "is it ok",
+  "is it okay",
+  "is it fine",
+  "is it alright",
+  "ok to",
+  "ok for me to",
+  "does the owner want",
+];
+
+// What the recommended option may not be: a doing of nothing. Such an option may stand among the choices; it is
+// never the one the job recommends, since a question nobody answers settles on the recommendation and the
+// approved work drops. An option said in other words than these — a keeping, a holding back of one named thing
+// rather than the work — reads as what it says.
+const NO_DOING: [&str; 20] = [
+  "no",
+  "no action",
+  "no thanks",
+  "nothing",
+  "nothing now",
+  "do nothing",
+  "hold",
+  "hold off",
+  "wait",
+  "pass",
+  "cancel",
+  "stop",
+  "skip",
+  "skip it",
+  "drop it",
+  "back out",
+  "give up",
+  "stand down",
+  "leave it",
+  "keep as is",
+];
+const NO_DOING_OPENERS: [&str; 20] = [
+  "skip ",
+  "wait ",
+  "hold ",
+  "cancel ",
+  "stop the work",
+  "leave the work",
+  "leave it ",
+  "defer ",
+  "postpone ",
+  "delay the work",
+  "pass on ",
+  "do not ",
+  "do nothing",
+  "dont ",
+  "nothing ",
+  "give up ",
+  "take no ",
+  "make no ",
+  "change nothing",
+  "let it drop",
+];
 
 /// The most characters the question's own words may run to.
 pub const QUESTION_MOST: usize = 500;
@@ -31,6 +150,46 @@ fn bare_label(option: &str) -> bool {
     .filter(|word| word.chars().filter(|ch| ch.is_alphabetic()).count() >= 2)
     .count();
   words < OPTION_WORDS_LEAST
+}
+
+/// The refusal of a choice that is not a choice: a question that asks whether to do a thing at all, or one whose
+/// recommendation is the option that does nothing. What the item's brief settles, the job does; a recommendation
+/// is the way forward the job itself would take, since a question nobody answers settles on it (docs/cli.md,
+/// 「`bmo-job job ask`」).
+pub fn direction_refusal(question: &str, options: &[String], recommended: Option<&str>) -> Option<String> {
+  let asked = sign(question);
+  let yes_no_pair = options.iter().any(|option| YES_SIGNS.contains(&sign(option).as_str()))
+    && options.iter().any(|option| NO_SIGNS.contains(&sign(option).as_str()));
+  let opened_as_do_or_not = !asked.contains(" or ")
+    && (DO_OR_NOT_OPENERS.iter().any(|open| asked.starts_with(open))
+      || DO_OR_NOT_ASKERS.iter().any(|open| asked.starts_with(open))
+      || asked.contains("whether to"));
+
+  if yes_no_pair || opened_as_do_or_not {
+    return Some(
+      "a question chooses between ways the work can go, never whether to do a thing at all: what the item's \
+       brief settles, do it. A step only the supervisor's reach grants is handed over as a request naming the \
+       command to run and what to report, and the work's way on without it stands as the other option."
+        .to_owned(),
+    );
+  }
+
+  if let Some(chosen) = recommended.map(sign) {
+    let stands_still =
+      NO_DOING.contains(&chosen.as_str()) || NO_DOING_OPENERS.iter().any(|open| chosen.starts_with(open));
+
+    if stands_still {
+      return Some(
+        "the recommendation is the option that carries the work forward, never the do-nothing one: a question \
+         nobody answers settles on it, and the approved work must not drop. An option that skips, waits, holds or \
+         leaves the work undone may stand among the choices; name the way that gets the work done as the one you \
+         recommend."
+          .to_owned(),
+      );
+    }
+  }
+
+  None
 }
 
 /// The refusal of a question's words, or none where they are a question read and settled at a glance.

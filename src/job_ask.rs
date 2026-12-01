@@ -20,14 +20,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::again::{Halt, Rests, Unanswered, until_answered};
-use crate::ask_words::{say_refusal, words_refusal};
+use crate::ask_words::{direction_refusal, say_refusal, words_refusal};
 use crate::outside::outside_refusal;
 
 /// The exit of a call that comes back with talk instead of an answer: the question is still open.
 pub const TALK_EXIT: u8 = 3;
 
 /// The verb's forms, printed under every refusal of its words.
-pub const USAGE: &str = "usage: bmo job ask --todo <id> --question '<what is to be settled or done>' --why '<why you cannot settle it yourself, in one line>' [--option '<one>' --option '<another>' --recommend <n>]
+pub const USAGE: &str = "usage: bmo job ask --todo <id> --question '<what is to be settled or done>' --why '<why you cannot settle it yourself, in one line>' --option '<one>' --option '<another>' --recommend <n>
        bmo job ask --talk <question> --say '<your answer>' [--option '<one>' --option '<another>' --recommend <n> [--question '<words>'] [--why '<words>']]
        bmo job ask --talk <question> --say '<words that ask nothing>' --ack
        bmo job ask --show <question>
@@ -398,8 +398,8 @@ const SUPERVISOR_TOOLS: &str = "You have the question wait, a minute, from the m
 - The owner's: hard to undo, his own taste, money, an account or a credential no saved secret covers, a risk to \
   what he holds, or anything his standing word does not cover. job_question_change with addressee person, in his \
   language and your own words, written as if he knows nothing of the work, with two to four choices and a \
-  recommendation that is one of them word for word, and no waitMs; then tell him in one line in his own chat that a \
-  question waits for him.\n\
+  recommendation that is one of them word for word and carries the work forward, and no waitMs; then tell him in \
+  one line in his own chat that a question waits for him.\n\
 - Unclear what is asked, or whose it is: job_reply with settles false asking the job, and judge again when it \
   answers.";
 
@@ -713,6 +713,15 @@ pub async fn ask(
   }
 
   if let Some(refusal) = words_refusal(&asked.question, &asked.options, &asked.why) {
+    return Err(refused(&refusal));
+  }
+
+  let recommended = asked
+    .options
+    .get(usize::try_from(recommend - 1).unwrap_or(usize::MAX))
+    .map(String::as_str);
+
+  if let Some(refusal) = direction_refusal(&asked.question, &asked.options, recommended) {
     return Err(refused(&refusal));
   }
 
@@ -1060,6 +1069,15 @@ pub async fn talk(
     }
 
     if let Some(refusal) = words_refusal(&text, &asked.options, &why) {
+      return Err(refused(&refusal));
+    }
+
+    let recommended = asked
+      .options
+      .get(usize::try_from(recommend - 1).unwrap_or(usize::MAX))
+      .map(String::as_str);
+
+    if let Some(refusal) = direction_refusal(&text, &asked.options, recommended) {
       return Err(refused(&refusal));
     }
 
