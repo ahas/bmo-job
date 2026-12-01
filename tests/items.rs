@@ -123,6 +123,70 @@ async fn a_callers_approval_that_is_no_approvers_is_a_recommendation_and_leaves_
 }
 
 #[tokio::test]
+async fn a_withdrawal_puts_an_approved_item_back_to_draft_and_is_refused_under_a_lease() {
+  let service = Service::start().await;
+  let client = service.client();
+  let item = client.create_item(&raised("build", "withdrawn")).await.expect("raised");
+  let approval = ItemChange {
+    approval: Some(ApprovalGiven::default()),
+    ..ItemChange::default()
+  };
+  let withdrawal = moved(ItemState::Draft);
+
+  let refused = client.change_item(item.id, &withdrawal).await.expect_err("a draft holds no approval");
+  assert_eq!((refused.status(), refused.code()), (Some(409), Some("conflict")));
+
+  service
+    .client_with(CALLER_TOKEN)
+    .change_item(item.id, &approval)
+    .await
+    .expect("recommended");
+  service.approver().change_item(item.id, &approval).await.expect("approved");
+  let mut both = approval.clone();
+  both.state = Some(ItemState::Draft);
+  let refused = client
+    .change_item(item.id, &both)
+    .await
+    .expect_err("an approval and its withdrawal at once");
+  assert_eq!((refused.status(), refused.code()), (Some(400), Some("bad-request")));
+
+  let drafted = client.change_item(item.id, &withdrawal).await.expect("withdrawn from open");
+  assert_eq!(drafted.state, ItemState::Draft);
+  let kinds: Vec<ApprovalKind> = drafted.approvals.iter().map(|approval| approval.kind).collect();
+  assert_eq!(kinds, [ApprovalKind::Recommendation]);
+  let refused = client
+    .change_item(item.id, &moved(ItemState::Open))
+    .await
+    .expect_err("it waits for an approval");
+  assert_eq!(refused.code(), Some("conflict"));
+
+  service.approver().change_item(item.id, &approval).await.expect("approved again");
+  client.change_item(item.id, &held_for("waits on a decision")).await.expect("held");
+  let drafted = client.change_item(item.id, &withdrawal).await.expect("withdrawn from held");
+  assert_eq!((drafted.state, drafted.hold.is_none()), (ItemState::Draft, true));
+
+  service.approver().change_item(item.id, &approval).await.expect("approved for a lease");
+  let ask = LeaseAsk {
+    queue_name: "build".to_owned(),
+    holder_name: "taker".to_owned(),
+    ttl_ms: 60_000,
+    ..LeaseAsk::default()
+  };
+  let lease = client.take_lease(&ask, &LeaseWait::default()).await.expect("taken").expect("a lease");
+  let refused = client.change_item(item.id, &withdrawal).await.expect_err("the work is under way");
+  let answer = refused.refusal().expect("a refusal");
+  assert_eq!((refused.status(), answer.code.as_str()), (Some(409), "conflict"));
+  assert!(answer.error.contains(&format!("lease {} held by taker", lease.id)), "{}", answer.error);
+  assert!(answer.next.as_deref().is_some_and(|next| next.contains("hold the item")), "{answer:?}");
+  let read = client.item(item.id).await.expect("read");
+  assert_eq!((read.state, read.lease_id), (ItemState::Leased, Some(lease.id)));
+
+  client.change_item(item.id, &moved(ItemState::Dropped)).await.expect("dropped");
+  let refused = client.change_item(item.id, &withdrawal).await.expect_err("a finished item stays");
+  assert_eq!(refused.code(), Some("conflict"));
+}
+
+#[tokio::test]
 async fn a_typed_actor_name_has_no_effect() {
   let service = Service::start().await;
   let item = service.client().create_item(&raised("build", "typed")).await.expect("raised");

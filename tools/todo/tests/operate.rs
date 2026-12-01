@@ -85,6 +85,17 @@ async fn todo_set_judges_a_change_beyond_labels_and_reaches_the_service_for_the_
   assert!(said(&nothing).contains("names nothing to change"), "{}", said(&nothing));
 }
 
+#[tokio::test]
+async fn a_withdrawal_of_an_approval_is_asked_of_the_service() {
+  let arguments = json!({ "item": "1", "unapprove": true });
+  let answer = todo_tool::approve(&nowhere(), &arguments).await;
+  assert!(
+    said(&answer).contains("could not be reached"),
+    "the withdrawal is asked: {}",
+    said(&answer)
+  );
+}
+
 #[test]
 fn a_row_filed_for_an_account_carries_it_as_its_account_label() {
   let mine = Session {

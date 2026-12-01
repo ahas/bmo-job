@@ -9,11 +9,11 @@
     },
     "note": {
       "type": ["string", "null"],
-      "description": "The note that goes with the approval."
+      "description": "The note that goes with the approval or its withdrawal."
     },
     "unapprove": {
       "type": "boolean",
-      "description": "Take the approval back. The job service cannot: the call is refused."
+      "description": "Withdraw the approval: an open or held item goes back to awaiting approval. Refused while a lease stands on the item, with the next step."
     }
   }
 }

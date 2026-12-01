@@ -106,8 +106,8 @@ To move the work of an item a job is running, use `bmo/job_reassign`.
 
 These change one item, named by `item`, and only the operator may make them ("Who may operate the queue"):
 
-- `state`: `held` with `reason` (a sentence), `open` to release it, `dropped` to close it, `merged` with
-  `mergedInto`. `done` is refused: an item closes by its final report and its orderer's review.
+- `state`: `held` with `reason` (a sentence), `open` to release it, `draft` to withdraw its approval, `dropped`
+  to close it, `merged` with `mergedInto`. `done` is refused: an item closes by its final report and its orderer's review.
 - `mergedInto`: the item's number it is folded into; alone it moves the item to `merged`.
 - `title`, `brief`: replaced as given.
 - `place`: `top` or `bottom`, first or last among the unfinished items of its queue and priority; or `position`, a
@@ -185,14 +185,20 @@ may and the next step. Do not retry; ask the owner, or the person who asked for 
 
 ## bmo/todo_approve
 
-Approves an item under the chat caller's token.
+Approves an item under the chat caller's token, or withdraws its approval.
 
 - `item` (required).
-- `note`: a note added with the approval.
-- `unapprove`: always refused; an approval cannot be taken back.
+- `note`: a note added with the approval or its withdrawal.
+- `unapprove`: `true` withdraws the approval: an item `open` or `held` goes back to `draft`, awaiting approval
+  again, its approvals taken off.
 
-The answer is `id` and `state`. `state` still `draft` means the approval was recorded as a recommendation: this
-caller is no approver, and the item waits for one.
+The answer is `id` and `state`. After an approval, `state` still `draft` means the approval was recorded as a
+recommendation: this caller is no approver, and the item waits for one. After a withdrawal, `state` is `draft`.
+
+A withdrawal is refused on an item a lease stands on: a job is working it. The refusal names the lease and its
+holder, and its `Next:` says the way on: withdraw once the lease has ended, or hold the item first, which ends the
+lease while the job's run goes on to its end, and then withdraw. A draft has no approval to withdraw, and a finished
+item none that moves anything; both are refused `conflict`.
 
 ## Refusals
 
@@ -216,4 +222,3 @@ An answer with `isError: true` is a refusal; its text says why, and where it say
 | `unknown-item` | `mergedInto` names no item. Read `bmo/todo_list` with `all: true`. |
 | `not-found` on a hold, a lease or a note | Read `bmo/queue_show`, `bmo/lease_list` or `bmo/todo_show` again and pass a number it shows. |
 | `gone` | The lease has ended already; its item is no longer held by it. |
-| `the job service records an approval and moves nothing back` | Pass no `unapprove`. To stop the work, say so on the item with `bmo/todo_append`. |

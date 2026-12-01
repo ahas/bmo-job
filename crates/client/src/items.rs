@@ -107,7 +107,8 @@ pub struct NoticesOffGiven {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 #[schemars(
-  description = "One piece of work. States and moves: draft to open (an approval of the kind approval), open to leased (a lease), \
+  description = "One piece of work. States and moves: draft to open (an approval of the kind approval), open or held to draft \
+                 (the approval withdrawn), open to leased (a lease), \
                  leased to open (the lease given back or run out), open or leased to held and held to open, \
                  leased to done, and any state but done, dropped and merged to dropped or merged."
 )]

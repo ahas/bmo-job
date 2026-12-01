@@ -53,7 +53,7 @@ Never make the same call unchanged.
 
 - `draft` waits for an approval; `open` waits for a lease; `leased` is a holder's; `held` is set aside; `done`,
   `dropped` and `merged` are final.
-- An approval moves a draft to open. A lease moves an open item to leased; giving it back or letting it run out
+- An approval moves a draft to open, and `draft` withdraws it from an open or held item. A lease moves an open item to leased; giving it back or letting it run out
   moves it to open. `held` sets an open or leased item aside, and `open` takes it back. `done` closes a leased
   item. Any unfinished item can be dropped, or merged into another. A move the state does not allow answers
   `conflict` with the item's state.
@@ -66,6 +66,9 @@ the item keeps.
 
 - Approve a draft: `job_item_update` with `{"itemId": <itemId>, "approval": {}}`. The service records the approval under
   your token's caller; it opens the draft only where the deployment marks that caller as an approver.
+- Withdraw an approval: `job_item_update` with `{"itemId": <itemId>, "state": "draft"}`. An open or held item goes back
+  to draft and its approvals are taken off. A leased item is refused `conflict` naming the lease and its holder, with
+  `next`: withdraw once the lease ends, or hold the item first and then withdraw.
 - Hold, with the reason in the same change (a hold without one is refused `reason_required`):
   `job_item_update` with `{"itemId": <itemId>, "state": "held", "reason": "waits for the database move"}`. A standing lease
   ends. Open it again with `"state": "open"`.

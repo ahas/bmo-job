@@ -83,7 +83,7 @@ capabilities = ["room.tools"]
 [[entry]]
 namespace = "bmo"
 name = "todo_approve"
-description = "Approve a TODO item into the queue."
+description = "Approve a TODO item into the queue, or withdraw its approval."
 input = "todo_approve.json"
 manual = "manual.md"
 hints = { idempotent = true }

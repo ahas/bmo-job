@@ -105,6 +105,16 @@ and who is to take it, the caller's scope and labels, its approvals and its stat
   and moves nothing: the item stays a draft until an approver's approval reaches it.
 - **An approval the store holds with no kind,** such as one imported, reads as `approval` with `callerName`
   null.
+- **An approval is withdrawn by a change carrying `state: "draft"`** on an item `open` or `held`: the item goes
+  back to `draft`, every approval of the kind `approval` is taken off `approvals`, the recommendations stay, and a
+  hold it stood under is cleared. It waits for an approver's approval again, as any draft does, whatever labels
+  it carries. The change is told as `item.changed` with `previousState` and `changedBy` (Events), which say whose
+  withdrawal it was. Any caller may withdraw, as
+  any may hold or drop.
+- **A withdrawal is refused where nothing approved stands to withdraw or the work has started:** on a `draft`, 409
+  `conflict`; on a `leased` item, 409 `conflict` naming the lease and its holder, with `next` saying how (While
+  leased); on an item `done`, `dropped` or `merged`, 409 `conflict`; and in a change that also carries `approval`,
+  400 `bad-request`.
 
 ### Unattended labels
 
@@ -158,6 +168,10 @@ and who is to take it, the caller's scope and labels, its approvals and its stat
 An item a lease stands on keeps what its holder took it with until that lease ends.
 
 - **It stays in its queue.** A change moving a leased item to another queue is answered 409 `conflict`.
+- **Its approval stands.** A withdrawal (Approvals) is answered 409 `conflict`, the sentence naming the lease and
+  its holder, and `next` saying the way on: withdraw once the lease has ended, given back or run out; to withdraw
+  now, hold the item (state held with a reason), which ends the lease while the work it stood for runs to its end,
+  then withdraw from `held`.
 - **What the lease holds fixed stays as it stood.** A lease may hold fixed some of its item's fields and the
   values of some of its label keys (Leases, `frozen`): what its holder read to start the work it holds the
   item for. A change that would give one of them another value, a label key added, removed or given another
@@ -181,6 +195,7 @@ An item a lease stands on keeps what its holder took it with until that lease en
 | From | To | By |
 |---|---|---|
 | `draft` | `open` | an approval of the kind `approval`: a change carrying `approval` from an approver, with or without `state: "open"` |
+| `open`, `held` | `draft` | `state: "draft"`, the approval withdrawn (Approvals) |
 | `open` | `leased` | a lease, `POST /leases`, and by nothing else |
 | `leased` | `open` | the lease given back or run out |
 | `open`, `leased` | `held` | `state: "held"` with `reason` (above); a lease standing on the item ends |
@@ -205,7 +220,7 @@ to an item past `draft` is recorded beside the others and moves nothing.
 | `POST /items` | Raises an item as a `draft`, or `open` where it carries an unattended label (above): `title`, `brief` and `queueName` required, `priority`, `assigneeName`, `requesterName`, `scope`, `labels` and `raisedBy` optional, `raisedBy` taken from the caller's one standing lease where it is left out (above). A `raisedBy` naming no item is answered 422 `unknown-item`, and a label value off its key's list 422 `label_value_unknown` (Label values). Answers 201 and the item |
 | `GET /items/{itemId}` | One item |
 | `PATCH /items` | Changes the labels of several items at once, `ids` (1 to 200 item numbers) and `labels`, a merge of label keys: a key given a value is set to it, a key given null is taken off, and every other key stands. Each item changes as `PATCH /items/{itemId}` changing its labels alone would, a leased one as "While leased" says, and one refused does not hold back the rest. Answers 200 with `changed`, the items as they now stand, and `refused`, each `itemId`, `code`, `error` and, where it has them, `whoMay` and `next`, as that item's own change would have been refused |
-| `PATCH /items/{itemId}` | Changes an item as a merge patch: `state`, `approval` (`at`, which is the time of the change where left out; the caller is the token's), `mergedInto`, `title`, `brief`, `queueName`, `priority`, `position`, `assigneeName`, `requesterName`, `scope`, `labels`, `reason` (with a move to `held`, above), `noticesOff` (above). A nullable field set to null is cleared. A label value new or changed off its key's list is answered 422 `label_value_unknown` (Label values). A leased item changes as "While leased" (above) says |
+| `PATCH /items/{itemId}` | Changes an item as a merge patch: `state` (`draft` withdraws its approval, above), `approval` (`at`, which is the time of the change where left out; the caller is the token's), `mergedInto`, `title`, `brief`, `queueName`, `priority`, `position`, `assigneeName`, `requesterName`, `scope`, `labels`, `reason` (with a move to `held`, above), `noticesOff` (above). A nullable field set to null is cleared. A label value new or changed off its key's list is answered 422 `label_value_unknown` (Label values). A leased item changes as "While leased" (above) says |
 
 A queue comes to stand with the first item raised or moved into it. A queue name is 1 to 64 letters, digits,
 dots, underscores and hyphens.

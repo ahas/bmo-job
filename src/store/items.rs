@@ -10,7 +10,7 @@ use sqlx::{QueryBuilder, Row, Sqlite};
 
 use super::events::{EventKeys, emit};
 use super::label_values::refuse_unknown_label_values;
-use super::leases::{end_standing_lease, held_lease_item, refuse_frozen_change};
+use super::leases::{end_standing_lease, held_lease_item, leased_withdrawal, refuse_frozen_change};
 use super::queues::ensure_queue;
 use super::reports::write_report;
 use super::{
@@ -217,10 +217,11 @@ fn may_move(from: ItemState, to: ItemState) -> bool {
   use ItemState::*;
   match to {
     Open => matches!(from, Draft | Held),
+    Draft => matches!(from, Open | Held),
     Held => matches!(from, Open | Leased),
     Done => from == Leased,
     Dropped | Merged => !from.is_final(),
-    Draft | Leased => false,
+    Leased => false,
   }
 }
 
@@ -468,6 +469,9 @@ impl Store {
     let mut item = item_at(&mut tx, id).await?;
     let before = item.clone();
     let previous = item.state;
+    if change.state == Some(ItemState::Draft) {
+      refuse_withdrawal(&mut tx, &item, change.approval.is_some()).await?;
+    }
 
     if let Some(title) = change.title {
       filled("title", &title)?;
@@ -596,6 +600,9 @@ impl Store {
       if target.is_final() {
         item.ended_at = Some(now);
       }
+      if target == ItemState::Draft {
+        item.approvals.retain(|approval| approval.kind != ApprovalKind::Approval);
+      }
       item.hold = None;
       item.state = target;
     }
@@ -626,6 +633,25 @@ impl Store {
     }
 
     Ok(item)
+  }
+}
+
+/// Refuses a withdrawal of `item`'s approval where it cannot be withdrawn: given with an approval in the same change,
+/// on a draft, or under a lease, which names the lease, its holder and the way on (docs/api.md, "Approvals" and
+/// "While leased"). Any other state is the move table's to refuse.
+async fn refuse_withdrawal(tx: &mut Tx, item: &Item, approving: bool) -> Result<(), Refusal> {
+  if approving {
+    return Err(Refusal::bad_request(
+      "A change either gives an approval or withdraws one, as state draft.",
+    ));
+  }
+  match item.state {
+    ItemState::Draft => Err(Refusal::conflict(format!(
+      "The item {} is a draft already: it holds no approval to withdraw.",
+      item.id
+    ))),
+    ItemState::Leased => Err(leased_withdrawal(tx, item).await?),
+    _ => Ok(()),
   }
 }
 

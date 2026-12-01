@@ -62,9 +62,10 @@
   fixed is refused, since what a job was launched with changes only once it has stopped: moving its work is
   `bmo/job_reassign`. Beyond its labels it changes one item, named by `item`, through `PATCH /items/{itemId}`, as
   「Items, work orders and tasks」 says.
-- **`bmo/todo_approve`** gives the chat caller's approval through `PATCH /items/{itemId}`. The job service
-  records an approval and has no route that takes one away, so a call asking to unapprove is refused with that
-  sentence.
+- **`bmo/todo_approve`** gives the chat caller's approval through `PATCH /items/{itemId}`, and with `unapprove`
+  withdraws it through the same route with `state: "draft"` (docs/api.md, "Approvals"): an item `open` or `held`
+  goes back to awaiting approval, its approvals taken off. An item a lease stands on is refused with the lease, its
+  holder and the next step the service names; a draft, and an item finished, are refused as well.
 
 ## Who may operate the queue
 
@@ -90,8 +91,8 @@
 
 ## Items, work orders and tasks
 
-- **`bmo/todo_set` changes one item beyond its labels:** `state` to `open` (its release), `held` with `reason`,
-  `dropped`, or `merged` with `mergedInto`, a `mergedInto` alone moving it to `merged`; `title` and `brief`;
+- **`bmo/todo_set` changes one item beyond its labels:** `state` to `open` (its release), `draft` (its approval
+  withdrawn, as `bmo/todo_approve` with `unapprove` does), `held` with `reason`, `dropped`, or `merged` with `mergedInto`, a `mergedInto` alone moving it to `merged`; `title` and `brief`;
   `place`, `top` or `bottom`, first or last among the unfinished items of its queue and priority, read from the
   queue as it stands, or `position`; `priority`; and `noticesOff`, the reason notices of it are switched off, or
   `noticesOn` to switch them on. A move to `done` is refused: an item closes by its final report and whoever ordered

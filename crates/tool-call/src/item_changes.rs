@@ -7,9 +7,9 @@ use serde_json::{Map, Value, json};
 
 use crate::{Refused, Service, delete, get, patch};
 
-/// The states a change moves an item to from here. `done` is the close's and its orderer's, and `draft`, `leased`
-/// are no move a caller makes.
-pub const STATES: [&str; 4] = ["open", "held", "dropped", "merged"];
+/// The states a change moves an item to from here, `draft` withdrawing its approval. `done` is the close's and its
+/// orderer's, and `leased` is no move a caller makes.
+pub const STATES: [&str; 5] = ["open", "draft", "held", "dropped", "merged"];
 
 /// The most items one page of a queue's reading asks for, as the service takes them.
 const MOST: usize = 500;
@@ -87,7 +87,7 @@ impl Change {
 
       if !STATES.contains(&state.as_str()) {
         return Err(Refused::unanswered(format!(
-          "an item moves to open, held, dropped or merged from here, not {state:?}; nothing was changed"
+          "an item moves to open, draft, held, dropped or merged from here, not {state:?}; nothing was changed"
         )));
       }
 

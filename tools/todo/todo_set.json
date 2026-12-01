@@ -47,12 +47,13 @@
       ],
       "enum": [
         "open",
+        "draft",
         "held",
         "dropped",
         "merged",
         null
       ],
-      "description": "Where the item moves: held with a reason, open to release it, dropped to close it, merged with mergedInto."
+      "description": "Where the item moves: held with a reason, open to release it, draft to withdraw its approval, dropped to close it, merged with mergedInto."
     },
     "reason": {
       "type": [

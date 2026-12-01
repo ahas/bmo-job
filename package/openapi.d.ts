@@ -72,7 +72,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Change an item: its state (approve, hold, release, done, drop, merge), priority, position, assignee, brief, labels, and whether notices of it are switched off. An approval is recorded under the caller the token names; it opens a draft only where that caller is an approver, and is otherwise a recommendation that leaves the item a draft. A hold carries its reason in the same change, which the item keeps and writes as its held report. */
+        /** Change an item: its state (approve, withdraw the approval, hold, release, done, drop, merge), priority, position, assignee, brief, labels, and whether notices of it are switched off. An approval is recorded under the caller the token names; it opens a draft only where that caller is an approver, and is otherwise a recommendation that leaves the item a draft. State draft withdraws the approval of an open or held item; a leased item is refused with the next step. A hold carries its reason in the same change, which the item keeps and writes as its held report. */
         patch: operations["changeItemsByItemId"];
         trace?: never;
     };
@@ -621,7 +621,7 @@ export interface components {
              */
             until: number | null;
         };
-        /** @description One piece of work. States and moves: draft to open (an approval of the kind approval), open to leased (a lease), leased to open (the lease given back or run out), open or leased to held and held to open, leased to done, and any state but done, dropped and merged to dropped or merged. */
+        /** @description One piece of work. States and moves: draft to open (an approval of the kind approval), open or held to draft (the approval withdrawn), open to leased (a lease), leased to open (the lease given back or run out), open or leased to held and held to open, leased to done, and any state but done, dropped and merged to dropped or merged. */
         Item: {
             approvals: components["schemas"]["Approval"][];
             assigneeName: string | null;

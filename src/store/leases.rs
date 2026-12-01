@@ -137,6 +137,28 @@ pub(crate) async fn refuse_frozen_change(tx: &mut Tx, before: &Item, after: &Ite
   )
 }
 
+/// The refusal of a withdrawal of the approval of `item`, which a lease stands on: the lease, its holder and the way
+/// on (docs/api.md, Items, "While leased").
+pub(crate) async fn leased_withdrawal(tx: &mut Tx, item: &Item) -> Result<Refusal, Refusal> {
+  let holder = match item.lease_id {
+    Some(lease_id) => {
+      format!("the lease {lease_id} held by {}", lease_row_at(tx, lease_id).await?.holder_name)
+    }
+    None => "a lease".to_owned(),
+  };
+  Ok(
+    Refusal::conflict(format!(
+      "The item {} is leased, {holder}: its approval stands while the work it was approved for is under way.",
+      item.id
+    ))
+    .next(
+      "Withdraw it once the lease has ended, given back or run out; to withdraw it now, hold the item (state held \
+       with a reason), which ends the lease while the work it stood for runs to its end, then withdraw it (state \
+       draft).",
+    ),
+  )
+}
+
 fn span(ttl_ms: i64) -> Result<(), Refusal> {
   if !LEASE_SPAN_MS.contains(&ttl_ms) {
     return Err(Refusal::bad_request("A lease's ttlMs is 1000 to 3600000."));

@@ -453,7 +453,7 @@ queue, its holds and its leases」). They reach the job service as `bmo-job todo
 | `lease remove <lease>` | Breaks the lease: its item is open again, and the holder's run is not stopped |
 | `work-order set <item> [--state <state>] [--purpose <words>] [--directive <words>]` | Changes the work order, naming only what changes; `--state` takes `save`, `resume`, `reopen` and `close` as the tool's entry does |
 | `work-order task set <item> <task> --state <state>` | Moves one task; `--state` takes `skip`, `rerun` and `restore` |
-| `todo set <item> [--state open\|held\|dropped\|merged] [--reason <words>] [--merged-into <item>] [--title <words>] [--brief <words>] [--top\|--bottom\|--position <n>] [--priority <n>] [--notices-off <words>\|--notices-on]` | Changes one item as `bmo/todo_set` does beyond its labels; `--label` and `--unset` named too are merged after |
+| `todo set <item> [--state open\|draft\|held\|dropped\|merged] [--reason <words>] [--merged-into <item>] [--title <words>] [--brief <words>] [--top\|--bottom\|--position <n>] [--priority <n>] [--notices-off <words>\|--notices-on]` | Changes one item as `bmo/todo_set` does beyond its labels, `--state draft` withdrawing its approval (docs/api.md, "Approvals"); `--label` and `--unset` named too are merged after |
 | `todo note remove <item> <note>` | Takes one note of the item back |
 
 - **A reading is anyone's.** `queue list`, `queue show`, `lease list` and `lease show` read from any shell.

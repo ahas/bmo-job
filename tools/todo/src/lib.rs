@@ -651,29 +651,31 @@ fn members<'a>(answered: &'a Value, key: &str) -> &'a [Value] {
   answered.get(key).and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default()
 }
 
-async fn approve(service: &Service, arguments: &Value) -> Answer {
+/// `bmo/todo_approve`: the chat caller's approval of an item, or its withdrawal with `unapprove`.
+pub async fn approve(service: &Service, arguments: &Value) -> Answer {
   let args: ApproveArgs = match serde_json::from_value(arguments.clone()) {
     Ok(args) => args,
     Err(why) => return Answer::refusal(format!("todo_approve: {why}")),
   };
-  if args.unapprove {
-    return Answer::refusal(
-      "the job service records an approval and moves nothing back: it keeps no route that takes one away",
-    );
-  }
   let item = match resolve(service, &args.item).await {
     Ok(item) => item,
     Err(why) => return Answer::refusal(why),
   };
   let id = item.get("id").and_then(Value::as_i64).unwrap_or(0);
 
-  match tool_call::patch(service, &format!("/items/{id}"), &json!({ "approval": {} })).await {
+  // A withdrawal moves the item back to draft, which takes its approvals off (bmo-job's `docs/api.md`, 「Approvals」).
+  let (change, actor) = if args.unapprove {
+    (json!({ "state": "draft" }), "withdrawal")
+  } else {
+    (json!({ "approval": {} }), "approval")
+  };
+  match tool_call::patch(service, &format!("/items/{id}"), &change).await {
     Ok(moved) => {
       if let Some(note) = args.note.filter(|note| !note.trim().is_empty()) {
         let _ = tool_call::post(
           service,
           &format!("/items/{id}/notes"),
-          &json!({ "text": note, "actorName": "approval" }),
+          &json!({ "text": note, "actorName": actor }),
         )
         .await;
       }

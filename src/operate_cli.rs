@@ -140,7 +140,7 @@ pub enum NoteVerb {
 /// What `bmo-job todo set` changes of one item beyond its labels.
 #[derive(Clone, Debug, Default, clap::Args)]
 pub struct ItemFlags {
-  /// `open`, `held` (with `--reason`), `dropped` or `merged` (with `--merged-into`).
+  /// `open`, `draft` (its approval withdrawn), `held` (with `--reason`), `dropped` or `merged` (with `--merged-into`).
   #[arg(long, value_name = "state")]
   pub state: Option<String>,
   /// Why the item is held.

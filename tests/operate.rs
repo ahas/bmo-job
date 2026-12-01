@@ -116,6 +116,35 @@ async fn an_item_is_held_released_dropped_and_merged_naming_only_its_state() {
   assert!(refused.sentence.contains("mergedInto goes with a move to merged"), "{refused}");
 }
 
+// A move to draft withdraws an open item's approval; on a leased item the service's refusal comes back with the
+// lease, its holder and its next step.
+#[tokio::test]
+async fn an_approval_is_withdrawn_and_a_leased_item_refuses_it_with_the_next_step() {
+  let service = Service::start().await;
+  let reach = reached(&service);
+  let client = service.client();
+  let withdrawal = Change {
+    state: Some("draft".to_owned()),
+    ..Change::default()
+  };
+
+  let open = service.open_item("todo", "withdrawn one").await;
+  let lines = item_changes::change(&reach, &read(&reach, open.id).await, &withdrawal)
+    .await
+    .expect("withdrawn");
+  assert!(lines[0].starts_with(&format!("#{} [draft] withdrawn one", open.id)), "{lines:?}");
+  assert!(client.item(open.id).await.unwrap().approvals.is_empty());
+
+  let item = service.open_item("todo", "leased one").await;
+  leased(&service, "todo", item.id).await;
+  let refused = item_changes::change(&reach, &read(&reach, item.id).await, &withdrawal)
+    .await
+    .expect_err("leased");
+  assert!(refused.sentence.contains("held by runner"), "{refused}");
+  assert!(refused.next.as_deref().is_some_and(|next| next.contains("hold the item")), "{refused}");
+  assert_eq!(client.item(item.id).await.unwrap().state, ItemState::Leased);
+}
+
 // The top and the bottom are read from the other unfinished items of the queue and priority; a position, a
 // priority, the title, the brief and the notices are set as named, and a refusal of the service keeps its next step.
 #[tokio::test]
