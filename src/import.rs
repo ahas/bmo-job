@@ -1,11 +1,10 @@
 //! The old archive's move into this store (docs/schema.md, and the migration plan's table map for
 //! TODO #1923): one export directory read, this store written, nothing else touched.
 //!
-//! The export is the one the item's export hand wrote under
-//! `workbench/worker/items/1923/exports/job/`: `manifest.json` with each source table's exact count,
-//! and one NDJSON file a table. The import reads only that directory, refuses a store already holding
-//! rows of its tables, and runs whole inside one transaction, so a dry run and a failed run leave the
-//! store as it stood.
+//! The export is a directory passed to the import as its `--export` argument, holding
+//! `manifest.json` with each source table's exact count and one NDJSON file a table. The import
+//! reads only that directory, refuses a store already holding rows of its tables, and runs whole
+//! inside one transaction, so a dry run and a failed run leave the store as it stood.
 //!
 //! The map:
 //!
