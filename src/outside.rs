@@ -43,7 +43,7 @@ pub fn outside_refusal(texts: &[&str]) -> Option<String> {
 
   (!found.is_empty()).then(|| {
     format!(
-      "a document shown to the owner goes into the system's own archive (bmo archive doc), never onto a page hosted \
+      "a document shown to the owner goes into the system's own archive (bmo artifact doc), never onto a page hosted \
        outside it: {}",
       found.join(", ")
     )

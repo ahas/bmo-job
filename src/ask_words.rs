@@ -41,7 +41,7 @@ pub fn words_refusal(question: &str, options: &[String], why: &str) -> Option<St
   if texts.into_iter().any(carries_code) {
     return Some(
       "a question is words read at a glance: a script, a block of code or a long token does not go into it. Say in \
-       words what the supervisor is to settle or do, and put a long reading into the archive (bmo archive doc) \
+       words what the supervisor is to settle or do, and put a long reading into the archive (bmo artifact doc) \
        with its address in the question."
         .to_owned(),
     );
@@ -50,7 +50,7 @@ pub fn words_refusal(question: &str, options: &[String], why: &str) -> Option<St
   if question.trim().chars().count() > QUESTION_MOST || question.trim().lines().count() > QUESTION_LINES {
     return Some(format!(
       "a question is read at a glance: at most {QUESTION_MOST} characters on {QUESTION_LINES} lines. A long reading \
-       goes into the archive (bmo archive doc) and its address into the question."
+       goes into the archive (bmo artifact doc) and its address into the question."
     ));
   }
 
