@@ -67,7 +67,8 @@ pub async fn serve_on(
   app: App,
   stop: impl Future<Output = ()> + Send + 'static,
 ) -> std::io::Result<()> {
-  axum::serve(listener, router(app)).with_graceful_shutdown(stop).await
+  // Both roads answer the router: the address bound, and the machine's socket beside its port.
+  bmo_app_transport::serving(listener, router(app)).with_graceful_shutdown(stop).await
 }
 
 /// Serves the service by its settings until it is told to stop, by an interrupt or a termination signal, heard

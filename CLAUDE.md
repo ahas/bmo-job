@@ -20,8 +20,9 @@ These rules hold every change to this repository.
   one outgoing call is a delivery to the address a subscriber registered. The routes it serves are listed in
   its API document, and the OpenAPI document is generated from the client's types.
 - **Dependencies:** crates from the registry pinned in the workspace manifest, crates of this
-  repository by a path inside it, and among other repositories only the base libraries `bmo-chat`,
-  `bmo-chat-client`, `bmo-app-service` and `bmo-ui`. The dependency check in `tests/` holds this.
+  repository by a path inside it, and among other repositories only the base libraries
+  `bmo-app-transport`, `bmo-chat`, `bmo-chat-client`, `bmo-app-service` and `bmo-ui`. Another unit is
+  reached over HTTP on the road the transport gives it. The dependency check in `tests/` holds this.
 - **A base library's missing part is changed there, not copied here.** The road a job takes, and the
   rule its pull request keeps, are in `docs/base-libraries.md`.
 - **No lookup table standing in for polymorphism.** A value that differs per member belongs to that

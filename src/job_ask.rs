@@ -184,7 +184,10 @@ impl Receiver {
     Self {
       url: url.trim_end_matches('/').to_owned(),
       token: token.trim().to_owned(),
-      http: reqwest::Client::new(),
+      // The road is the base's: the receiver's socket beside its port where one answers here.
+      http: bmo_app_transport::apply(reqwest::Client::builder(), url)
+        .build()
+        .expect("a client with no TLS always builds"),
     }
   }
 

@@ -349,8 +349,11 @@ pub fn gate_service(session: &Session) -> Option<Service> {
   })
 }
 
-fn client() -> reqwest::Client {
-  reqwest::Client::new()
+/// A client for calls to `url`, on the road the base's transport gives the unit standing there.
+fn client_for(url: &str) -> reqwest::Client {
+  bmo_app_transport::apply(reqwest::Client::builder(), url)
+    .build()
+    .expect("a client with no TLS always builds")
 }
 
 /// Why a call of a service route did not answer: the code the service refused it with, where it answered one, and
@@ -458,7 +461,9 @@ fn unreached(service: &Service) -> impl FnOnce(reqwest::Error) -> Refused + '_ {
 
 /// A read of one service route.
 pub async fn get(service: &Service, path: &str, query: &[(&str, String)]) -> Result<Value, Refused> {
-  let mut request = client().get(format!("{}{}", service.url, path)).bearer_auth(&service.token);
+  let mut request = client_for(&service.url)
+    .get(format!("{}{}", service.url, path))
+    .bearer_auth(&service.token);
 
   for (key, value) in query {
     request = request.query(&[(key, value)]);
@@ -471,7 +476,7 @@ pub async fn get(service: &Service, path: &str, query: &[(&str, String)]) -> Res
 
 /// A POST of one JSON body.
 pub async fn post(service: &Service, path: &str, body: &Value) -> Result<Value, Refused> {
-  let response = client()
+  let response = client_for(&service.url)
     .post(format!("{}{}", service.url, path))
     .bearer_auth(&service.token)
     .json(body)
@@ -484,7 +489,7 @@ pub async fn post(service: &Service, path: &str, body: &Value) -> Result<Value, 
 
 /// A PATCH of one JSON body.
 pub async fn patch(service: &Service, path: &str, body: &Value) -> Result<Value, Refused> {
-  let response = client()
+  let response = client_for(&service.url)
     .patch(format!("{}{}", service.url, path))
     .bearer_auth(&service.token)
     .json(body)
@@ -497,7 +502,7 @@ pub async fn patch(service: &Service, path: &str, body: &Value) -> Result<Value,
 
 /// A DELETE of one route, answered with what it answers, null where it answers nothing.
 pub async fn delete(service: &Service, path: &str) -> Result<Value, Refused> {
-  let response = client()
+  let response = client_for(&service.url)
     .delete(format!("{}{}", service.url, path))
     .bearer_auth(&service.token)
     .send()

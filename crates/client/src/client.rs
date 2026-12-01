@@ -103,10 +103,12 @@ impl JobClient {
       let path = format!("{}/", base.path());
       base.set_path(&path);
     }
-    let http = reqwest::Client::builder()
-      .tcp_keepalive(KEEP_ALIVE)
-      .build()
-      .map_err(|error| ClientFailure::Unreachable(error.to_string()))?;
+    // The road is the base's: the job's socket where one answers beside the port of its address on
+    // this machine, the address itself everywhere else.
+    let http =
+      bmo_app_transport::apply(reqwest::Client::builder().tcp_keepalive(KEEP_ALIVE), base.as_str())
+        .build()
+        .map_err(|error| ClientFailure::Unreachable(error.to_string()))?;
     Ok(Self {
       base,
       token: token.into(),
