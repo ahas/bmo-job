@@ -8,7 +8,10 @@ use tokio::net::TcpListener;
 
 use crate::support;
 
-#[tokio::test(start_paused = true)]
+// The real clock, and no paused one: the store open waits for its connection as long as SQLite will allow,
+// and a paused clock answers that wait the moment the runtime has nothing to run, which is where an open on a
+// loaded machine leaves it. Nothing here reads a clock: every wait below is bounded by its own count of tries.
+#[tokio::test]
 async fn serve_on_answers_the_socket_beside_its_port_the_address_too_and_ends_the_socket_on_the_stop() {
   // The App the shared harness builds, served a second time on a road-checked listener of this
   // test's own, ended by a stop this test tells.
