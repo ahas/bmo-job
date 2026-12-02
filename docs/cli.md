@@ -200,7 +200,8 @@ flowchart TD
   W0 --> L[Every close line taken at once]
   L --> R[Each fetched and rebased where its main moved]
   R -- a rebase refused --> W[Refused, nothing checked]
-  R --> P[Each checkout prepared over its whole branch]
+  R --> S[Each checkout's pass read from the record]
+  S --> P[Each checkout not already passed prepared over its whole branch]
   P -- failed --> V[Refused, nothing pushed]
   P --> C[One check over the checkouts that owe one]
   C -- failed --> Y[Refused, nothing pushed]
@@ -234,8 +235,21 @@ flowchart TD
   one line opening with its repository. A rebase refused, by uncommitted changes or a conflict, refuses the close
   naming that repository, and nothing is checked or pushed; a checkout rebased before it stays as rebased, on
   top of its main.
+- **A check the record says a checkout already passed stands for that checkout's check.** A close of several
+  reads, for each checkout that owes a check, what this machine's record holds of its passed change checks
+  (bmo-testbed's `docs/checks.md`, 「The change check over several checkouts」, and `docs/boundary.md`,
+  「`passed`」): the newest check of its repository begun on the commit `HEAD` stands on, from a clean tree,
+  that recorded the checkouts its set saw. Where that record names this checkout at this commit read since
+  this very base, and names every base library of it that this close holds a checkout of at the commits that
+  library stands on now, and the checkout itself holds nothing git would report, the close leaves the checkout
+  out of its preparation and out of its check and pushes it as it stands. It says so on one line of that
+  checkout's account naming the commit, the base and how many checkouts the pass saw. A close that cannot read
+  the record, on a machine that holds no such pass, or where the testbed answers nothing it recognises, checks
+  the checkout: a pass is only ever left out where it is known. A check placed on another machine is written in
+  that machine's record, so a close run here finds no pass of it to leave out.
 - **Each checkout that owes a check is prepared first,** in push order, by the preparation of a close of one
-  checkout, run in that checkout since its own base (above). Where one does not pass the close is refused naming
+  checkout, run in that checkout since its own base (above). A checkout whose pass stands is prepared nowhere.
+  Where one does not pass the close is refused naming
   that repository, and nothing is checked or pushed; where this machine's testbed knows no preparation, the one line
   is said and the close goes on.
 - **A close given part of the item's change says what it leaves.** Where the item names a repository whose commit
@@ -243,13 +257,14 @@ flowchart TD
   takes any close line, what is left unclosed: each such repository with the commit that waits on it. The warning
   refuses nothing, and the close goes on with the checkouts it was given.
 - **One check runs for every checkout that owes one:** bmo-testbed's change check over several checkouts,
-  `bmo-testbed check --checkout <path>@<base>` once for each, every checkout's own base given as its commit, its
+  `bmo-testbed check --checkout <path>@<base>` once for each checkout its pass does not stand for, every
+  checkout's own base given as its commit, its
   main as it stands after the rebase where it has commits to push, run in the directory the close runs in
   (bmo-testbed's `docs/checks.md`, 「The change check over several checkouts」). It is watched as the check of one checkout is, its minute line naming it `the combined check`, and
   is handed `BMO_TESTBED_NEXT` where the close holds any line.
   Its silence limit is the largest any named checkout's declaration gives, `[test] silence_seconds` or the
-  testbed's ten minutes where one declares none, and five minutes more. Where no checkout owes a check, none
-  runs.
+  testbed's ten minutes where one declares none, and five minutes more. Where no checkout owes a check, and
+  where every checkout that owed one was covered by a pass, none runs.
 - **A check that does not pass pushes nothing.** The close is refused with the lines the check named its failed
   repositories and steps with (`check FAILED: <repository>: <steps>`), else its last line, and every pair the
   close wrote `testing` is taken off. A check ended for falling silent says, for each checkout, whether it stands
@@ -270,7 +285,8 @@ flowchart TD
 - **Told to stop,** the close ends its check as above, lets go of its close lines, takes off every pair it wrote
   `testing`, and writes once every other pair whose writing the stop cut short.
 - **What it says** is the account of each checkout, every line opening with its repository and `: `: `merged:`
-  with its commits, `checked:` with the check and its base, and what it waits on, the lines the close of one
+  with its commits, `checked:` with the check and its base, or `check skipped:` with the commit, the base and
+  how many checkouts the pass it stands for saw, and what it waits on, the lines the close of one
   checkout ends with, or, for a checkout already closed, `already waits on <remote>/<main>` with its commit. Its
   last line is `job-close: ended, exit <code>`, and the codes are those above.
 

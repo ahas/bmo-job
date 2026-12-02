@@ -337,6 +337,38 @@ pub struct JobCloseArgs {
   pub skip_suite: Option<String>,
 }
 
+/// What one checkout of a close of several already passed: how many checkouts that check saw, and each of them
+/// by its repository's name and the two commits its own check was read between, as this machine's record has
+/// them (bmo-testbed's `docs/checks.md`, 「The change check over several checkouts」).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PassedCheck {
+  pub saw: usize,
+  pub seen: Vec<(String, String, String)>,
+}
+
+impl PassedCheck {
+  /// Whether this pass stands for the check a close of several would now make of a checkout of `repository`:
+  /// it read that checkout since this base at this `HEAD`, and it read every base library the close holds a
+  /// checkout of at the commits that library stands on now. A library the pass names nowhere was checked
+  /// beside no part of this change, so the pass says nothing of what it held.
+  pub fn covers(
+    &self,
+    repository: &str,
+    head: &str,
+    base: &str,
+    libraries: &[(String, String, String)],
+  ) -> bool {
+    let stands = |named: &(String, String, String)| {
+      self
+        .seen
+        .iter()
+        .any(|(seen, head, base)| seen == &named.0 && head == &named.1 && base == &named.2)
+    };
+
+    stands(&(repository.to_owned(), head.to_owned(), base.to_owned())) && libraries.iter().all(stands)
+  }
+}
+
 /// A commit of the job's own: its short key and subject for a refusal and for what the close says it merged, and
 /// its whole message for the language the repository keeps.
 struct OwnCommit {
@@ -426,6 +458,9 @@ struct Prepared {
   notes: Vec<String>,
   // Whether its declaration names a deploy tree, so a batch deployment puts its commit live.
   deploys: bool,
+  // The check this machine's record says the checkout already passed, where a close of several is to leave it
+  // out of its check and its preparation.
+  skipped: Option<PassedCheck>,
 }
 
 // The checkout read as far as its close line: its record, its remote fetched, its range and the language of its
@@ -471,6 +506,7 @@ fn read_checkout(root: &Path, data_root: &Path, waiting: Option<&str>) -> Result
     own,
     notes,
     deploys,
+    skipped: None,
   }))
 }
 
@@ -542,10 +578,18 @@ fn land(prepared: &Prepared) -> Result<(Vec<String>, Standing), String> {
     lines.push(format!("merged: {short} already stands on {main}"));
   }
 
-  lines.push(format!(
-    "checked: the static check passed over what changed since {}",
-    short_of(&prepared.base)
-  ));
+  match &prepared.skipped {
+    Some(pass) => lines.push(format!(
+      "check skipped: the change check passed at {} since {} over {} checkout(s), and nothing it read has moved since",
+      short_of(&prepared.head),
+      short_of(&prepared.base),
+      pass.saw
+    )),
+    None => lines.push(format!(
+      "checked: the static check passed over what changed since {}",
+      short_of(&prepared.base)
+    )),
+  }
 
   // No batch deployment ever puts a repository with no deploy tree live, so its commit on main is the end.
   if !prepared.deploys {
@@ -725,16 +769,60 @@ pub fn close_checkouts(
   if !owes.is_empty() {
     tell(&standing_all(&owes, &Standing::Testing));
 
+    // A checkout the record says the combined check already passed, over commits it still stands on with
+    // nothing of its own moved, owes neither the check nor its preparation: it is pushed as it stands.
+    let libraries: Vec<Vec<String>> =
+      owes.iter().map(|(_, prepared)| base_libraries(&prepared.root)).collect();
+    let read_with = |at: usize| -> Vec<(String, String, String)> {
+      (0..owes.len())
+        .filter(|&other| other != at && libraries[at].contains(&owes[other].0))
+        .map(|other| (owes[other].0.clone(), owes[other].1.head.clone(), owes[other].1.base.clone()))
+        .collect()
+    };
+    let passed: Vec<Option<PassedCheck>> = owes
+      .iter()
+      .enumerate()
+      .map(|(at, (repository, prepared))| {
+        let found = passed_check(steps.testbed, &prepared.root, &prepared.head)?;
+
+        // A checkout holding anything of its own that git would report owes the check: the pass read a
+        // different tree.
+        match found.covers(repository, &prepared.head, &prepared.base, &read_with(at))
+          && tree_clean(&prepared.root)
+        {
+          true => Some(found),
+          false => None,
+        }
+      })
+      .collect();
+
+    for (prepared, passed) in owes.iter_mut().zip(passed) {
+      prepared.1.skipped = passed;
+    }
+
     // Each checkout's preparation, over its whole branch, before the one check over them all.
     for &index in &order {
       let (repository, prepared) = &owes[index];
+
+      if prepared.skipped.is_some() {
+        continue;
+      }
+
       let what = if owes.len() == 1 { SWEEP.to_owned() } else { format!("{SWEEP} of {repository}") };
 
       sweep(&prepared.root, data_root, &prepared.base, &what, steps, held.is_some())
         .map_err(|why| format!("{repository}: {why}"))?;
     }
 
-    if let Err(why) = check_set(checkouts.from, data_root, steps, &owes, held.is_some()) {
+    let checking: Vec<(&str, &Prepared)> = owes
+      .iter()
+      .filter(|(_, prepared)| prepared.skipped.is_none())
+      .map(|(repository, prepared)| (repository.as_str(), prepared))
+      .collect();
+
+    if !checking.is_empty()
+      && let Err(why) = check_set(checkouts.from, data_root, steps, &checking, held.is_some())
+    {
       tell(&standing_all(&owes, &Standing::Off));
       return Err(why);
     }
@@ -850,6 +938,33 @@ fn push_order(owes: &[(String, Prepared)]) -> Result<Vec<usize>, String> {
   Ok(order)
 }
 
+// What this machine's record says of a checkout's earlier change check over several checkouts: bmo-testbed's
+// `passed --check` run in the checkout for the commit it stands on, its answer read back. None where it ends
+// other than on a pass or a plain absence, cannot be started, or answers words that do not read: a close that
+// cannot tell makes the check.
+fn passed_check(testbed: &Path, root: &Path, head: &str) -> Option<PassedCheck> {
+  let answer = output_within(
+    Command::new(testbed)
+      .args(["passed", "--check", "--commit", head, "--json"])
+      .current_dir(root),
+    COMMAND_WITHIN,
+  )
+  .ok()
+  .filter(|done| done.status.success())?;
+  let said: PassedRun = serde_json::from_slice(&answer.stdout).ok()?;
+
+  Some(PassedCheck {
+    saw: said.set.len(),
+    seen: said.set.into_iter().map(|one| (one.repository, one.head, one.since)).collect(),
+  })
+}
+
+// Whether the checkout holds nothing git would report: no change to a tracked file and no file it would
+// track, so the tree the pass read is the tree that stands.
+fn tree_clean(root: &Path) -> bool {
+  git(root, &["status", "--porcelain=v1", "--untracked-files=all"]).is_ok_and(|said| said.is_empty())
+}
+
 // The repositories the checkout's declaration lists in `[check] base_libraries`; none where it lists none or
 // does not read.
 fn base_libraries(root: &Path) -> Vec<String> {
@@ -870,7 +985,7 @@ fn check_set(
   from: &Path,
   data_root: &Path,
   steps: &Steps,
-  owes: &[(String, Prepared)],
+  owes: &[(&str, &Prepared)],
   next: bool,
 ) -> Result<(), String> {
   let found: Vec<Option<String>> =
@@ -1516,6 +1631,20 @@ struct TestTable {
 struct Deploy {
   #[serde(default)]
   root: Option<String>,
+}
+
+// The test run `passed --check --json` answers, as far as a close reads it: the checkouts that check saw.
+#[derive(Deserialize)]
+struct PassedRun {
+  #[serde(default)]
+  set: Vec<SeenCheckout>,
+}
+
+#[derive(Deserialize)]
+struct SeenCheckout {
+  repository: String,
+  head: String,
+  since: String,
 }
 
 #[derive(Deserialize)]
