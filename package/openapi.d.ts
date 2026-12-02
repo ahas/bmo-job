@@ -922,6 +922,13 @@ export interface components {
             recommendation?: components["schemas"]["QuestionRecommendation"] | null;
             /** @description The item's scope where left out. */
             scope?: string | null;
+            /**
+             * @description Whether the supervisor alone answers it: the service never puts it before a person, and each time the
+             *     supervisor's time runs out it is the supervisor's again, told as `question.due`, so an ask about the work of
+             *     the queue never reaches the person the work was asked for. A move of such a question before a person is
+             *     refused.
+             */
+            supervisorOnly?: boolean;
             text: string;
             /** @description Whether the asker puts it before whoever answers it itself; false where left out. */
             toldByAsker?: boolean;
@@ -1106,6 +1113,11 @@ export interface components {
             recommendation: components["schemas"]["QuestionRecommendation"] | null;
             scope: string | null;
             state: components["schemas"]["QuestionState"];
+            /**
+             * @description Whether the supervisor alone answers it: the service never puts it before a person, and each time the
+             *     supervisor's time runs out it is the supervisor's again, told as `question.due`.
+             */
+            supervisorOnly?: boolean;
             text: string;
             /**
              * @description The asker's own reference to the notice it put the question before whoever answers it with, opaque to the

@@ -798,6 +798,88 @@ async fn a_question_the_supervisor_leaves_for_a_minute_goes_to_a_person_and_sett
   );
 }
 
+// The ask of whether a job of the queue may start is the supervisor's alone: he is to be asked again rather than
+// the person the work was asked for (docs/api.md, 「The addressee」).
+fn asked_of_the_supervisor_alone() -> NewQuestion {
+  NewQuestion {
+    supervisor_only: true,
+    ..put_to_the_supervisor(None)
+  }
+}
+
+#[tokio::test]
+async fn a_question_the_supervisor_alone_answers_keeps_its_supervisor_and_is_told_due_again() {
+  let service = Service::start().await;
+  let client = service.client();
+  let question = service.supervisor().ask(&asked_of_the_supervisor_alone()).await.expect("asked");
+
+  assert_eq!(
+    (question.addressee, question.supervisor_only, question.due_at),
+    (QuestionAddressee::Supervisor, true, Some(START + 60_000)),
+    "the supervisor's own clock, whatever the ask names"
+  );
+
+  // His time runs out: it is counted again from this moment for the same supervisor, who is told it fell due.
+  service.pass(60_000).await;
+  let held = client.question(question.id).await.expect("read");
+
+  assert_eq!(
+    (
+      held.addressee,
+      held.state,
+      held.due_at,
+      held.readdressed_by.as_deref(),
+      held.supervisor_only,
+    ),
+    (QuestionAddressee::Supervisor, QuestionState::Open, Some(START + 120_000), None, true,),
+    "the question changes no hands: only its time moves"
+  );
+  assert_eq!(
+    client.events_page(&kinds("question.due")).await.expect("events").items.len(),
+    1,
+    "the asker is told it fell due, so the same supervisor is asked again"
+  );
+  assert!(
+    client.events_page(&kinds("question.changed")).await.expect("events").items.is_empty(),
+    "a question put to nobody new is not told as changed"
+  );
+
+  let settled = service
+    .supervisor()
+    .reply(question.id, &reply(Some("Run the probe"), "run it"))
+    .await
+    .expect("settled");
+  assert!(settled.settles);
+  assert_eq!(client.question(question.id).await.expect("read").state, QuestionState::Answered);
+}
+
+#[tokio::test]
+async fn a_question_the_supervisor_alone_answers_is_never_put_before_a_person_by_anyone() {
+  let service = Service::start().await;
+  let question = service.supervisor().ask(&asked_of_the_supervisor_alone()).await.expect("asked");
+
+  let moved = service
+    .supervisor()
+    .change_question(
+      question.id,
+      &QuestionChange {
+        addressee: Some(QuestionAddressee::Person),
+        choices: Some(either()),
+        ..QuestionChange::default()
+      },
+    )
+    .await
+    .expect_err("such a question has no person");
+  assert_eq!(moved.code(), Some("conflict"));
+
+  let asked = service
+    .client()
+    .ask(&asked_of_the_supervisor_alone())
+    .await
+    .expect_err("no other caller asks the supervisor alone");
+  assert_eq!(asked.code(), Some("not-the-addressee"));
+}
+
 #[tokio::test]
 async fn a_question_the_supervisor_leaves_goes_to_a_person_as_it_stands_and_is_told_due() {
   let service = Service::start().await;

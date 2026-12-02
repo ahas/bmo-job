@@ -285,19 +285,15 @@ async fn hand_over_due_questions(tx: &mut Tx, now: i64, wait: i64) -> Result<usi
     let question = &mut kept.question;
     // A question offering fewer than two choices, which a store from before every question offered two keeps, is
     // never put to a person: it stays with the supervisor. So does one the supervisor alone answers.
-    if !question.supervisor_only
-      && question.due_at.is_some()
-      && question.choices.len() >= LEAST_CHOICES
-    {
+    if !question.supervisor_only && question.due_at.is_some() && question.choices.len() >= LEAST_CHOICES {
       question.addressee = QuestionAddressee::Person;
       question.readdressed_by = Some(DUE_TIME_ACTOR.to_owned());
       question.readdressed_at = Some(now);
     }
     // A question the supervisor alone answers is never put before a person: its time is counted again from this
     // moment for the same supervisor, and the asker is told it fell due (docs/api.md, 「The addressee」).
-    let again = question.supervisor_only
-      && question.state == QuestionState::Open
-      && question.due_at.is_some();
+    let again =
+      question.supervisor_only && question.state == QuestionState::Open && question.due_at.is_some();
     question.state = QuestionState::Open;
     question.due_at = Some(now + wait);
     kept.remaining_ms = None;

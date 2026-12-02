@@ -1091,6 +1091,10 @@
               "null"
             ]
           },
+          "supervisorOnly": {
+            "description": "Whether the supervisor alone answers it: the service never puts it before a person, and each time the\nsupervisor's time runs out it is the supervisor's again, told as `question.due`, so an ask about the work of\nthe queue never reaches the person the work was asked for. A move of such a question before a person is\nrefused.",
+            "type": "boolean"
+          },
           "text": {
             "type": "string"
           },
@@ -1512,6 +1516,10 @@
           },
           "state": {
             "$ref": "#/components/schemas/QuestionState"
+          },
+          "supervisorOnly": {
+            "description": "Whether the supervisor alone answers it: the service never puts it before a person, and each time the\nsupervisor's time runs out it is the supervisor's again, told as `question.due`.",
+            "type": "boolean"
           },
           "text": {
             "type": "string"
@@ -5991,6 +5999,10 @@
               "string",
               "null"
             ]
+          },
+          "supervisorOnly": {
+            "description": "Whether the supervisor alone answers it: the service never puts it before a person, and each time the\nsupervisor's time runs out it is the supervisor's again, told as `question.due`, so an ask about the work of\nthe queue never reaches the person the work was asked for. A move of such a question before a person is\nrefused.",
+            "type": "boolean"
           },
           "text": {
             "type": "string"

@@ -782,6 +782,9 @@ pub async fn ask(
     // time is the one the supervisor's move gives him (docs/api.md, 「The due time」).
     wait_ms: None,
     told_by_asker: true,
+    // A run's own ask may reach the person the work was asked for once its supervisor has let its time run out;
+    // only the ask of whether a job may start is the supervisor's alone.
+    supervisor_only: false,
   };
 
   // One question is one row, told once: one the same ask already stands as is not opened again.
