@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use axum::Json;
 use axum::Router;
-use axum::extract::{Extension, State};
+use axum::extract::{DefaultBodyLimit, Extension, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, patch, post};
@@ -50,6 +50,10 @@ pub(super) fn routes() -> Router<App> {
     .route("/items", get(items).post(create_item).patch(relabel_items))
     .route("/items/{itemId}", get(item).patch(change_item).delete(keep_item))
     .route("/rooms/{chat}/holdings", get(port::holdings))
+    .route(
+      "/room-moves",
+      post(port::move_room).layer(DefaultBodyLimit::max(port::ROOM_MOVE_BODY_LIMIT)),
+    )
     .route("/questions/open", get(port::open_questions))
     .route("/question", post(port::settle))
     .route("/question-talk", post(port::talk))

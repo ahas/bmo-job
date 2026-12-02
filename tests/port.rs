@@ -1,11 +1,11 @@
-//! The bmo-receiver port through the real server: a room's holdings, its open questions and items, and the
+//! The bmo-receiver port through the real server: a room's holdings and move, its open questions and items, and the
 //! owner's answer or talk on a question (docs/api.md, "The bmo-receiver port").
 
 use crate::support;
 
 use bmo_job_client::{
   ApprovalGiven, EventQuery, Item, ItemChange, ItemState, JobClient, NewItem, NewQuestion, NewReply,
-  QuestionAddressee, QuestionChange, QuestionRecommendation, QuestionState,
+  NewSubscription, QuestionAddressee, QuestionChange, QuestionRecommendation, QuestionState,
 };
 use reqwest::Method;
 use serde_json::{Value, json};
@@ -133,6 +133,76 @@ async fn a_rooms_holdings_count_what_still_belongs_to_it() {
     .await
     .expect("a list");
   assert_eq!(empty, json!([]), "a room holding nothing is named nowhere");
+}
+
+async fn room_moved(service: &Service, body: &Value) -> (u16, Value) {
+  let answer = service.raw(Method::POST, "/room-moves").json(body).send().await.expect("answered");
+  (answer.status().as_u16(), answer.json().await.expect("a body"))
+}
+
+#[tokio::test]
+async fn a_rooms_move_rewrites_the_scope_alone_once_and_is_put_back_by_its_inverse() {
+  let service = Service::start().await;
+  let client = service.client();
+  let named = client
+    .create_item(&NewItem {
+      title: "asked by 7".into(),
+      queue_name: "build".into(),
+      scope: Some("7".into()),
+      requester_name: Some("7".into()),
+      labels: [("requester_id".to_owned(), "7".to_owned())].into(),
+      ..NewItem::default()
+    })
+    .await
+    .expect("raised");
+  let longer = item_in(&client, "77", "another room", None).await;
+  let question = asked(&service.supervisor(), "7", &["yes", "no"], None).await;
+  let subscription = client
+    .subscribe(&NewSubscription {
+      holder_name: "taker".into(),
+      scope: Some("7".into()),
+      ..NewSubscription::default()
+    })
+    .await
+    .expect("subscribed");
+  let question = client.question(question.id).await.expect("read");
+  let last = client.events_page(&EventQuery::default()).await.expect("read").items.len();
+
+  // Past the two MiB a body is held to elsewhere.
+  let pairs: Vec<Value> = (0..60_000_i64)
+    .map(|at| json!({ "from": 1_000_000_000_000 + at, "to": 1_000_000_000_001 + at }))
+    .collect();
+  let there = json!({ "fromRoomId": 7, "toRoomId": -9, "messages": pairs });
+  let one_each = json!({ "moved": { "items": 1, "questions": 1, "subscriptions": 1 } });
+  assert_eq!(room_moved(&service, &there).await, (200, one_each.clone()));
+
+  let item = client.item(named.id).await.expect("read");
+  let expected = Item {
+    scope: Some("-9".into()),
+    ..named.clone()
+  };
+  assert_eq!(item, expected, "the scope alone moved, its requester and times as they were");
+  assert_eq!(client.question(question.id).await.expect("read").scope.as_deref(), Some("-9"));
+  assert_eq!(client.subscription(subscription.id).await.expect("read").scope.as_deref(), Some("-9"));
+  assert_eq!(client.item(longer.id).await.expect("read").scope.as_deref(), Some("77"));
+  assert_eq!(client.events_page(&EventQuery::default()).await.expect("read").items.len(), last);
+
+  let none = json!({ "moved": { "items": 0, "questions": 0, "subscriptions": 0 } });
+  assert_eq!(room_moved(&service, &there).await, (200, none), "a call made again changes nothing");
+
+  let back = json!({ "fromRoomId": -9, "toRoomId": 7, "messages": [] });
+  assert_eq!(room_moved(&service, &back).await, (200, one_each));
+  assert_eq!(client.item(named.id).await.expect("read"), named);
+  assert_eq!(client.question(question.id).await.expect("read"), question);
+  assert_eq!(client.subscription(subscription.id).await.expect("read"), subscription);
+}
+
+#[tokio::test]
+async fn a_rooms_move_onto_itself_is_refused() {
+  let service = Service::start().await;
+  let (status, refused) =
+    room_moved(&service, &json!({ "fromRoomId": 7, "toRoomId": 7, "messages": [] })).await;
+  assert_eq!((status, refused["code"].as_str()), (400, Some("bad-request")));
 }
 
 #[tokio::test]

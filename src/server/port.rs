@@ -1,5 +1,7 @@
-//! The bmo-receiver port (docs/api.md, "The bmo-receiver port"): a room's holdings, its open questions and
-//! items, and the owner's answer or talk on a question, in the shapes bmo-receiver reads.
+//! The bmo-receiver port (docs/api.md, "The bmo-receiver port"): a room's holdings and its move to another number,
+//! its open questions and items, and the owner's answer or talk on a question, in the shapes bmo-receiver reads.
+
+use std::collections::BTreeMap;
 
 use axum::Json;
 use axum::extract::State;
@@ -80,6 +82,49 @@ pub(super) async fn holdings(
   .flatten()
   .collect();
   Ok(Json(held).into_response())
+}
+
+/// The most the body of a room's move may carry, its pairs one a message of the room: 32 MiB.
+pub(super) const ROOM_MOVE_BODY_LIMIT: usize = 32 * 1024 * 1024;
+
+/// A room moved from one number to another, with how its messages' numbers changed.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct RoomMove {
+  from_room_id: i64,
+  to_room_id: i64,
+  /// Read for its shape alone: the service keeps no message's number.
+  #[serde(rename = "messages")]
+  _messages: Vec<MessageMove>,
+}
+
+/// A message's number in the old room and in the new one.
+#[derive(Deserialize)]
+struct MessageMove {
+  #[serde(rename = "from")]
+  _from: i64,
+  #[serde(rename = "to")]
+  _to: i64,
+}
+
+/// The rows a room's move changed, by table.
+#[derive(Serialize)]
+struct RoomMoved {
+  moved: BTreeMap<&'static str, u64>,
+}
+
+pub(super) async fn move_room(
+  State(app): State<App>,
+  InBody(asked): InBody<RoomMove>,
+) -> Result<Response, PortError> {
+  if asked.from_room_id == asked.to_room_id {
+    return Err(Refusal::bad_request("The fromRoomId and the toRoomId are the same room.").into());
+  }
+  let moved = app
+    .store
+    .move_scope(&asked.from_room_id.to_string(), &asked.to_room_id.to_string())
+    .await?;
+  Ok(Json(RoomMoved { moved }).into_response())
 }
 
 /// What a room's open questions are asked of.

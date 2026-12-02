@@ -1,4 +1,7 @@
-//! What the service holds under a caller's scope, and letting it all go (docs/api.md, "Scopes").
+//! What the service holds under a caller's scope, letting it all go (docs/api.md, "Scopes"), and moving it to
+//! another scope (docs/api.md, "The bmo-receiver port").
+
+use std::collections::BTreeMap;
 
 use bmo_job_client::{EventKind, ScopeCounts, ScopeHolding};
 
@@ -14,6 +17,9 @@ use crate::refusal::Refusal;
 const SCOPE_ITEMS: &str = "SELECT id FROM items WHERE scope = $1";
 const SCOPE_QUESTIONS: &str =
   "SELECT id FROM questions WHERE scope = $1 OR item_id IN (SELECT id FROM items WHERE scope = $1)";
+
+/// The tables whose rows stand under a scope now. An event keeps the scope it was told under.
+const SCOPED_TABLES: [&str; 3] = ["items", "questions", "subscriptions"];
 
 async fn count(tx: &mut Tx, sql: &str, scope: &str) -> Result<i64, Refusal> {
   Ok(sqlx::query_scalar(sql).bind(scope).fetch_one(&mut **tx).await?)
@@ -122,5 +128,22 @@ impl Store {
       counts,
       state: Some("deleted".to_owned()),
     })
+  }
+
+  /// Moves everything under the scope `from` to the scope `to`, and answers the rows changed by table.
+  pub async fn move_scope(&self, from: &str, to: &str) -> Result<BTreeMap<&'static str, u64>, Refusal> {
+    let mut tx = self.begin().await?;
+    let mut moved = BTreeMap::new();
+    for table in SCOPED_TABLES {
+      let rows = sqlx::query(&format!("UPDATE {table} SET scope = $1 WHERE scope = $2"))
+        .bind(to)
+        .bind(from)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+      moved.insert(table, rows);
+    }
+    self.commit(tx).await?;
+    Ok(moved)
   }
 }

@@ -669,19 +669,31 @@ work orders, tasks and standing leases, the questions under it with their replie
 ## The bmo-receiver port
 
 bmo-receiver reads the work a room's jobs put to the owner, answers a question the owner settles in his chat,
-and asks what a room holds before it removes the room. These routes answer it in the shapes it reads. A
+asks what a room holds before it removes the room, and tells the service when a room's number changes. These routes answer it in the shapes it reads. A
 room's number is a scope written as text: an item or a question filed for a room carries the room's number as
 its `scope`. Every route takes the bearer token as the others do.
 
 | Method and path | Does |
 |---|---|
 | `GET /rooms/{chat}/holdings` | What the service holds of the room: `{code, count}` for `room_open_items`, its items not `done`, `dropped` or `merged`, and for `room_waiting_questions`, its questions `open` or `paused`; each only where its count is not zero, in that order |
+| `POST /room-moves` | Moves what is filed for one room to another: `fromRoomId`, `toRoomId` and `messages`, pairs of `from` and `to`. Answers 200 and `{"moved": {"items", "questions", "subscriptions"}}`, the rows each changed (below) |
 | `GET /questions/open?chat=` | The room's questions put to a person and still waiting, the one asked last first: `id`, `options` (its `choices`, in order), `recommendation` (the recommendation's answer, or null), `why` (its reason, or null) and `talks` |
 | `GET /items?open=1` | The open items in the port's shape: `{"items": [...]}`, each `id`, `approved` (whether it has an approval of the kind `approval`), `status` (its state), `title`, and `worker` (its `assigneeName`, or null). The items are those not `done`, `dropped`, `merged` or `held`, oldest first |
 | `POST /question` | Settles a question with one of its choices by its number counted from zero: `id` and `chosen`. Answers 204 |
 | `POST /question-talk` | Writes a line of talk on an open question and stops its clock: `id` and `say`. Answers 204 |
 | `POST /queue/moved` | Puts a `queue.moved` event into the stream, its data `detail?` where one is given. Answers 204 |
 
+- **A room moved** has the `scope` of its items, questions and subscriptions, ended ones among them, rewritten from
+  the old room's number to the new one's where it is exactly that number, all in one transaction.
+  - Nothing else is rewritten. `requesterName`, labels and free text may hold the same number as a person's, and
+    an event stays narrowed by the scope it was told under.
+  - `messages` says how the room's message numbers changed. The service keeps no message's number, so it reads the
+    pairs and applies none. The body may be as large as 32 MiB.
+  - A call made again finds nothing under the old room and answers zeros. The call with the rooms swapped puts the
+    move back where the new room held nothing of its own.
+  - The members' `changedAt` stays, no event is told of them, and a lease that holds an item's `scope` fixed does
+    not hold the move. An event stream open on the old scope goes on reading the old scope.
+  - `fromRoomId` equal to `toRoomId` is answered 400 `bad-request`.
 - **The open questions** are the room's questions put to a person in `open`, whether or not their due time has
   passed, and its `paused` ones, the one asked last first: every question still waiting for his answer. A
   question put to the supervisor is not his to answer, and the port neither lists it nor takes a settle or a
