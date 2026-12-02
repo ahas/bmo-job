@@ -26,7 +26,7 @@ capabilities = ["queue.read"]
 namespace = "worker"
 name = "todo_show"
 title = "TODO show"
-description = "One item whole: its brief, notes, questions and reports."
+description = "One item: its brief, then its newest notes, questions and reports whole, the older ones counted; full answers every one."
 input = "todo_show.json"
 manual = "manual.md"
 output = "reading.json"
@@ -46,7 +46,7 @@ capabilities = ["room.tools"]
 [[entry]]
 namespace = "bmo"
 name = "todo_show"
-description = "One item whole: its brief, notes, questions and reports."
+description = "One item: its brief, then its newest notes, questions and reports whole, the older ones counted; full answers every one."
 input = "todo_show.json"
 manual = "manual.md"
 output = "reading.json"

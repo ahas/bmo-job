@@ -8,7 +8,8 @@ use std::path::Path;
 use serde_json::json;
 use todo_tool::titles::AsWritten;
 use todo_tool::{
-  ENTRIES, ListArgs, Reader, SHOWN_CHARS, SHOWN_NOTES, cut, item_line, left_out, newest, states,
+  ENTRIES, ListArgs, Reader, SHOWN_CHARS, SHOWN_NOTES, SHOWN_REPORTS, ShowArgs, answered, cut, is_final,
+  item_line, note_line, states,
 };
 
 fn manifest() -> toml::Table {
@@ -105,21 +106,72 @@ fn the_worker_namespace_alone_reads_titles_in_the_worker_s_language() {
 }
 
 #[test]
-fn a_reading_shows_the_newest_notes_and_says_how_many_it_left_out() {
-  let notes: Vec<serde_json::Value> = (1..=40).map(|id| json!({ "id": id })).collect();
-  let shown = newest(&notes, SHOWN_NOTES);
+fn a_long_record_folds_the_oldest_and_answers_whole_with_full() {
+  let notes: Vec<serde_json::Value> = (1..=40).map(|id| json!({ "id": id, "text": "note" })).collect();
+  let (kept, folded) = answered(&notes, SHOWN_NOTES, |_| false, false);
 
-  assert_eq!(shown.len(), SHOWN_NOTES);
-  assert_eq!((shown[0]["id"].as_i64(), shown[SHOWN_NOTES - 1]["id"].as_i64()), (Some(11), Some(40)));
-  assert_eq!(left_out(40, SHOWN_NOTES, "notes").as_deref(), Some("(10 older notes not shown)"));
-  assert_eq!(left_out(3, SHOWN_NOTES, "notes"), None);
-  assert_eq!(newest(&notes[..3], SHOWN_NOTES).len(), 3);
+  assert_eq!(kept.len(), SHOWN_NOTES, "the answer holds the newest few, not the whole gathering");
+  assert_eq!(kept[0]["id"], json!(35), "oldest of them first");
+  assert_eq!(kept[SHOWN_NOTES - 1]["id"], json!(40));
+  assert_eq!(folded, 40 - SHOWN_NOTES);
+
+  let (every, folded) = answered(&notes, SHOWN_NOTES, |_| false, true);
+
+  assert_eq!(every.len(), 40, "full answers every one");
+  assert_eq!(folded, 0);
+  assert_eq!(
+    answered(&notes[..3], SHOWN_NOTES, |_| false, false).1,
+    0,
+    "a short record folds nothing"
+  );
 }
 
 #[test]
-fn a_long_note_is_cut_saying_how_much_it_left_out() {
-  let long = "a".repeat(SHOWN_CHARS + 25);
+fn a_final_report_and_an_open_question_are_never_folded_away() {
+  let reports: Vec<serde_json::Value> = (1..=9)
+    .map(|id| json!({ "id": id, "kind": if id == 3 { "final" } else { "held" }, "body": "an account" }))
+    .collect();
+  let (kept, folded) = answered(&reports, SHOWN_REPORTS, is_final, false);
+  let ids: Vec<i64> = kept.iter().filter_map(|one| one["id"].as_i64()).collect();
 
+  assert_eq!(ids, [3, 7, 8, 9], "the job's ending stands beside the newest three");
+  assert_eq!(folded, 5);
+  assert!(is_final(&reports[2]) && !is_final(&reports[3]));
+
+  let questions: Vec<serde_json::Value> = (1..=12)
+    .map(|id| json!({ "id": id, "state": if id == 2 { "open" } else { "answered" } }))
+    .collect();
+  let waiting = |question: &serde_json::Value| question["state"] == "open";
+  let (kept, _folded) = answered(&questions, 8, waiting, false);
+
+  assert_eq!(kept.len(), 9, "the question still waiting on its answer stands among the newest eight");
+}
+
+#[test]
+fn a_folded_reading_answers_what_it_keeps_whole_and_a_full_one_cuts_as_it_always_did() {
+  let long = "a".repeat(SHOWN_CHARS + 25);
+  let note = json!({ "id": 7, "actorName": "tester", "text": long });
+
+  assert!(note_line(&note, true).ends_with('a'), "whole: nothing is left out");
+  assert!(note_line(&note, false).ends_with("(25 more characters not shown)"));
   assert!(cut(&long).ends_with("(25 more characters not shown)"));
   assert_eq!(cut("short"), "short");
+}
+
+#[test]
+fn only_a_call_that_asks_for_the_whole_reading_gets_it() {
+  let plain: ShowArgs = serde_json::from_value(json!({ "item": "7" })).expect("the item alone reads");
+  let whole: ShowArgs =
+    serde_json::from_value(json!({ "item": "7", "full": true })).expect("the item with the flag reads");
+
+  assert!(!plain.full);
+  assert!(whole.full);
+
+  let schema: serde_json::Value = serde_json::from_str(
+    &std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("todo_show.json")).unwrap(),
+  )
+  .expect("the schema reads");
+
+  assert_eq!(schema["properties"]["full"]["type"], "boolean", "the entry offers the whole reading");
+  assert_eq!(schema["required"], json!(["item"]), "and it is never required");
 }

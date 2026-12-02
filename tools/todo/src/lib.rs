@@ -68,6 +68,10 @@ pub struct ListArgs {
 #[derive(Debug, Deserialize)]
 pub struct ShowArgs {
   pub item: String,
+  /// Every note, question and report of the item answered, as today: with none, the reading folds the oldest of
+  /// them away and says how many it folded.
+  #[serde(default)]
+  pub full: bool,
 }
 
 /// A row filed out of the conversation.
@@ -307,13 +311,19 @@ async fn show(service: &Service, arguments: &Value, handed: &Handed, reader: Rea
     lines.push(brief);
   }
 
+  // The oldest of what the item gathered is folded away unless the call asks for the whole reading; what a folded
+  // reading keeps, it keeps whole, and what it folded is counted at the end.
+  let mut folded = 0;
+
   let notes = every(service, &format!("/items/{id}/notes")).await;
   if !notes.is_empty() {
     lines.push(String::new());
     lines.push("Notes".to_owned());
-    lines.extend(left_out(notes.len(), SHOWN_NOTES, "notes"));
-    for note in newest(&notes, SHOWN_NOTES) {
-      lines.push(note_line(note));
+    let (kept, left) = answered(&notes, SHOWN_NOTES, |_| false, args.full);
+
+    folded += left;
+    for note in kept {
+      lines.push(note_line(note, left > 0));
     }
   }
 
@@ -325,7 +335,16 @@ async fn show(service: &Service, arguments: &Value, handed: &Handed, reader: Rea
   {
     lines.push(String::new());
     lines.push("Questions".to_owned());
-    for question in items {
+    // A question still waiting on its answer is never folded away, whenever it was asked.
+    let (kept, left) = answered(
+      items,
+      SHOWN_QUESTIONS,
+      |question| matches!(text(question, "state").as_deref(), Some("open") | Some("paused")),
+      args.full,
+    );
+
+    folded += left;
+    for question in kept {
       lines.push(question_line(service, question).await);
     }
   }
@@ -334,36 +353,62 @@ async fn show(service: &Service, arguments: &Value, handed: &Handed, reader: Rea
   if !reports.is_empty() {
     lines.push(String::new());
     lines.push("Reports".to_owned());
-    lines.extend(left_out(reports.len(), SHOWN_REPORTS, "reports"));
-    for report in newest(&reports, SHOWN_REPORTS) {
+    // The job's ending is what a reader of the item comes for: its final report is never folded away, and never cut.
+    let (kept, left) = answered(&reports, SHOWN_REPORTS, is_final, args.full);
+
+    folded += left;
+    for report in kept {
+      let whole = left > 0 || is_final(report);
+      let body = text(report, "body").unwrap_or_default();
+
       lines.push(format!(
         "- {} ({}): {}",
         text(report, "actorName").unwrap_or_default(),
         text(report, "kind").unwrap_or_default(),
-        cut(&text(report, "body").unwrap_or_default())
+        if whole { body } else { cut(&body) }
       ));
     }
+  }
+
+  if folded > 0 {
+    lines.push(String::new());
+    lines.push(format!(
+      "({folded} entries of this item folded away, oldest first, and every final report stands; ask again with \"full\": true for every one)"
+    ));
   }
 
   Answer::lines(lines)
 }
 
-/// One note as a reading shows it: its writer, its number, the one `bmo/todo_note_remove` names it by, and its words
-/// cut as `cut` cuts them.
-pub fn note_line(note: &Value) -> String {
+/// One note as a reading shows it: its writer, its number, the one `bmo/todo_note_remove` names it by, and its
+/// words, whole where the reading folds anything and cut as `cut` cuts them where it answers everything.
+pub fn note_line(note: &Value, whole: bool) -> String {
+  let words = text(note, "text").unwrap_or_default();
+
   format!(
     "- {} (note {}): {}",
     text(note, "actorName").unwrap_or_default(),
     note.get("id").and_then(Value::as_i64).unwrap_or(0),
-    cut(&text(note, "text").unwrap_or_default())
+    if whole { words } else { cut(&words) }
   )
 }
 
-/// How many of an item's newest notes and reports a reading shows (docs/tools.md): an item a long job wrote on
-/// gathers hundreds, and a reading of every one of them whole fills the reader's context.
-pub const SHOWN_NOTES: usize = 30;
-pub const SHOWN_REPORTS: usize = 5;
-/// The most characters of one note or report a reading shows before it says how much it left out.
+/// The report kind a job's own ending is kept as (docs/cli.md, 「`bmo-job todo`」).
+const FINAL_REPORT: &str = "final";
+
+/// Whether a report is the job's ending, which a reading never folds away nor cuts.
+pub fn is_final(report: &Value) -> bool {
+  text(report, "kind").is_some_and(|kind| kind == FINAL_REPORT)
+}
+
+/// How many of an item's newest notes, questions and reports a reading answers whole (docs/tools.md): an item a
+/// long job wrote on gathers hundreds, and a reading of every one of them fills the reader's context. Every final
+/// report and every question still waiting on its answer stand whatever these caps, and `full` answers every one.
+pub const SHOWN_NOTES: usize = 6;
+pub const SHOWN_QUESTIONS: usize = 8;
+pub const SHOWN_REPORTS: usize = 3;
+/// The most characters of one note or report a full reading shows before it says how much it left out. A reading
+/// that folds answers whole what it keeps.
 pub const SHOWN_CHARS: usize = 4000;
 // The most pages of one list a reading reads.
 const PAGES: usize = 20;
@@ -402,14 +447,28 @@ async fn every(service: &Service, path: &str) -> Vec<Value> {
   all
 }
 
-/// The newest `most` of a list read oldest first, oldest of them first.
-pub fn newest(all: &[Value], most: usize) -> &[Value] {
-  &all[all.len().saturating_sub(most)..]
-}
+/// What a reading answers of one list the service pages oldest first: with `full`, every member; otherwise the
+/// newest `most` of them and every member `always` names, oldest of them first, the rest folded away and counted.
+pub fn answered(
+  all: &[Value],
+  most: usize,
+  always: impl Fn(&Value) -> bool,
+  full: bool,
+) -> (Vec<&Value>, usize) {
+  if full {
+    return (all.iter().collect(), 0);
+  }
 
-/// The line saying how many older members a reading left out, none where it shows them all.
-pub fn left_out(count: usize, most: usize, what: &str) -> Option<String> {
-  (count > most).then(|| format!("({} older {what} not shown)", count - most))
+  let from = all.len().saturating_sub(most);
+  let kept: Vec<&Value> = all
+    .iter()
+    .enumerate()
+    .filter(|(at, one)| *at >= from || always(one))
+    .map(|(_, one)| one)
+    .collect();
+  let folded = all.len() - kept.len();
+
+  (kept, folded)
 }
 
 /// A text cut to `SHOWN_CHARS` characters, saying how many it left out.

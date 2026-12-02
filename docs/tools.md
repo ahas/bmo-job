@@ -28,11 +28,15 @@
   finished, not set aside, not merged away. `all` reads every state, `pending` the drafts that await a
   person's approval, `held` what is set aside, `merged` what was merged away, and `chat` one room, by the
   item's scope.
-- **`worker/todo_show`** and **`bmo/todo_show`** read one item whole: its number, or the title of one that is
-  not finished. The answer carries the item, its notes, each with its number, its questions, each with its number, its state, its
-  words and the answer it was settled with, and its reports. It shows the newest thirty notes and the newest five
-  reports, saying how many older ones it left out, and cuts a note or a report past four thousand characters,
-  saying how much it left out, so an item a long job wrote on does not fill the reader's context.
+- **`worker/todo_show`** and **`bmo/todo_show`** read one item: its number, or the title of one that is
+  not finished. The answer carries the item and its brief whole, then its notes, each with its number, its
+  questions, each with its number, its state, its words and the answer it was settled with, and its reports. An
+  item a long job wrote on gathers hundreds of those three, so the reading answers the newest six notes, the newest
+  eight questions and the newest three reports, each whole, folds the older ones away and ends with a line counting
+  everything it folded. **What the job ended on is never folded:** its final report stands whatever its age, whole
+  whatever its length, and so does every question still waiting on its answer. **`full`** answers every note,
+  question and report, as the reading did before it was bounded: a text past four thousand characters is cut there,
+  with how much it left out said.
 - **The worker's two readings show every title in the worker's language, English.** A title with no letter
   outside the Latin script stands as written. Any other is shown as the translation the gate keeps for it,
   read through the gate's kept translations by the title's digest, so the reading never asks the gate's

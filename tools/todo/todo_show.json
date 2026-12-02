@@ -7,6 +7,10 @@
       "type": "string",
       "minLength": 1,
       "description": "The item's number, or the title of one that is not finished."
+    },
+    "full": {
+      "type": "boolean",
+      "description": "Answer every note, question and report of the item. Without it the reading folds the oldest of them away, counts what it folded, and answers whole what it keeps: the newest 6 notes, the newest 8 questions and every open one, the newest 3 reports and the job's final report."
     }
   }
 }

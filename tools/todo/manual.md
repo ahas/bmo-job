@@ -20,11 +20,15 @@ most 200 rows, one line each: `#<id> [<state>] <title> · <assignee> · merged i
 
 `worker/todo_show` and `bmo/todo_show` read one item: `#<id> <title> [<state>]`, a line of `queueName`,
 `requesterName`, `assigneeName` and `scope`, the brief, then `Notes`, `Questions` and `Reports`. A note line is
-`- <writer> (note <id>): <text>`. A question line is `#<id> [<state>] <text>`, with `→ <answer>` once answered. It shows the newest 30 notes and the newest 5
-reports, with a line saying how many older ones it left out, and cuts a note or report past 4,000 characters,
-saying how many it left out.
+`- <writer> (note <id>): <text>`. A question line is `#<id> [<state>] <text>`, with `→ <answer>` once answered.
+
+The brief is answered whole. Of the three lists the newest few are answered whole and the older ones folded away:
+the newest 6 notes, the newest 8 questions, the newest 3 reports. The job's final report is never folded and never
+cut, and neither is a question still waiting on its answer. A last line counts everything the reading folded.
 
 - `item` (required): the item's number or title.
+- `full` (optional, default false): every note, question and report; a text past 4,000 characters is cut there,
+  with how much it left out said.
 
 The worker's two readings show a title in English: a title with letters outside the Latin script is shown as the
 gate's kept translation, or as written with `[not translated]` after it. The chat agent's show titles as written.
