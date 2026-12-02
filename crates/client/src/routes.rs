@@ -8,7 +8,7 @@ use serde_json::Value;
 use crate::codes::Code;
 use crate::events::{Event, EventQuery, NewEvent};
 use crate::health::Health;
-use crate::items::{Item, ItemChange, ItemQuery, ItemsRelabel, ItemsRelabeled, NewItem};
+use crate::items::{Close, ClosesMove, Item, ItemChange, ItemQuery, ItemsRelabel, ItemsRelabeled, NewItem};
 use crate::label_values::{LabelValues, LabelValuesBody, LabelValuesQuery};
 use crate::leases::{Lease, LeaseAsk, LeaseQuery, LeaseRenewal, LeaseWait};
 use crate::notes::{NewNote, Note, WaitQuery};
@@ -314,6 +314,27 @@ pub fn routes() -> Vec<Route> {
       "Append an entry to an item's review: a report, a question, an answer, a rejection, a pass, an escalation, a ruling, or the work accepted.",
     )
     .with(None, Some(referred::<NewReview>), vec![json::<Review>(201, "The entry appended.")], &[BadRequest, NotFound]),
+    route(
+      Get,
+      "/items/{itemId}/closes",
+      "listItemsClosesByItemId",
+      "items",
+      "Where an item's closes stand: one entry per repository, in the order its change goes live.",
+    )
+    .with(None, None, vec![json::<Vec<Close>>(200, "The item's record.")], &[NotFound]),
+    route(
+      Post,
+      "/items/{itemId}/closes",
+      "createItemsClosesByItemId",
+      "items",
+      "Move each repository's close as the body says; one move refused refuses the call whole.",
+    )
+    .with(
+      None,
+      Some(referred::<ClosesMove>),
+      vec![json::<Vec<Close>>(200, "The record as it now stands.")],
+      &[BadRequest, NotFound, Conflict, CloseOrdered, CloseSupervisor],
+    ),
     route(Get, "/items/{itemId}/work-order", "listItemsWorkOrderByItemId", "items", "An item's work order.").with(
       None,
       None,

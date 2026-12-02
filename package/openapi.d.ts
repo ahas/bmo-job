@@ -76,6 +76,24 @@ export interface paths {
         patch: operations["changeItemsByItemId"];
         trace?: never;
     };
+    "/items/{itemId}/closes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Where an item's closes stand: one entry per repository, in the order its change goes live. */
+        get: operations["listItemsClosesByItemId"];
+        put?: never;
+        /** Move each repository's close as the body says; one move refused refuses the call whole. */
+        post: operations["createItemsClosesByItemId"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/items/{itemId}/notes": {
         parameters: {
             query?: never;
@@ -554,11 +572,23 @@ export interface components {
              */
             repository: string | null;
         };
+        /** @description One move of a repository's close, as the item's close record is moved: `phase` null takes the entry back. */
+        CloseMove: {
+            /** @description The commit the moved entry stands at. Left out where the phase names none. */
+            commit?: string | null;
+            phase: components["schemas"]["ClosePhase"] | null;
+            /** @description The repository the move is of, as the entry names it. */
+            repository?: string | null;
+        };
         /**
          * @description Where one repository's close on an item stands (docs/api.md, "Where its closes stand"). Each phase says a
          *     fact, and an entry reaches a phase only from the one before it.
          */
         ClosePhase: "open" | "testing" | "waiting-batch";
+        /** @description The moves of an item's closes, one entry per repository, in the order the change goes live. */
+        ClosesMove: {
+            closes: components["schemas"]["CloseMove"][];
+        };
         /**
          * @description A refusal or failure: a code for a machine, one English sentence for a person, and where there is one to say,
          *     who may do what was refused and the step the caller takes instead.
@@ -617,6 +647,11 @@ export interface components {
              */
             reason: string | null;
         };
+        /**
+         * @description A step as a plan is written with it: the line of the plan alone, which is a step changing no repository of its
+         *     own and examined as it ends, or the step whole (docs/api.md, "Work orders and tasks").
+         */
+        GivenStep: string | components["schemas"]["Step"];
         /** @description Whether the service is ready to answer, why not where it is not, and its version. */
         Health: {
             ready: boolean;
@@ -1014,6 +1049,16 @@ export interface components {
         /** @description One step added behind a work order's plan. */
         NewStep: {
             after?: components["schemas"]["TaskAfter"] | null;
+            /**
+             * @description Whether the supervisor examines the work as this step ends.
+             * @default true
+             */
+            examined: boolean;
+            /**
+             * @description The one repository the step's work changes, or null where it changes none.
+             * @default null
+             */
+            repository: string | null;
             /**
              * @description The title of the work already under way, the first step of the work order made where the item has none;
              *     not read where one stands.
@@ -1413,6 +1458,23 @@ export interface components {
             /** @description Null for a reading, `preview` for a deletion previewed, `deleted` for one made. */
             state: string | null;
         };
+        /**
+         * @description One step of a plan: its words, the one repository its work changes, and whether the supervisor examines the
+         *     work as the step ends.
+         */
+        Step: {
+            /**
+             * @description Whether the supervisor examines the work as this step ends.
+             * @default true
+             */
+            examined: boolean;
+            /**
+             * @description The one repository the step changes, or null where it changes none.
+             * @default null
+             */
+            repository: string | null;
+            title: string;
+        };
         /** @description What a subscriber is told of: events of the kinds listed, narrowed to the queues, scope and items named, an empty list or a null scope matching all. With a url each event is posted there as the subscription-event webhook; without one it is read on GET /events with subscriptionId. A subscription with ttlMs runs out at expiresAt unless a change renews it. A webhook that keeps failing moves it to failing, where it is still tried every five minutes and moved back to active by the first post taken; setting state back to active delivers again at once from the event after deliveredEventId. */
         Subscription: {
             /**
@@ -1483,10 +1545,14 @@ export interface components {
              * @description Epoch milliseconds.
              */
             changedAt: number;
+            /** @description Whether the supervisor examines the work as this step ends. */
+            examined: boolean;
             /** Format: int64 */
             id: number;
             /** Format: int64 */
             itemId: number;
+            /** @description The one repository the step's work changes, or null where it changes none. */
+            repository: string | null;
             /** Format: int64 */
             stage: number;
             state: components["schemas"]["TaskState"];
@@ -1538,9 +1604,18 @@ export interface components {
              * @default null
              */
             liveStage: number | null;
+            /**
+             * @description Whether the plan is finished with: false stands that it holds all of its steps, true that more are still to
+             *     be written after the last one.
+             * @default false
+             */
+            open: boolean;
             purpose: string;
             state: components["schemas"]["WorkOrderState"];
-            /** @description The lines of the plan, in order; the step at place n is the task of stage n. */
+            /**
+             * @description The plan's steps by their titles, in order; the step at place n is the task of stage n. What a step
+             *     carries besides its title is answered on its task.
+             */
             steps: string[];
         };
         /** @description A work order saved whole. */
@@ -1551,10 +1626,15 @@ export interface components {
              * @description The first stage that works on the live system, where one does.
              */
             liveStage?: number | null;
+            /**
+             * @description Whether the plan is finished with; false where left out.
+             * @default false
+             */
+            open: boolean;
             purpose: string;
             /** @description The standing state where left out, or draft for a new work order. */
             state?: components["schemas"]["WorkOrderState"] | null;
-            steps: string[];
+            steps: components["schemas"]["GivenStep"][];
         };
         /** @description A change of a work order, as a merge patch. */
         WorkOrderChange: {
@@ -1565,9 +1645,11 @@ export interface components {
              *     while the item is leased, where a change of `steps` would not.
              */
             liveStage?: number | null;
+            /** @description Whether the plan is finished with: left out it stands. */
+            open?: boolean | null;
             purpose?: string | null;
             state?: components["schemas"]["WorkOrderState"] | null;
-            steps?: string[] | null;
+            steps?: components["schemas"]["GivenStep"][] | null;
         };
         /**
          * @description Where a work order stands.
@@ -1810,6 +1892,56 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Item"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listItemsClosesByItemId: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                itemId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The item's record. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Close"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createItemsClosesByItemId: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                itemId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClosesMove"];
+            };
+        };
+        responses: {
+            /** @description The record as it now stands. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Close"][];
                 };
             };
             default: components["responses"]["Error"];

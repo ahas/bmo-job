@@ -99,6 +99,40 @@
         ],
         "type": "object"
       },
+      "CloseMove": {
+        "additionalProperties": false,
+        "description": "One move of a repository's close, as the item's close record is moved: `phase` null takes the entry back.",
+        "properties": {
+          "commit": {
+            "description": "The commit the moved entry stands at. Left out where the phase names none.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "phase": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClosePhase"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "repository": {
+            "description": "The repository the move is of, as the entry names it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "phase"
+        ],
+        "type": "object"
+      },
       "ClosePhase": {
         "description": "Where one repository's close on an item stands (docs/api.md, \"Where its closes stand\"). Each phase says a\nfact, and an entry reaches a phase only from the one before it.",
         "oneOf": [
@@ -118,6 +152,22 @@
             "type": "string"
           }
         ]
+      },
+      "ClosesMove": {
+        "additionalProperties": false,
+        "description": "The moves of an item's closes, one entry per repository, in the order the change goes live.",
+        "properties": {
+          "closes": {
+            "items": {
+              "$ref": "#/components/schemas/CloseMove"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "closes"
+        ],
+        "type": "object"
       },
       "Error": {
         "description": "A refusal or failure: a code for a machine, one English sentence for a person, and where there is one to say,\nwho may do what was refused and the step the caller takes instead.",
@@ -234,6 +284,17 @@
           "reason"
         ],
         "type": "object"
+      },
+      "GivenStep": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "$ref": "#/components/schemas/Step"
+          }
+        ],
+        "description": "A step as a plan is written with it: the line of the plan alone, which is a step changing no repository of its\nown and examined as it ends, or the step whole (docs/api.md, \"Work orders and tasks\")."
       },
       "Health": {
         "description": "Whether the service is ready to answer, why not where it is not, and its version.",
@@ -1297,6 +1358,19 @@
               }
             ]
           },
+          "examined": {
+            "default": true,
+            "description": "Whether the supervisor examines the work as this step ends.",
+            "type": "boolean"
+          },
+          "repository": {
+            "default": null,
+            "description": "The one repository the step's work changes, or null where it changes none.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "standing": {
             "description": "The title of the work already under way, the first step of the work order made where the item has none;\nnot read where one stands.",
             "type": [
@@ -1309,7 +1383,9 @@
           }
         },
         "required": [
-          "title"
+          "title",
+          "repository",
+          "examined"
         ],
         "type": "object"
       },
@@ -2246,6 +2322,34 @@
         ],
         "type": "object"
       },
+      "Step": {
+        "additionalProperties": false,
+        "description": "One step of a plan: its words, the one repository its work changes, and whether the supervisor examines the\nwork as the step ends.",
+        "properties": {
+          "examined": {
+            "default": true,
+            "description": "Whether the supervisor examines the work as this step ends.",
+            "type": "boolean"
+          },
+          "repository": {
+            "default": null,
+            "description": "The one repository the step changes, or null where it changes none.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "repository",
+          "examined"
+        ],
+        "type": "object"
+      },
       "Subscription": {
         "description": "What a subscriber is told of: events of the kinds listed, narrowed to the queues, scope and items named, an empty list or a null scope matching all. With a url each event is posted there as the subscription-event webhook; without one it is read on GET /events with subscriptionId. A subscription with ttlMs runs out at expiresAt unless a change renews it. A webhook that keeps failing moves it to failing, where it is still tried every five minutes and moved back to active by the first post taken; setting state back to active delivers again at once from the event after deliveredEventId.",
         "properties": {
@@ -2465,6 +2569,10 @@
             "format": "int64",
             "type": "integer"
           },
+          "examined": {
+            "description": "Whether the supervisor examines the work as this step ends.",
+            "type": "boolean"
+          },
           "id": {
             "format": "int64",
             "type": "integer"
@@ -2472,6 +2580,13 @@
           "itemId": {
             "format": "int64",
             "type": "integer"
+          },
+          "repository": {
+            "description": "The one repository the step's work changes, or null where it changes none.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "stage": {
             "format": "int64",
@@ -2489,6 +2604,8 @@
           "itemId",
           "stage",
           "title",
+          "repository",
+          "examined",
           "state",
           "assigneeName",
           "after",
@@ -2608,6 +2725,11 @@
               "null"
             ]
           },
+          "open": {
+            "default": false,
+            "description": "Whether the plan is finished with: false stands that it holds all of its steps, true that more are still to\nbe written after the last one.",
+            "type": "boolean"
+          },
           "purpose": {
             "type": "string"
           },
@@ -2615,7 +2737,7 @@
             "$ref": "#/components/schemas/WorkOrderState"
           },
           "steps": {
-            "description": "The lines of the plan, in order; the step at place n is the task of stage n.",
+            "description": "The plan's steps by their titles, in order; the step at place n is the task of stage n. What a step\ncarries besides its title is answered on its task.",
             "items": {
               "type": "string"
             },
@@ -2627,6 +2749,7 @@
           "purpose",
           "directive",
           "steps",
+          "open",
           "liveStage",
           "state",
           "changedAt"
@@ -2648,6 +2771,11 @@
               "null"
             ]
           },
+          "open": {
+            "default": false,
+            "description": "Whether the plan is finished with; false where left out.",
+            "type": "boolean"
+          },
           "purpose": {
             "type": "string"
           },
@@ -2664,7 +2792,7 @@
           },
           "steps": {
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/GivenStep"
             },
             "type": "array"
           }
@@ -2672,7 +2800,8 @@
         "required": [
           "purpose",
           "directive",
-          "steps"
+          "steps",
+          "open"
         ],
         "type": "object"
       },
@@ -2694,6 +2823,13 @@
               "null"
             ]
           },
+          "open": {
+            "description": "Whether the plan is finished with: left out it stands.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "purpose": {
             "type": [
               "string",
@@ -2712,7 +2848,7 @@
           },
           "steps": {
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/GivenStep"
             },
             "type": [
               "array",
@@ -3188,6 +3324,102 @@
           "item-frozen",
           "unknown-item",
           "label_value_unknown"
+        ]
+      }
+    },
+    "/items/{itemId}/closes": {
+      "get": {
+        "operationId": "listItemsClosesByItemId",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "itemId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Close"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "The item's record."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Where an item's closes stand: one entry per repository, in the order its change goes live.",
+        "tags": [
+          "items"
+        ],
+        "x-codes": [
+          "unauthorized",
+          "not-found"
+        ]
+      },
+      "post": {
+        "operationId": "createItemsClosesByItemId",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "itemId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClosesMove"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Close"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "The record as it now stands."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Move each repository's close as the body says; one move refused refuses the call whole.",
+        "tags": [
+          "items"
+        ],
+        "x-codes": [
+          "unauthorized",
+          "bad-request",
+          "not-found",
+          "conflict",
+          "close-ordered",
+          "close-supervisor"
         ]
       }
     },

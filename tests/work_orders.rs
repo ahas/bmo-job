@@ -3,8 +3,8 @@
 use crate::support;
 
 use bmo_job_client::{
-  EventQuery, Item, LeaseAsk, LeaseWait, NewStep, Task, TaskAfter, TaskChange, TaskQuery, TaskState,
-  WorkOrderBody, WorkOrderChange, WorkOrderState,
+  EventQuery, GivenStep, Item, LeaseAsk, LeaseWait, NewStep, Step, Task, TaskAfter, TaskChange, TaskQuery,
+  TaskState, WorkOrderBody, WorkOrderChange, WorkOrderState,
 };
 
 use support::Service;
@@ -54,10 +54,25 @@ fn body(steps: &[&str]) -> WorkOrderBody {
   WorkOrderBody {
     purpose: "ship the parser".to_owned(),
     directive: "write it, then test it".to_owned(),
-    steps: steps.iter().map(|step| (*step).to_owned()).collect(),
+    steps: steps.iter().map(|step| GivenStep::from(*step)).collect(),
+    open: false,
     live_stage: None,
     state: None,
   }
+}
+
+/// The plan's steps as written whole: the repository each one changes and whether it is examined as it ends.
+fn whole(title: &str, repository: Option<&str>, examined: bool) -> GivenStep {
+  GivenStep::Work(Step {
+    title: title.to_owned(),
+    repository: repository.map(str::to_owned),
+    examined,
+  })
+}
+
+/// A step's fields as its task answers them.
+fn marks(task: &Task) -> (Option<&str>, bool) {
+  (task.repository.as_deref(), task.examined)
 }
 
 fn titles(tasks: &[bmo_job_client::Task]) -> Vec<(i64, &str)> {
@@ -109,7 +124,7 @@ async fn saving_steps_makes_and_keeps_the_tasks() {
   assert_eq!(titles(&client.tasks(item.id, &under_way).await.expect("listed").items), [(1, "review")]);
 
   let fewer = WorkOrderChange {
-    steps: Some(vec!["build".to_owned()]),
+    steps: Some(vec![GivenStep::from("build")]),
     ..WorkOrderChange::default()
   };
   client.change_work_order(item.id, &fewer).await.expect("changed");
@@ -129,7 +144,7 @@ async fn saving_steps_makes_and_keeps_the_tasks() {
   );
 
   let repeated = WorkOrderChange {
-    steps: Some(vec!["a".to_owned(), "b".to_owned(), "a".to_owned()]),
+    steps: Some(vec![GivenStep::from("a"), GivenStep::from("b"), GivenStep::from("a")]),
     ..WorkOrderChange::default()
   };
   let changed = client.change_work_order(item.id, &repeated).await.expect("the repeat is taken once");
@@ -483,6 +498,223 @@ fn mark(live_stage: Option<i64>) -> WorkOrderChange {
     live_stage: Some(live_stage),
     ..WorkOrderChange::default()
   }
+}
+
+#[tokio::test]
+async fn a_step_says_the_repository_it_changes_and_whether_it_is_examined() {
+  let service = Service::start().await;
+  let client = service.client();
+  let item = service.open_item("todo", "smaller steps").await;
+
+  let order = client
+    .put_work_order(
+      item.id,
+      &WorkOrderBody {
+        steps: vec![
+          whole("read the plan", Some("bmo-job"), true),
+          whole("mend the store", Some("bmo-job"), false),
+          GivenStep::from("check it live"),
+        ],
+        open: true,
+        ..body(&[])
+      },
+    )
+    .await
+    .expect("saved");
+
+  // The plan answers its titles; what a step carries is answered on its task.
+  assert_eq!(order.steps, ["read the plan", "mend the store", "check it live"]);
+  assert!(order.open, "the plan says steps are still to be written after the last");
+
+  let tasks = client.tasks(item.id, &TaskQuery::default()).await.expect("listed").items;
+
+  assert_eq!(
+    tasks.iter().map(marks).collect::<Vec<_>>(),
+    [(Some("bmo-job"), true), (Some("bmo-job"), false), (None, true)],
+    "a step written as a line changes no repository and is examined"
+  );
+}
+
+#[tokio::test]
+async fn a_task_takes_the_marks_of_the_step_it_answers_to_and_keeps_what_it_holds() {
+  let service = Service::start().await;
+  let client = service.client();
+  let item = service.open_item("todo", "marks").await;
+  client.put_work_order(item.id, &body(&["read", "build"])).await.expect("saved");
+  let first = client.tasks(item.id, &TaskQuery::default()).await.expect("listed").items.remove(0);
+  let worked = TaskChange {
+    state: Some(TaskState::Done),
+    assignee_name: Some(Some("worker-a".to_owned())),
+    ..TaskChange::default()
+  };
+  client.change_task(item.id, first.id, &worked).await.expect("moved");
+
+  let again = WorkOrderBody {
+    steps: vec![whole("read", Some("bmo-job"), false), GivenStep::from("build")],
+    ..body(&[])
+  };
+  let order = client.put_work_order(item.id, &again).await.expect("resaved");
+
+  assert_eq!(order.steps, ["read", "build"]);
+  let tasks = client.tasks(item.id, &TaskQuery::default()).await.expect("listed").items;
+
+  assert_eq!(
+    (tasks[0].id, tasks[0].state, tasks[0].assignee_name.as_deref()),
+    (first.id, TaskState::Done, Some("worker-a")),
+    "the task the step answers to is the one that stood"
+  );
+  assert_eq!(marks(&tasks[0]), (Some("bmo-job"), false), "the task takes the step's marks");
+  assert_eq!(marks(&tasks[1]), (None, true));
+}
+
+#[tokio::test]
+async fn a_step_naming_several_repositories_is_refused_saying_to_split_it() {
+  let service = Service::start().await;
+  let client = service.client();
+  let item = service.open_item("todo", "one repository").await;
+  client.put_work_order(item.id, &body(&["read"])).await.expect("saved");
+
+  let several = WorkOrderBody {
+    steps: vec![whole("both", Some("bmo-job, bmo-agency"), true)],
+    ..body(&[])
+  };
+  let refused = client.put_work_order(item.id, &several).await.expect_err("refused");
+
+  assert_eq!(refused.code(), Some("bad-request"));
+  assert!(refused.refusal().expect("a refusal").error.contains("Split the step"), "{refused}");
+
+  for repository in ["bmo-job bmo-agency", " "] {
+    let added = NewStep {
+      repository: Some(repository.to_owned()),
+      ..step("another")
+    };
+    let refused = client.add_step(item.id, &added).await.expect_err("refused");
+
+    assert_eq!(refused.code(), Some("bad-request"), "{repository:?}");
+    assert!(refused.refusal().expect("a refusal").error.contains("Split the step"), "{refused}");
+  }
+
+  assert_eq!(client.work_order(item.id).await.expect("read").steps, ["read"], "nothing was written");
+}
+
+#[tokio::test]
+async fn a_plan_that_does_not_end_where_its_work_is_examined_names_the_step() {
+  let service = Service::start().await;
+  let client = service.client();
+  let item = service.open_item("todo", "examination").await;
+
+  let ends_unexamined = WorkOrderBody {
+    steps: vec![GivenStep::from("read"), whole("build", Some("bmo-job"), false)],
+    ..body(&[])
+  };
+  let refused = client.put_work_order(item.id, &ends_unexamined).await.expect_err("refused");
+
+  assert_eq!(refused.code(), Some("bad-request"));
+  assert!(
+    refused.refusal().expect("a refusal").error.contains("last step, 2 (build)"),
+    "{refused}"
+  );
+
+  // The same step mid-plan runs on by itself, which is what a plan without a mark at every step is for.
+  client
+    .put_work_order(
+      item.id,
+      &WorkOrderBody {
+        steps: vec![whole("build", Some("bmo-job"), false), GivenStep::from("check")],
+        ..body(&[])
+      },
+    )
+    .await
+    .expect("saved");
+
+  // The step before the one that works on the live system is where the change is looked at whole.
+  let marked = WorkOrderBody {
+    steps: vec![whole("build", Some("bmo-job"), false), GivenStep::from("check it live")],
+    live_stage: Some(2),
+    ..body(&[])
+  };
+  let refused = client.put_work_order(item.id, &marked).await.expect_err("refused");
+
+  assert_eq!(refused.code(), Some("bad-request"));
+  assert!(refused.refusal().expect("a refusal").error.contains("Step 1 (build)"), "{refused}");
+
+  // The mark alone, on the plan that stands, is refused the same way.
+  let refused = client.change_work_order(item.id, &mark(Some(2))).await.expect_err("refused");
+
+  assert_eq!(refused.code(), Some("bad-request"));
+  assert!(refused.refusal().expect("a refusal").error.contains("Step 1 (build)"), "{refused}");
+
+  // A plan whose last step is examined, and whose mark stands behind an examined step, is saved.
+  client
+    .put_work_order(
+      item.id,
+      &WorkOrderBody {
+        steps: vec![whole("build", Some("bmo-job"), true), GivenStep::from("check it live")],
+        live_stage: Some(2),
+        ..body(&[])
+      },
+    )
+    .await
+    .expect("marked");
+}
+
+#[tokio::test]
+async fn open_says_whether_the_plan_is_finished_with_and_a_patch_leaves_it_standing() {
+  let service = Service::start().await;
+  let client = service.client();
+  let item = service.open_item("todo", "an open plan").await;
+
+  let made = client.put_work_order(item.id, &body(&["read"])).await.expect("saved");
+  assert!(!made.open, "a save naming no mark leaves the plan finished with");
+
+  let written = WorkOrderBody {
+    open: true,
+    ..body(&["read"])
+  };
+  client.put_work_order(item.id, &written).await.expect("opened");
+  assert!(client.work_order(item.id).await.expect("read").open);
+
+  let other = WorkOrderChange {
+    purpose: Some("another purpose".to_owned()),
+    ..WorkOrderChange::default()
+  };
+  client.change_work_order(item.id, &other).await.expect("changed");
+  assert!(
+    client.work_order(item.id).await.expect("read").open,
+    "a patch naming no mark leaves it standing"
+  );
+
+  let ended = WorkOrderChange {
+    open: Some(false),
+    ..WorkOrderChange::default()
+  };
+  assert!(!client.change_work_order(item.id, &ended).await.expect("closed").open);
+}
+
+#[tokio::test]
+async fn an_added_step_becomes_the_last_of_the_plan_and_ends_it_examined() {
+  let service = Service::start().await;
+  let client = service.client();
+  let item = service.open_item("todo", "a step behind the plan").await;
+  client.put_work_order(item.id, &body(&["read"])).await.expect("saved");
+
+  let unexamined = NewStep {
+    examined: false,
+    ..step("more")
+  };
+  let refused = client.add_step(item.id, &unexamined).await.expect_err("refused");
+
+  assert_eq!(refused.code(), Some("bad-request"));
+  assert!(refused.refusal().expect("a refusal").error.contains("last step"), "{refused}");
+
+  let given = NewStep {
+    repository: Some("bmo-job".to_owned()),
+    ..step("more")
+  };
+  let task = client.add_step(item.id, &given).await.expect("added");
+
+  assert_eq!((task.stage, marks(&task)), (2, (Some("bmo-job"), true)));
+  assert_eq!(client.work_order(item.id).await.expect("read").steps, ["read", "more"]);
 }
 
 #[tokio::test]

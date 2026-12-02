@@ -3,7 +3,7 @@
 use crate::support;
 
 use bmo_job_client::{
-  EventQuery, LeaseAsk, LeaseWait, NewItem, NewNote, NewQuestion, NewSubscription, ScopeCounts,
+  EventQuery, GivenStep, LeaseAsk, LeaseWait, NewItem, NewNote, NewQuestion, NewSubscription, ScopeCounts,
   ScopeDeletion, WorkOrderBody,
 };
 
@@ -46,7 +46,8 @@ async fn a_scope_is_counted_previewed_and_let_go() {
       &WorkOrderBody {
         purpose: "p".into(),
         directive: "d".into(),
-        steps: vec!["one".into()],
+        steps: vec![GivenStep::from("one")],
+        open: false,
         live_stage: None,
         state: None,
       },

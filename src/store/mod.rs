@@ -41,11 +41,12 @@ pub(crate) type Tx = Transaction<'static, Sqlite>;
 const BASELINE_VERSION: i64 = 9;
 
 /// The steps that bring a database from the baseline up to the current version, each from the version it reads.
-const STEPS: [(i64, &str); 4] = [
+const STEPS: [(i64, &str); 5] = [
   (9, include_str!("migrate_v9.sql")),
   (10, include_str!("migrate_v10.sql")),
   (11, include_str!("migrate_v11.sql")),
   (12, include_str!("migrate_v12.sql")),
+  (13, include_str!("migrate_v13.sql")),
 ];
 
 /// The schema's version, kept in the database's own user version: the baseline's raised by each step.
@@ -185,7 +186,7 @@ pub(crate) fn paged<T>(mut rows: Vec<T>, limit: i64) -> bmo_job_client::Page<T> 
   bmo_job_client::Page { items: rows, more }
 }
 
-pub(crate) fn to_json<T: Serialize>(value: &T) -> String {
+pub(crate) fn to_json<T: Serialize + ?Sized>(value: &T) -> String {
   serde_json::to_string(value).expect("a stored value renders as JSON")
 }
 

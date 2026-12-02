@@ -5,8 +5,8 @@
 use crate::support;
 
 use bmo_job_client::{
-  ItemState, LeaseAsk, LeaseWait, NewNote, NoticesOff, QueueState, TaskQuery, TaskState, WaitQuery,
-  WorkOrderBody, WorkOrderState,
+  GivenStep, ItemState, LeaseAsk, LeaseWait, NewNote, NoticesOff, QueueState, TaskQuery, TaskState,
+  WaitQuery, WorkOrderBody, WorkOrderState,
 };
 use serde_json::Value;
 use tool_call::item_changes::{self, Change, Place};
@@ -242,7 +242,8 @@ async fn a_work_order_and_its_task_move_by_the_console_s_words() {
   let body = WorkOrderBody {
     purpose: "plan".to_owned(),
     directive: "do it".to_owned(),
-    steps: vec!["first step".to_owned(), "second step".to_owned()],
+    steps: vec![GivenStep::from("first step"), GivenStep::from("second step")],
+    open: false,
     live_stage: None,
     state: Some(WorkOrderState::Saved),
   };
@@ -428,7 +429,8 @@ async fn every_other_form_of_the_command_reads_and_changes_what_it_names() {
   let body = WorkOrderBody {
     purpose: "plan".to_owned(),
     directive: "do it".to_owned(),
-    steps: vec!["one step".to_owned()],
+    steps: vec![GivenStep::from("one step")],
+    open: false,
     live_stage: None,
     state: Some(WorkOrderState::Saved),
   };

@@ -10,8 +10,8 @@ use bmo_job::todo_cli::{
   AddArgs, NextArgs, STANDING_STEP, StopHereArgs, TodoArgs, add, close, next, stop_here,
 };
 use bmo_job_client::{
-  Close, ClosePhase, ItemChange, ItemState, LeaseAsk, LeaseWait, NewItem, NewReview, PageQuery, ReportKind,
-  ReviewKind, Task, TaskAfter, TaskQuery, TaskState, WorkOrderBody,
+  Close, ClosePhase, GivenStep, ItemChange, ItemState, LeaseAsk, LeaseWait, NewItem, NewReview, PageQuery,
+  ReportKind, ReviewKind, Task, TaskAfter, TaskQuery, TaskState, WorkOrderBody,
 };
 
 use support::Service;
@@ -563,7 +563,8 @@ async fn a_leased_item_s_steps_stand_fixed() {
   let order = |steps: &[&str]| WorkOrderBody {
     purpose: "the parser".to_owned(),
     directive: "build it".to_owned(),
-    steps: steps.iter().map(|step| (*step).to_owned()).collect(),
+    steps: steps.iter().map(|step| GivenStep::from(*step)).collect(),
+    open: false,
     live_stage: None,
     state: None,
   };

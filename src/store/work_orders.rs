@@ -3,8 +3,8 @@
 use std::collections::HashSet;
 
 use bmo_job_client::{
-  Code, EventKind, Item, ItemState, NewStep, Page, Task, TaskAfter, TaskChange, TaskQuery, TaskState,
-  WorkOrder, WorkOrderBody, WorkOrderChange, WorkOrderState,
+  Code, EventKind, GivenStep, Item, ItemState, NewStep, Page, Step, Task, TaskAfter, TaskChange, TaskQuery,
+  TaskState, WorkOrder, WorkOrderBody, WorkOrderChange, WorkOrderState,
 };
 use sqlx::Row;
 use sqlx::sqlite::SqliteRow;
@@ -14,15 +14,27 @@ use super::items::{find_item, item_at, item_keys};
 use super::{Store, Tx, filled, from_json, page_limit, paged, stored, to_json};
 use crate::refusal::Refusal;
 
-const TASK_COLUMNS: &str =
-  "id, item_id, stage, title, state, assignee_name, after_item_id, after_repository, changed_at";
+const TASK_COLUMNS: &str = "id, item_id, stage, title, repository, examined, state, assignee_name,                             after_item_id, after_repository, changed_at";
 
 /// The work order's own columns, in the order `work_order_from` reads them.
-const ORDER_COLUMNS: &str = "item_id, purpose, directive, steps, live_stage, state, changed_at";
+const ORDER_COLUMNS: &str = "item_id, purpose, directive, steps, live_stage, open, state, changed_at";
+
+/// The plan's steps whole, which the work order's answer carries on its tasks instead (docs/api.md, "Work orders
+/// and tasks"): a save rewrites the column whole, so every change of an order reads the plan it leaves alone.
+async fn steps_whole(tx: &mut Tx, item_id: i64) -> Result<Vec<Step>, Refusal> {
+  let Some(raw) = sqlx::query_scalar::<_, String>("SELECT steps FROM work_orders WHERE item_id = $1")
+    .bind(item_id)
+    .fetch_optional(&mut **tx)
+    .await?
+  else {
+    return Err(Refusal::not_found(format!("The item {item_id} has no work order.")));
+  };
+  from_json(&raw)
+}
 
 /// Why a mark of the first stage that works on the live system is refused: it names a stage the plan holds no
 /// step for (docs/api.md, "Work orders and tasks").
-fn refuse_live_stage(steps: &[String], live_stage: Option<i64>) -> Result<(), Refusal> {
+fn refuse_live_stage(steps: &[Step], live_stage: Option<i64>) -> Result<(), Refusal> {
   let Some(stage) = live_stage else { return Ok(()) };
 
   if stage < 1 || stage as u64 > steps.len() as u64 {
@@ -37,12 +49,14 @@ fn refuse_live_stage(steps: &[String], live_stage: Option<i64>) -> Result<(), Re
 }
 
 fn work_order_from(row: &SqliteRow) -> Result<WorkOrder, Refusal> {
+  let steps: Vec<Step> = from_json(row.try_get::<&str, _>("steps")?)?;
   Ok(WorkOrder {
     item_id: row.try_get("item_id")?,
     purpose: row.try_get("purpose")?,
     directive: row.try_get("directive")?,
-    steps: from_json(row.try_get::<&str, _>("steps")?)?,
+    steps: steps.into_iter().map(|step| step.title).collect(),
     live_stage: row.try_get("live_stage")?,
+    open: row.try_get("open")?,
     state: stored(row.try_get("state")?, WorkOrderState::parse)?,
     changed_at: row.try_get("changed_at")?,
   })
@@ -54,6 +68,8 @@ fn task_from(row: &SqliteRow) -> Result<Task, Refusal> {
     item_id: row.try_get("item_id")?,
     stage: row.try_get("stage")?,
     title: row.try_get("title")?,
+    repository: row.try_get("repository")?,
+    examined: row.try_get("examined")?,
     state: stored(row.try_get("state")?, TaskState::parse)?,
     assignee_name: row.try_get("assignee_name")?,
     after: after_from(row)?,
@@ -125,29 +141,72 @@ async fn task_at(tx: &mut Tx, item_id: i64, task_id: i64) -> Result<Task, Refusa
   task_from(&row)
 }
 
-/// Steps as a work order takes them: none empty, and a title taken once at its first place, since a step's
-/// title names its task.
-fn steps_read(steps: Vec<String>) -> Result<Vec<String>, Refusal> {
+/// Steps as a work order takes them, written as lines or whole: none with empty words, a title taken once at its
+/// first place since a step's title names its task, and no step naming several repositories, since one step
+/// changes one repository or none (docs/api.md, "Work orders and tasks").
+fn steps_taken(given: Vec<GivenStep>) -> Result<Vec<Step>, Refusal> {
   let mut seen = HashSet::new();
-  let mut taken = Vec::with_capacity(steps.len());
-  for step in steps {
-    filled("step", &step)?;
-    if seen.insert(step.clone()) {
+  let mut taken = Vec::with_capacity(given.len());
+  for given in given {
+    let step = given.step();
+    filled("title", &step.title)?;
+    if let Some(repository) = &step.repository {
+      refuse_several_repositories(repository)?;
+    }
+    if seen.insert(step.title.clone()) {
       taken.push(step);
     }
   }
   Ok(taken)
 }
 
-/// Makes the tasks match the steps: a task whose title stands among them keeps its key, state and assignee
-/// and takes the step's stage, a new step makes a waiting task, and a task whose title is gone goes.
-async fn rebuild_tasks(tx: &mut Tx, item: &Item, steps: &[String], now: i64) -> Result<(), Refusal> {
+/// Why a step's repository is refused where it names more than one: the examination of a bundle of steps says
+/// what it covers, which holds only while one step changes one repository.
+fn refuse_several_repositories(repository: &str) -> Result<(), Refusal> {
+  let one = !repository.chars().any(|name| name == ',' || name.is_whitespace());
+  if repository.trim().is_empty() || !one {
+    return Err(Refusal::bad_request(format!(
+      "A step changes one repository or none; {repository:?} names several. Split the step."
+    )));
+  }
+  Ok(())
+}
+
+/// Why a plan is refused where it does not end where its work is examined: the last step of a plan, and the step
+/// before the first one that works on the live system, are where somebody looks at the work — a step left
+/// unexamined runs on by itself, and an unexamined change would go live (docs/api.md, "Work orders and tasks").
+fn refuse_unexamined_end(steps: &[Step], live_stage: Option<i64>) -> Result<(), Refusal> {
+  if let Some(last) = steps.last().filter(|step| !step.examined) {
+    return Err(Refusal::bad_request(format!(
+      "The plan's last step, {} ({}), is not examined, so nothing would look at the work where the plan ends.        Examine it, or end the plan at an examined step.",
+      steps.len(),
+      last.title
+    )));
+  }
+  if let Some(before) = live_stage
+    .and_then(|stage| usize::try_from(stage - 1).ok())
+    .and_then(|stage| steps.get(stage - 1).filter(|step| !step.examined))
+  {
+    let number = usize::try_from(live_stage.unwrap_or_default() - 1).unwrap_or_default();
+    return Err(Refusal::bad_request(format!(
+      "Step {number} ({}), the step before the one that works on the live system, is not examined, so the change        would go live unexamined. Examine it.",
+      before.title
+    )));
+  }
+  Ok(())
+}
+
+/// Makes the tasks match the steps: a task whose title stands among them keeps its key, state, assignee and what
+/// it waits on and takes the step's stage, repository and examination, a new step makes a waiting task, and a
+/// task whose title is gone goes.
+async fn rebuild_tasks(tx: &mut Tx, item: &Item, steps: &[Step], now: i64) -> Result<(), Refusal> {
   // The steps are the plan its job runs in, so they stand fixed while a job holds the item (docs/api.md, "Work
-  // orders and tasks"): the same steps written again change nothing.
+  // orders and tasks"): the same titles written again change nothing.
   if item.state == ItemState::Leased {
     let standing: Vec<String> = tasks_of(tx, item.id).await?.into_iter().map(|task| task.title).collect();
+    let titles: Vec<String> = steps.iter().map(|step| step.title.clone()).collect();
 
-    if standing != steps {
+    if standing != titles {
       return Err(Refusal::conflict(format!(
         "Item {}'s steps stand fixed while it is leased: they are the plan its job runs in.",
         item.id
@@ -159,30 +218,38 @@ async fn rebuild_tasks(tx: &mut Tx, item: &Item, steps: &[String], now: i64) -> 
 
   let keys = item_keys(item);
   let standing = tasks_of(tx, item.id).await?;
-  for (place, title) in steps.iter().enumerate() {
+  for (place, step) in steps.iter().enumerate() {
     let stage = place as i64 + 1;
-    match standing.iter().find(|task| &task.title == title) {
-      Some(task) if task.stage == stage => {}
+    match standing.iter().find(|task| task.title == step.title) {
+      Some(task)
+        if task.stage == stage && task.repository == step.repository && task.examined == step.examined => {}
       Some(task) => {
-        sqlx::query("UPDATE tasks SET stage = $1, changed_at = $2 WHERE id = $3")
-          .bind(stage)
-          .bind(now)
-          .bind(task.id)
-          .execute(&mut **tx)
-          .await?;
+        sqlx::query(
+          "UPDATE tasks SET stage = $1, repository = $2, examined = $3, changed_at = $4 WHERE id = $5",
+        )
+        .bind(stage)
+        .bind(&step.repository)
+        .bind(step.examined)
+        .bind(now)
+        .bind(task.id)
+        .execute(&mut **tx)
+        .await?;
         let moved = Task {
           stage,
+          repository: step.repository.clone(),
+          examined: step.examined,
           changed_at: now,
           ..task.clone()
         };
         emit(tx, now, EventKind::TaskChanged.as_str(), &moved, &keys).await?;
       }
       None => {
-        make_task(tx, item.id, stage, title, None, now, &keys).await?;
+        make_task(tx, item.id, stage, step, None, now, &keys).await?;
       }
     }
   }
-  for task in standing.iter().filter(|task| !steps.contains(&task.title)) {
+  let titles: HashSet<&str> = steps.iter().map(|step| step.title.as_str()).collect();
+  for task in standing.iter().filter(|task| !titles.contains(task.title.as_str())) {
     sqlx::query("DELETE FROM tasks WHERE id = $1").bind(task.id).execute(&mut **tx).await?;
     emit(tx, now, EventKind::TaskChanged.as_str(), &key_alone(task.id, Some(item.id)), &keys).await?;
   }
@@ -194,18 +261,20 @@ async fn make_task(
   tx: &mut Tx,
   item_id: i64,
   stage: i64,
-  title: &str,
+  step: &Step,
   after: Option<TaskAfter>,
   now: i64,
   keys: &EventKeys,
 ) -> Result<Task, Refusal> {
   let id: i64 = sqlx::query_scalar(
-    "INSERT INTO tasks (item_id, stage, title, state, after_item_id, after_repository, changed_at) \
-     VALUES ($1, $2, $3, 'waiting', $4, $5, $6) RETURNING id",
+    "INSERT INTO tasks (item_id, stage, title, repository, examined, state, after_item_id, after_repository, \
+     changed_at) VALUES ($1, $2, $3, $4, $5, 'waiting', $6, $7, $8) RETURNING id",
   )
   .bind(item_id)
   .bind(stage)
-  .bind(title)
+  .bind(&step.title)
+  .bind(&step.repository)
+  .bind(step.examined)
   .bind(after.as_ref().map(|after| after.item_id))
   .bind(after.as_ref().map(|after| after.repository.as_str()))
   .bind(now)
@@ -215,7 +284,9 @@ async fn make_task(
     id,
     item_id,
     stage,
-    title: title.to_owned(),
+    title: step.title.clone(),
+    repository: step.repository.clone(),
+    examined: step.examined,
     state: TaskState::Waiting,
     assignee_name: None,
     after,
@@ -225,19 +296,22 @@ async fn make_task(
   Ok(made)
 }
 
-async fn save_work_order(tx: &mut Tx, order: &WorkOrder) -> Result<(), Refusal> {
+/// Writes the order whole with the plan whole: the answer's `steps` are the titles, while the column keeps what
+/// each step carries.
+async fn save_work_order(tx: &mut Tx, order: &WorkOrder, steps: &[Step]) -> Result<(), Refusal> {
   sqlx::query(
-    "INSERT INTO work_orders (item_id, purpose, directive, steps, live_stage, state, changed_at) \
-     VALUES ($1, $2, $3, $4, $5, $6, $7) \
+    "INSERT INTO work_orders (item_id, purpose, directive, steps, live_stage, open, state, changed_at) \
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8) \
      ON CONFLICT (item_id) DO UPDATE SET purpose = excluded.purpose, directive = excluded.directive, \
-     steps = excluded.steps, live_stage = excluded.live_stage, state = excluded.state, \
+     steps = excluded.steps, live_stage = excluded.live_stage, open = excluded.open, state = excluded.state, \
      changed_at = excluded.changed_at",
   )
   .bind(order.item_id)
   .bind(&order.purpose)
   .bind(&order.directive)
-  .bind(to_json(&order.steps))
+  .bind(to_json(steps))
   .bind(order.live_stage)
+  .bind(order.open)
   .bind(order.state.as_str())
   .bind(order.changed_at)
   .execute(&mut **tx)
@@ -263,11 +337,13 @@ impl Store {
       purpose,
       directive,
       steps,
+      open,
       state: asked,
       live_stage,
     } = body;
-    let steps = steps_read(steps)?;
+    let steps = steps_taken(steps)?;
     refuse_live_stage(&steps, live_stage)?;
+    refuse_unexamined_end(&steps, live_stage)?;
     let now = self.now();
     let mut tx = self.begin().await?;
     let item = item_at(&mut tx, item_id).await?;
@@ -279,15 +355,16 @@ impl Store {
       item_id,
       purpose,
       directive,
-      steps,
+      steps: steps.iter().map(|step| step.title.clone()).collect(),
+      open,
       // The mark of the stage that works on the live system is the plan's, not its words: a save that names
       // none keeps the one that stood, which is how a mark set on a saved order survives a re-save.
       live_stage: live_stage.or(stood.and_then(|(_, live_stage)| live_stage)),
       state,
       changed_at: now,
     };
-    save_work_order(&mut tx, &order).await?;
-    rebuild_tasks(&mut tx, &item, &order.steps, now).await?;
+    save_work_order(&mut tx, &order, &steps).await?;
+    rebuild_tasks(&mut tx, &item, &steps, now).await?;
     emit(&mut tx, now, EventKind::WorkOrderChanged.as_str(), &order, &item_keys(&item)).await?;
     self.commit(tx).await?;
     Ok((order, made))
@@ -299,10 +376,14 @@ impl Store {
     item_id: i64,
     change: WorkOrderChange,
   ) -> Result<WorkOrder, Refusal> {
-    let steps = change.steps.map(steps_read).transpose()?;
+    let asked = change.steps.map(steps_taken).transpose()?;
+    let open = change.open;
     let now = self.now();
     let mut tx = self.begin().await?;
     let (item, mut order) = work_order_at(&mut tx, item_id).await?;
+    // The plan whole, which the answer's titles do not carry: the save writes it again even where this change
+    // leaves the steps alone.
+    let mut steps = steps_whole(&mut tx, item_id).await?;
     if let Some(state) = change.state
       && state != order.state
     {
@@ -317,18 +398,24 @@ impl Store {
     if let Some(directive) = change.directive {
       order.directive = directive;
     }
-    if let Some(steps) = steps {
-      order.steps = steps;
-      rebuild_tasks(&mut tx, &item, &order.steps, now).await?;
+    if let Some(given) = asked {
+      refuse_unexamined_end(&given, order.live_stage)?;
+      steps = given;
+      order.steps = steps.iter().map(|step| step.title.clone()).collect();
+      rebuild_tasks(&mut tx, &item, &steps, now).await?;
+    }
+    if let Some(open) = open {
+      order.open = open;
     }
     // The mark is the plan's, not its words, so it moves while the item is leased, where a change of the steps
     // would not: it is how a plan written without one takes it, and how one written with it loses it.
     if let Some(live_stage) = change.live_stage {
-      refuse_live_stage(&order.steps, live_stage)?;
+      refuse_live_stage(&steps, live_stage)?;
+      refuse_unexamined_end(&steps, live_stage)?;
       order.live_stage = live_stage;
     }
     order.changed_at = now;
-    save_work_order(&mut tx, &order).await?;
+    save_work_order(&mut tx, &order, &steps).await?;
     emit(&mut tx, now, EventKind::WorkOrderChanged.as_str(), &order, &item_keys(&item)).await?;
     self.commit(tx).await?;
     Ok(order)
@@ -339,16 +426,34 @@ impl Store {
   pub async fn add_step(&self, item_id: i64, step: NewStep) -> Result<Task, Refusal> {
     let NewStep {
       title,
+      repository,
+      examined,
       after,
       standing,
     } = step;
-    filled("step", &title)?;
+    let step = Step {
+      title,
+      repository,
+      examined,
+    };
+    filled("title", &step.title)?;
+    if let Some(repository) = &step.repository {
+      refuse_several_repositories(repository)?;
+    }
+    // The step is added behind the plan, so it becomes its last: a plan still ends where its work is examined.
+    if !step.examined {
+      return Err(Refusal::bad_request(format!(
+        "The plan's last step, {}, would be unexamined, so nothing would look at the work where the plan ends. \
+         Examine it, or end the plan at an examined step.",
+        step.title
+      )));
+    }
     let now = self.now();
     let mut tx = self.begin().await?;
     let item = item_at(&mut tx, item_id).await?;
     let keys = item_keys(&item);
-    let (mut order, made) = match find_work_order(&mut tx, item_id).await? {
-      Some(order) => (order, false),
+    let (mut order, standing) = match find_work_order(&mut tx, item_id).await? {
+      Some(order) => (order, None),
       None => {
         let standing = standing.ok_or_else(|| {
           Refusal::new(Code::StandingRequired, format!("Item {item_id} has no work order.")).next(
@@ -360,31 +465,52 @@ impl Store {
           item_id,
           purpose: item.title.clone(),
           directive: item.brief.clone(),
-          steps: vec![standing],
+          steps: vec![standing.clone()],
+          open: false,
           live_stage: None,
           state: WorkOrderState::Draft,
           changed_at: now,
         };
-        (order, true)
+        let standing = Step {
+          title: standing,
+          repository: None,
+          examined: true,
+        };
+        (order, Some(standing))
       }
     };
     if order.state == WorkOrderState::Done {
       return Err(Refusal::conflict("The work order is done; reopen it to add a step."));
     }
-    if order.steps.contains(&title) {
-      return Err(Refusal::conflict(format!("The step {title:?} stands among the steps already.")));
+    let made = standing.is_some();
+    let mut steps = match standing {
+      Some(standing) => vec![standing],
+      None => steps_whole(&mut tx, item_id).await?,
+    };
+    if steps.iter().any(|held| held.title == step.title) {
+      return Err(Refusal::conflict(format!("The step {:?} stands among the steps already.", step.title)));
     }
     if let Some(after) = &after {
       after_read(&mut tx, item_id, after).await?;
     }
     if made {
-      make_task(&mut tx, item_id, 1, &order.steps[0], None, now, &keys).await?;
+      make_task(
+        &mut tx,
+        item_id,
+        1,
+        steps.first().expect("the standing step is the first of the plan"),
+        None,
+        now,
+        &keys,
+      )
+      .await?;
     }
-    let stage = order.steps.len() as i64 + 1;
-    let task = make_task(&mut tx, item_id, stage, &title, after, now, &keys).await?;
-    order.steps.push(title);
+    let stage = steps.len() as i64 + 1;
+    let task = make_task(&mut tx, item_id, stage, &step, after, now, &keys).await?;
+    steps.push(step);
+    order.steps = steps.iter().map(|step| step.title.clone()).collect();
     order.changed_at = now;
-    save_work_order(&mut tx, &order).await?;
+    save_work_order(&mut tx, &order, &steps).await?;
     emit(&mut tx, now, EventKind::WorkOrderChanged.as_str(), &order, &keys).await?;
     self.commit(tx).await?;
     Ok(task)

@@ -96,6 +96,6 @@ pub use subscriptions::{
   NewSubscription, Subscription, SubscriptionChange, SubscriptionQuery, SubscriptionState,
 };
 pub use work_orders::{
-  NewStep, Task, TaskAfter, TaskChange, TaskQuery, TaskState, WorkOrder, WorkOrderBody, WorkOrderChange,
-  WorkOrderState,
+  GivenStep, NewStep, Step, Task, TaskAfter, TaskChange, TaskQuery, TaskState, WorkOrder, WorkOrderBody,
+  WorkOrderChange, WorkOrderState,
 };

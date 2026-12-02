@@ -380,9 +380,11 @@ whole), `round` (1 upward: the turn of the examination it belongs to), `kind`, `
 
 ## Work orders and tasks
 
-An item has at most one work order: `itemId`, `purpose`, `directive`, `steps` (lines of the plan, in order),
-`liveStage`, `state` and `changedAt`. Each step is a task: `id`, `itemId`, `stage`, `title`, `state` (`waiting`,
-`current`, `done` or `skipped`), `assigneeName`, `after` and `changedAt`.
+An item has at most one work order: `itemId`, `purpose`, `directive`, `steps` (the plan's titles, in order),
+`liveStage`, `open`, `state` and `changedAt`. A step is given as its words or as an object of `title`,
+`repository` and `examined`, and what a step carries of those stands on its task: each step is a task of `id`,
+`itemId`, `stage`, `title`, `repository`, `examined`, `state` (`waiting`, `current`, `done` or `skipped`),
+`assigneeName`, `after` and `changedAt`.
 
 - **`liveStage` is the stage that first works on the live system,** or null where no stage of the plan does: the
   stage of the first step that can only be worked once the item's own change is deployed. Whoever runs the
@@ -394,23 +396,41 @@ An item has at most one work order: `itemId`, `purpose`, `directive`, `steps` (l
   mark standing at a stage whose tasks are all passed is taken as it stands: whoever runs the stages has
   nothing left to hold.
 
+- **A step says more than its words.** A step given as a plain line changes no repository of its own and is
+  examined as it ends. Given as an object it names `title`, may name `repository` — the one repository its work
+  changes, or null where it changes none — and may say `examined`, whether the supervisor examines the work as
+  the step ends, true where left out. A `repository` naming several is answered 400 `bad-request` saying to
+  split the step: one step changes one repository or none, which is what lets an examination of a bundle of
+  steps say what it covers. The two fields are answered on the task, where whoever runs the stages reads them;
+  `steps` on the work order answers the titles, as it does for a plan written in lines alone.
+- **`open` says whether the plan is finished with.** True stands that steps are still to be written after the
+  last one, so a plan that holds its investigation alone says so; false, which is what a save naming none
+  leaves, stands that the plan holds all of its steps. A `PUT` gives it whole; a `PATCH` naming none leaves the
+  mark standing. The service keeps the mark and judges nothing by it: whoever runs the stages holds the end of
+  an open plan until its steps are written.
+- **A plan ends where its work is examined.** A step that is not examined runs on by itself, so a plan whose
+  last step is not examined is answered 400 `bad-request` naming that step, and so is one whose step before
+  `liveStage` is not examined, since that is where the change is looked at whole before it goes live. A plan of
+  no steps is judged by none.
 - **No step of a plan closes the change.** A step works on the change; when the change reaches a main branch is
   the examination's decision, and a close asked before it has permitted the commit is refused (above, 「Where
   its closes stand」). The order therefore holds itself where a change could break it, and nothing here reads the
   words a step is written in: a plan is written, read and mended by the model that files it, which is told the
-  shape it must keep (`docs/job-review.md` of the service that examines the stages). The service keeps the one
-  judgement it can make as data, that a mark names a stage the plan holds.
+  shape it must keep (`docs/job-review.md` of the service that examines the stages). The service keeps as data
+  the judgements that need no reading of those words: that a mark names a stage the plan holds, that a step
+  changes at most one repository, and that a plan ends where its work is examined.
 
 - **Steps make the tasks.** When a work order is saved with steps, the step at place *n* is the task of stage
   *n* titled by the step. A step that repeats a title already in the list is taken once, at its first place,
   so a list written twice makes its tasks once. A task whose title stands among the new steps keeps its key,
-  state, assignee and `after` and takes the new step's stage; a step with no such task makes a new `waiting`
-  one; a task whose title is gone is removed.
+  state, assignee and `after` and takes the new step's stage, `repository` and `examined`; a step with no such
+  task makes a new `waiting` one; a task whose title is gone is removed.
 - **The steps stand fixed while the item is leased.** The steps are the plan its job runs in, so a `PUT` or a
   `PATCH` that would change them while the item is `leased` is answered 409 `conflict`, nothing written; the
   same steps written again change nothing and are taken, as is every other field.
 - **A step is added behind the plan at any time, a leased item's included.** `POST
-  /items/{itemId}/work-order/steps` puts one step after the last: `title` required, `after` optional. The plan
+  /items/{itemId}/work-order/steps` puts one step after the last: `title` required, `repository`, `examined` and
+  `after` optional, each as any other step carries it. The plan
   already standing is left as it is, so the holder of the item can say what is left for a later stage without
   changing the stage it works in. A title already among the steps is answered 409 `conflict`, as is a step
   added to a work order that is `done`. Where the item has no work order, the request also carries `standing`,
@@ -433,9 +453,9 @@ An item has at most one work order: `itemId`, `purpose`, `directive`, `steps` (l
 | Method and path | Does |
 |---|---|
 | `GET /items/{itemId}/work-order` | The work order |
-| `PUT /items/{itemId}/work-order` | Saves the work order whole: `purpose`, `directive` and `steps` required, `state` and `liveStage` optional (the standing state, or `draft` for a new one; the stage that first works on the live system, or the mark that stood where none is named — a `PATCH` is what clears one). Answers 201 when it is new, 200 when it replaces one |
-| `PATCH /items/{itemId}/work-order` | Changes it as a merge patch: `state`, `purpose`, `directive`, `steps`, `liveStage` (a null clears the mark, and it changes while the item is leased, where a change of `steps` would not) |
-| `POST /items/{itemId}/work-order/steps` | Adds one step behind the plan: `title`, and optionally `after` and `standing` (above). Answers 201 and the step's task |
+| `PUT /items/{itemId}/work-order` | Saves the work order whole: `purpose`, `directive` and `steps` required, `state`, `liveStage` and `open` optional (the standing state, or `draft` for a new one; the stage that first works on the live system, or the mark that stood where none is named — a `PATCH` is what clears one; whether the plan is finished with, or finished where none is named). A step is a line or an object of `title`, `repository` and `examined`. Answers 201 when it is new, 200 when it replaces one |
+| `PATCH /items/{itemId}/work-order` | Changes it as a merge patch: `state`, `purpose`, `directive`, `steps`, `open`, `liveStage` (a null clears the mark, and it changes while the item is leased, where a change of `steps` would not) |
+| `POST /items/{itemId}/work-order/steps` | Adds one step behind the plan: `title`, and optionally `repository`, `examined`, `after` and `standing` (above). Answers 201 and the step's task |
 | `GET /items/{itemId}/work-order/tasks` | Its tasks, by stage and then key; `current=true` for the stage under way alone |
 | `GET /items/{itemId}/work-order/tasks/{taskId}` | One task |
 | `PATCH /items/{itemId}/work-order/tasks/{taskId}` | Moves a task: `state`, `stage`, `assigneeName`, `after` |

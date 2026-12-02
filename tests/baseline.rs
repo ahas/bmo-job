@@ -6,20 +6,28 @@ use bmo_job::{Clock, Store};
 
 const SCHEMA: &str = include_str!("../src/store/schema.sql");
 
-/// The steps from the baseline, version 9, to the current version, 13.
+/// The steps from the baseline, version 9, to the current version, 14.
 const STEPS: &str = concat!(
   include_str!("../src/store/migrate_v9.sql"),
   include_str!("../src/store/migrate_v10.sql"),
   include_str!("../src/store/migrate_v11.sql"),
-  include_str!("../src/store/migrate_v12.sql")
+  include_str!("../src/store/migrate_v12.sql"),
+  include_str!("../src/store/migrate_v13.sql")
 );
 
-/// The steps as far as the version before the current one, which is where an install stands when it takes the
-/// last step.
+/// The steps as far as version 11, which is where an install whose closes still stand as labels is left.
 const BEFORE: &str = concat!(
   include_str!("../src/store/migrate_v9.sql"),
   include_str!("../src/store/migrate_v10.sql"),
   include_str!("../src/store/migrate_v11.sql")
+);
+
+/// The steps as far as version 12, which is where an install stands whose plan is still written in lines.
+const THROUGH_V12: &str = concat!(
+  include_str!("../src/store/migrate_v9.sql"),
+  include_str!("../src/store/migrate_v10.sql"),
+  include_str!("../src/store/migrate_v11.sql"),
+  include_str!("../src/store/migrate_v12.sql")
 );
 
 // Every object of the database as SQLite keeps it, and its user version.
@@ -62,13 +70,13 @@ async fn a_database_with_no_tables_takes_the_baseline_whole_and_every_step() {
   let laid_directory = tempfile::tempdir().expect("a directory");
   let laid_url = format!("sqlite://{}?mode=rwc", laid_directory.path().join("job.db").display());
   let laid = sqlx::SqlitePool::connect(&laid_url).await.expect("the store");
-  sqlx::raw_sql(&format!("{SCHEMA} {STEPS} PRAGMA user_version = 13;"))
+  sqlx::raw_sql(&format!("{SCHEMA} {STEPS} PRAGMA user_version = 14;"))
     .execute(&laid)
     .await
     .expect("the schema");
 
   assert_eq!(shape(&opened).await, shape(&laid).await);
-  assert_eq!(shape(&opened).await.0, 13);
+  assert_eq!(shape(&opened).await.0, 14);
 }
 
 #[tokio::test]
@@ -132,6 +140,57 @@ async fn closed_at_v12(directory: &tempfile::TempDir) -> String {
   .expect("the install");
   pool.close().await;
   url
+}
+
+// An install whose plan is still written as lines: the step of a line changes no repository of its own and is
+// examined as it ends, which is what its task is given with the plan written whole.
+#[tokio::test]
+async fn an_install_whose_plan_is_still_written_in_lines_takes_whole_steps() {
+  let directory = tempfile::tempdir().expect("a directory");
+  let path = directory.path().join("job.db");
+  let url = format!("sqlite://{}?mode=rwc", path.display());
+  let pool = sqlx::SqlitePool::connect(&url).await.expect("the store");
+  sqlx::raw_sql(&format!(
+    r#"{SCHEMA} {THROUGH_V12}
+     INSERT INTO items (title, brief, state, queue_name, position, priority, labels, approvals, created_at,
+                        changed_at)
+       VALUES ('Planned', 'Its brief', 'leased', 'todo', 1, 0, '{{}}', '[]', 1, 1);
+     INSERT INTO work_orders (item_id, purpose, directive, steps, live_stage, state, changed_at)
+       VALUES (1, 'p', 'd', '["read","build"]', 2, 'running', 1);
+     INSERT INTO tasks (item_id, stage, title, state, changed_at) VALUES (1, 1, 'read', 'done', 1);
+     PRAGMA user_version = 13;"#
+  ))
+  .execute(&pool)
+  .await
+  .expect("the install");
+  pool.close().await;
+
+  drop(Store::open(&url, Clock::manual(0)).await.expect("the store opens"));
+  let pool = sqlx::SqlitePool::connect(&url).await.expect("the store");
+
+  let steps: String = sqlx::query_scalar("SELECT steps FROM work_orders WHERE item_id = 1")
+    .fetch_one(&pool)
+    .await
+    .expect("the plan");
+  assert_eq!(
+    steps,
+    r#"[{"title":"read","repository":null,"examined":true},{"title":"build","repository":null,"examined":true}]"#
+  );
+  assert_eq!(
+    sqlx::query_scalar::<_, String>("SELECT steps FROM work_orders WHERE item_id = 1")
+      .fetch_one(&pool)
+      .await
+      .expect("the plan read again"),
+    steps,
+    "the plan whole is written once"
+  );
+
+  let task: (i64, Option<String>) =
+    sqlx::query_as("SELECT examined, repository FROM tasks WHERE item_id = 1 AND stage = 1")
+      .fetch_one(&pool)
+      .await
+      .expect("the task");
+  assert_eq!(task, (1, None), "the task of a line is examined and changes no repository");
 }
 
 #[tokio::test]

@@ -314,6 +314,7 @@ pub async fn next(client: &JobClient, args: &NextArgs) -> Result<String, String>
         title: step.to_owned(),
         after: args.after.clone(),
         standing: Some(STANDING_STEP.to_owned()),
+        ..Default::default()
       },
     )
     .await
