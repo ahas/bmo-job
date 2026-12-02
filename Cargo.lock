@@ -214,10 +214,20 @@ version = "0.0.0"
 dependencies = [
  "axum",
  "bmo-app-manifest",
+ "bmo-app-transport",
  "bmo-chain",
  "reqwest",
  "serde",
  "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "bmo-app-transport"
+version = "0.0.0"
+dependencies = [
+ "axum",
+ "reqwest",
  "tokio",
 ]
 
@@ -235,6 +245,7 @@ version = "0.0.0"
 dependencies = [
  "axum",
  "bmo-app-service",
+ "bmo-app-transport",
  "bmo-job-client",
  "bmo-job-plugin",
  "clap",
@@ -260,6 +271,7 @@ dependencies = [
 name = "bmo-job-client"
 version = "0.0.0"
 dependencies = [
+ "bmo-app-transport",
  "futures-util",
  "hex",
  "hmac",
@@ -2693,6 +2705,7 @@ checksum = "009dbb7700f11c55ef83aebbe4c0e9cf1f1ac0844bd8d6f00dc38f302026e13a"
 name = "tool-call"
 version = "0.0.0"
 dependencies = [
+ "bmo-app-transport",
  "reqwest",
  "serde",
  "serde_json",
