@@ -391,6 +391,13 @@ An item has at most one work order: `itemId`, `purpose`, `directive`, `steps` (l
   mark standing at a stage whose tasks are all passed is taken as it stands: whoever runs the stages has
   nothing left to hold.
 
+- **No step of a plan closes the change.** A step works on the change; when the change reaches a main branch is
+  the examination's decision, and a close asked before it has permitted the commit is refused (above, 「Where
+  its closes stand」). The order therefore holds itself where a change could break it, and nothing here reads the
+  words a step is written in: a plan is written, read and mended by the model that files it, which is told the
+  shape it must keep (`docs/job-review.md` of the service that examines the stages). The service keeps the one
+  judgement it can make as data, that a mark names a stage the plan holds.
+
 - **Steps make the tasks.** When a work order is saved with steps, the step at place *n* is the task of stage
   *n* titled by the step. A step that repeats a title already in the list is taken once, at its first place,
   so a list written twice makes its tasks once. A task whose title stands among the new steps keeps its key,

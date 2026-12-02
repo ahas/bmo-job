@@ -143,7 +143,7 @@ fn ordered(record: Vec<Close>, moves: &[CloseMove]) -> Vec<Close> {
   let mut out: Vec<Close> = Vec::with_capacity(record.len());
 
   for repository in moves.iter().map(|move_of| move_of.repository.clone()).collect::<Vec<_>>() {
-    if let Some(at) = out.iter().position(|entry| entry.repository == repository) {
+    if out.iter().any(|entry| entry.repository == repository) {
       continue;
     }
 

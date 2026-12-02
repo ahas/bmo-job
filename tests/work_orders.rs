@@ -468,3 +468,86 @@ async fn a_task_keeps_what_it_waits_on_when_its_steps_are_saved_again() {
   assert_eq!((kept.id, kept.after.clone()), (build.id, Some(waits_on(other.id, "web"))));
   assert!(tasks[..2].iter().all(|task| task.after.is_none()));
 }
+
+/// The plan's mark of the first stage working on the live system, with nothing else of the plan changed.
+fn marked(steps: &[&str], live_stage: i64) -> WorkOrderBody {
+  WorkOrderBody {
+    live_stage: Some(live_stage),
+    ..body(steps)
+  }
+}
+
+/// The plan's mark, moved or cleared.
+fn mark(live_stage: Option<i64>) -> WorkOrderChange {
+  WorkOrderChange {
+    live_stage: Some(live_stage),
+    ..WorkOrderChange::default()
+  }
+}
+
+#[tokio::test]
+async fn the_live_mark_names_a_stage_the_plan_holds() {
+  let service = Service::start().await;
+  let client = service.client();
+  let item = service.open_item("build", "parser").await;
+  let steps = ["Investigate", "Implement", "Verify on the live system"];
+
+  let stood = client.put_work_order(item.id, &marked(&steps, 3)).await.expect("the mark stands");
+  assert_eq!(stood.live_stage, Some(3));
+
+  // A mark is judged as data: a stage the plan holds stands, one it holds no step for is refused, and the
+  // words of the steps are read by nothing here.
+  for beyond in [0, 4, i64::MAX] {
+    let refused = client
+      .put_work_order(item.id, &marked(&steps, beyond))
+      .await
+      .expect_err("no such stage");
+    assert_eq!(refused.code(), Some("bad-request"), "{beyond}");
+    assert_eq!(
+      client.work_order(item.id).await.expect("read").live_stage,
+      Some(3),
+      "a refusal writes nothing: {beyond}"
+    );
+  }
+
+  let reworded = client
+    .put_work_order(item.id, &marked(&["Investigate", "Mend", "Verify at the console"], 2))
+    .await
+    .expect("a plan of other words keeps its standing");
+  assert_eq!(reworded.live_stage, Some(2));
+
+  client.change_work_order(item.id, &mark(Some(3))).await.expect("the mark moves");
+  client.change_work_order(item.id, &mark(None)).await.expect("the mark is cleared");
+  assert_eq!(client.work_order(item.id).await.expect("read").live_stage, None);
+}
+
+#[tokio::test]
+async fn a_leased_item_takes_and_loses_its_live_mark() {
+  let service = Service::start().await;
+  let client = service.client();
+  let item = service.open_item("build", "parser").await;
+  client
+    .put_work_order(item.id, &body(&["Investigate", "Implement"]))
+    .await
+    .expect("the plan is saved before the job takes it");
+  lease(&service, "build", item.id).await;
+
+  // The steps stand fixed under a lease: they are the plan the running job works in.
+  let held = client
+    .put_work_order(item.id, &body(&["Investigate", "Implement", "Verify"]))
+    .await
+    .expect_err("the steps are held");
+  assert_eq!(held.code(), Some("conflict"));
+
+  // The mark is not the plan's words, so a supervisor sets it on a work order its own job is running, which is
+  // how a plan written before the shape was known takes one and how it loses it again.
+  let took = client.change_work_order(item.id, &mark(Some(2))).await.expect("the mark is taken");
+  assert_eq!(took.live_stage, Some(2));
+
+  let refused = client.change_work_order(item.id, &mark(Some(3))).await.expect_err("no third step");
+  assert_eq!(refused.code(), Some("bad-request"));
+  assert_eq!(client.work_order(item.id).await.expect("read").live_stage, Some(2));
+
+  client.change_work_order(item.id, &mark(None)).await.expect("the mark is cleared");
+  assert_eq!(client.work_order(item.id).await.expect("read").live_stage, None);
+}

@@ -412,10 +412,18 @@ async fn standing_of(item: Option<&(JobClient, i64, bool)>, stop: &dyn Fn() -> S
   let (item, hand) = (*item, *hand);
 
   match job_close::keep_record(client, item, job_close::STANDING_WITHIN, stop()).await {
-    Ok(record) => Closing { item: Some(item), record, hand },
+    Ok(record) => Closing {
+      item: Some(item),
+      record,
+      hand,
+    },
     Err(why) => {
       eprintln!("job-close: {why}, so nothing is permitted to merge");
-      Closing { item: Some(item), record: vec![], hand }
+      Closing {
+        item: Some(item),
+        record: vec![],
+        hand,
+      }
     }
   }
 }

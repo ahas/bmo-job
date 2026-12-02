@@ -15,7 +15,7 @@ use bmo_job::job_close::{
   Checkouts, Closing, JobCloseArgs, Standing, Steps, checkout_roots, close_checkouts, moves_of,
   waiting_commits,
 };
-use bmo_job_client::{Close, CloseMove, ClosePhase, ClosesMove, ItemChange, NewItem};
+use bmo_job_client::{Close, CloseMove, ClosePhase, ClosesMove, NewItem};
 
 use crate::job_close::{
   FOREIGN, Started, commit, executable, git, held_lines, init, main_of, quick, record_at, remote_for, soon,
@@ -324,11 +324,11 @@ fn every_checkout_passing_is_pushed_base_library_first_and_each_pair_written() {
   assert_eq!(
     told,
     vec![
-      vec![standing("the-consumer", Standing::Testing), standing("the-base", Standing::Testing)],
+      vec![standing("the-base", Standing::Testing), standing("the-consumer", Standing::Testing)],
       vec![standing("the-base", Standing::Off)],
       vec![standing("the-consumer", Standing::WaitingBatch(consumer.head.clone()))],
     ],
-    "the base library is pushed first"
+    "the base library is pushed first, and its entry stands first in the record"
   );
   assert_eq!(
     waiting_after(&told),
@@ -377,9 +377,10 @@ fn a_check_that_fails_pushes_nothing_takes_the_pairs_off_and_names_the_failed_re
   assert_eq!(
     told,
     vec![
-      vec![standing("the-consumer", Standing::Testing), standing("the-base", Standing::Testing)],
-      vec![standing("the-consumer", Standing::GivenUp), standing("the-base", Standing::GivenUp)],
-    ]
+      vec![standing("the-base", Standing::Testing), standing("the-consumer", Standing::Testing)],
+      vec![standing("the-base", Standing::GivenUp), standing("the-consumer", Standing::GivenUp)],
+    ],
+    "the record's order is the order the change goes live, so the base library stands first"
   );
   assert_eq!(main_of(consumer.remote.path()), consumer.base);
   assert_eq!(main_of(library.remote.path()), library.base);
@@ -664,17 +665,18 @@ async fn the_binary_closes_the_checkouts_the_item_does_not_name_as_waiting_and_a
     tested,
     vec![
       Close {
-        repository: Some("the-web".to_owned()),
-        phase: ClosePhase::WaitingBatch,
-        commit: Some(web.head.clone()),
-      },
-      Close {
         repository: Some("the-api".to_owned()),
         phase: ClosePhase::Testing,
         commit: Some(api.head.clone()),
       },
+      Close {
+        repository: Some("the-web".to_owned()),
+        phase: ClosePhase::WaitingBatch,
+        commit: Some(web.head.clone()),
+      },
     ],
-    "{tested:?}"
+    "the checkout the close is at work on stands first, the one already waiting on main keeps its entry after \
+     it: {tested:?}"
   );
 
   // SAFETY: a TERM to the close this test started.
@@ -698,16 +700,17 @@ async fn the_binary_closes_the_checkouts_the_item_does_not_name_as_waiting_and_a
   assert_eq!(
     after_stop,
     vec![
-      Close {
-        repository: Some("the-web".to_owned()),
-        phase: ClosePhase::WaitingBatch,
-        commit: Some(web.head.clone()),
-      },
-      // Given up before it merged: the permission the review gave stands, so the same commit closes again.
+      // Given up before it merged: the permission the review gave stands, so the same commit closes again. It
+      // keeps the first place, the one it was moved to `testing` in.
       Close {
         repository: Some("the-api".to_owned()),
         phase: ClosePhase::Open,
         commit: Some(api.head.clone()),
+      },
+      Close {
+        repository: Some("the-web".to_owned()),
+        phase: ClosePhase::WaitingBatch,
+        commit: Some(web.head.clone()),
       },
     ],
     "{after_stop:?}"

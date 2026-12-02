@@ -90,12 +90,10 @@ async fn after_read(tx: &mut Tx, item_id: i64, after: &TaskAfter) -> Result<(), 
 }
 
 async fn find_work_order(tx: &mut Tx, item_id: i64) -> Result<Option<WorkOrder>, Refusal> {
-  let row = sqlx::query(
-    "SELECT item_id, purpose, directive, steps, live_stage, state, changed_at FROM work_orders WHERE item_id = $1",
-  )
-  .bind(item_id)
-  .fetch_optional(&mut **tx)
-  .await?;
+  let row = sqlx::query(&format!("SELECT {ORDER_COLUMNS} FROM work_orders WHERE item_id = $1"))
+    .bind(item_id)
+    .fetch_optional(&mut **tx)
+    .await?;
   row.as_ref().map(work_order_from).transpose()
 }
 
@@ -284,7 +282,7 @@ impl Store {
       steps,
       // The mark of the stage that works on the live system is the plan's, not its words: a save that names
       // none keeps the one that stood, which is how a mark set on a saved order survives a re-save.
-      live_stage: live_stage.or(stood.map(|(_, live_stage)| live_stage).flatten()),
+      live_stage: live_stage.or(stood.and_then(|(_, live_stage)| live_stage)),
       state,
       changed_at: now,
     };

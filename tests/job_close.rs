@@ -303,20 +303,12 @@ fn told_close(
   skip_suite: Option<&str>,
   testbed: &Path,
 ) -> (Result<Vec<String>, String>, Vec<Standing>) {
-  said_close(
-    root,
-    data_root,
-    then_reason,
-    skip_suite,
-    testbed,
-    quick(),
-    &Mutex::default(),
-    &Closing::hand(),
-  )
+  said_close(root, data_root, then_reason, skip_suite, testbed, quick(), &Mutex::default())
 }
 
 // A close by `clocks`, with every standing it told; every line it says of where it stands is kept in `said` as it
-// says it.
+// says it. The hand is the close's own, the one no examination binds: a job's close, whose every commit the
+// review permitted, is driven through the binary, where the record is what the service answered.
 fn said_close(
   root: &Path,
   data_root: &Path,
@@ -325,7 +317,6 @@ fn said_close(
   testbed: &Path,
   clocks: Clocks,
   said: &Mutex<Vec<String>>,
-  closing: &Closing,
 ) -> (Result<Vec<String>, String>, Vec<Standing>) {
   let told = RefCell::new(Vec::new());
   let steps = Steps {
@@ -342,7 +333,7 @@ fn said_close(
       skip_suite: skip_suite.map(str::to_owned),
     },
     &steps,
-    closing,
+    &Closing::hand(),
     &|standing| told.borrow_mut().push(standing),
   );
 
@@ -625,7 +616,6 @@ fn a_testbed_that_knows_no_preparation_is_said_once_and_the_close_goes_on_to_its
     &testbed,
     quick(),
     &said,
-    &Closing::hand(),
   );
 
   closed.expect("the close ends at the merge on its check alone");
@@ -1319,16 +1309,7 @@ fn a_check_that_falls_silent_ends_the_close_with_its_last_line_what_ran_and_the_
     let close = scope.spawn(|| {
       let (root, data) = (closable.repo.path(), closable.data.path());
 
-      said_close(
-        root,
-        data,
-        "Land the second page",
-        None,
-        &testbed,
-        by_hand(&time),
-        &said,
-        &Closing::hand(),
-      )
+      said_close(root, data, "Land the second page", None, &testbed, by_hand(&time), &said)
     });
     // Once the close has read the check's line and its three processes stand, the silence passes at once; it
     // passes whatever came, so the close always ends.
@@ -1379,16 +1360,7 @@ fn a_check_whose_output_is_held_back_but_heard_runs_past_the_silence_and_says_wh
     let close = scope.spawn(|| {
       let (root, data) = (closable.repo.path(), closable.data.path());
 
-      said_close(
-        root,
-        data,
-        "Land the second page",
-        None,
-        &testbed,
-        by_hand(&time),
-        &said,
-        &Closing::hand(),
-      )
+      said_close(root, data, "Land the second page", None, &testbed, by_hand(&time), &said)
     });
     // Once the check has named its file and the close looks at the check, its time read from where the check
     // started, the check is touched at the start of each step and so heard through three steps of two seconds,
@@ -1575,8 +1547,9 @@ fn a_head_the_record_does_not_permute_is_refused_before_the_close_reads_a_checko
     hand: false,
   };
 
-  assert_eq!(job.refused_at("web", "bbb2").expect("another commit").contains("aaa1"), true);
-  assert_eq!(job.refused_at("web", "bbb2").expect("another commit").contains("bbb2"), true);
+  let refused = job.refused_at("web", "bbb2").expect("another commit");
+  assert!(refused.contains("aaa1"), "{refused}");
+  assert!(refused.contains("bbb2"), "{refused}");
   assert_eq!(job.refused_at("web", "aaa1"), None);
   assert!(job.refused_at("drive", "ccc3").expect("no permission").contains("item 7"));
 
