@@ -290,10 +290,11 @@ async fn work_order(State(app): State<App>, InPath(item_id): InPath<i64>) -> Ans
 
 async fn put_work_order(
   State(app): State<App>,
+  Extension(caller): Extension<Caller>,
   InPath(item_id): InPath<i64>,
   InBody(body): InBody<WorkOrderBody>,
 ) -> Answer {
-  match app.store.put_work_order(item_id, body).await? {
+  match app.store.put_work_order(item_id, body, &caller).await? {
     (order, true) => created(order),
     (order, false) => ok(order),
   }
@@ -301,10 +302,11 @@ async fn put_work_order(
 
 async fn change_work_order(
   State(app): State<App>,
+  Extension(caller): Extension<Caller>,
   InPath(item_id): InPath<i64>,
   InBody(change): InBody<WorkOrderChange>,
 ) -> Answer {
-  ok(app.store.change_work_order(item_id, change).await?)
+  ok(app.store.change_work_order(item_id, change, &caller).await?)
 }
 
 async fn add_step(

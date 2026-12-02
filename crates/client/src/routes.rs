@@ -349,7 +349,7 @@ pub fn routes() -> Vec<Route> {
           json::<WorkOrder>(200, "The work order replaced."),
           json::<WorkOrder>(201, "The work order made."),
         ],
-        &[BadRequest, NotFound],
+        &[BadRequest, NotFound, Conflict, StepsSupervisor],
       ),
     route(
       Patch,
@@ -362,7 +362,7 @@ pub fn routes() -> Vec<Route> {
       None,
       Some(referred::<WorkOrderChange>),
       vec![json::<WorkOrder>(200, "The work order changed.")],
-      &[BadRequest, NotFound, Conflict],
+      &[BadRequest, NotFound, Conflict, StepsSupervisor],
     ),
     route(
       Post,

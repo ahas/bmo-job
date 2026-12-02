@@ -12,22 +12,24 @@ use sqlx::sqlite::SqliteRow;
 use super::events::{EventKeys, emit, key_alone};
 use super::items::{find_item, item_at, item_keys};
 use super::{Store, Tx, filled, from_json, page_limit, paged, stored, to_json};
+use crate::access::Caller;
 use crate::refusal::Refusal;
 
-const TASK_COLUMNS: &str = "id, item_id, stage, title, repository, examined, state, assignee_name,                             after_item_id, after_repository, changed_at";
+const TASK_COLUMNS: &str = "id, item_id, stage, title, repository, examined, state, assignee_name, after_item_id, after_repository, changed_at";
 
 /// The work order's own columns, in the order `work_order_from` reads them.
 const ORDER_COLUMNS: &str = "item_id, purpose, directive, steps, live_stage, open, state, changed_at";
 
 /// The plan's steps whole, which the work order's answer carries on its tasks instead (docs/api.md, "Work orders
-/// and tasks"): a save rewrites the column whole, so every change of an order reads the plan it leaves alone.
+/// and tasks"): a save rewrites the column whole, so every change of an order reads the plan it leaves alone, and
+/// an item with no work order of its own has no plan at all.
 async fn steps_whole(tx: &mut Tx, item_id: i64) -> Result<Vec<Step>, Refusal> {
   let Some(raw) = sqlx::query_scalar::<_, String>("SELECT steps FROM work_orders WHERE item_id = $1")
     .bind(item_id)
     .fetch_optional(&mut **tx)
     .await?
   else {
-    return Err(Refusal::not_found(format!("The item {item_id} has no work order.")));
+    return Ok(Vec::new());
   };
   from_json(&raw)
 }
@@ -178,7 +180,7 @@ fn refuse_several_repositories(repository: &str) -> Result<(), Refusal> {
 fn refuse_unexamined_end(steps: &[Step], live_stage: Option<i64>) -> Result<(), Refusal> {
   if let Some(last) = steps.last().filter(|step| !step.examined) {
     return Err(Refusal::bad_request(format!(
-      "The plan's last step, {} ({}), is not examined, so nothing would look at the work where the plan ends.        Examine it, or end the plan at an examined step.",
+      "The plan's last step, {} ({}), is not examined, so nothing would look at the work where the plan ends. Examine it, or end the plan at an examined step.",
       steps.len(),
       last.title
     )));
@@ -189,38 +191,128 @@ fn refuse_unexamined_end(steps: &[Step], live_stage: Option<i64>) -> Result<(), 
   {
     let number = usize::try_from(live_stage.unwrap_or_default() - 1).unwrap_or_default();
     return Err(Refusal::bad_request(format!(
-      "Step {number} ({}), the step before the one that works on the live system, is not examined, so the change        would go live unexamined. Examine it.",
+      "Step {number} ({}), the step before the one that works on the live system, is not examined, so the change would go live unexamined. Examine it.",
       before.title
     )));
   }
   Ok(())
 }
 
-/// Makes the tasks match the steps: a task whose title stands among them keeps its key, state, assignee and what
-/// it waits on and takes the step's stage, repository and examination, a new step makes a waiting task, and a
-/// task whose title is gone goes.
-async fn rebuild_tasks(tx: &mut Tx, item: &Item, steps: &[Step], now: i64) -> Result<(), Refusal> {
-  // The steps are the plan its job runs in, so they stand fixed while a job holds the item (docs/api.md, "Work
-  // orders and tasks"): the same titles written again change nothing.
-  if item.state == ItemState::Leased {
-    let standing: Vec<String> = tasks_of(tx, item.id).await?.into_iter().map(|task| task.title).collect();
-    let titles: Vec<String> = steps.iter().map(|step| step.title.clone()).collect();
-
-    if standing != titles {
-      return Err(Refusal::conflict(format!(
-        "Item {}'s steps stand fixed while it is leased: they are the plan its job runs in.",
-        item.id
-      )));
-    }
-
+/// Why a plan is refused from a caller that does not supervise the work while the item is leased: the holder
+/// works in the plan it was given, so only the caller that examines the work rewrites it (docs/api.md, "Work
+/// orders and tasks"). A plan written again exactly as it stands asks for no change and is not refused.
+fn refuse_an_unsupervised_plan(
+  item: &Item,
+  caller: &Caller,
+  given: &[Step],
+  standing: &[Step],
+) -> Result<(), Refusal> {
+  if item.state != ItemState::Leased || caller.supervises || given == standing {
     return Ok(());
   }
 
+  Err(
+    Refusal::new(
+      Code::StepsSupervisor,
+      format!(
+        "Item {}'s work is under way on the plan it was given, so its steps are not this caller's to rewrite.",
+        item.id
+      ),
+    )
+    .who_may("a caller the settings mark as supervising the work")
+    .next("Add one step behind the plan, which any caller may, or leave the plan to the supervisor."),
+  )
+}
+
+/// The stage of the last step of the plan the work has reached: the highest stage of the plan holding a task
+/// that is done, skipped or current, or none where the work has reached nothing. A task standing at a stage the
+/// plan holds no step for is no step of the plan and reaches nothing.
+fn reached_through(standing: &[Task], plan: &[Step]) -> i64 {
+  let begun: HashSet<i64> = standing
+    .iter()
+    .filter(|task| task.state != TaskState::Waiting)
+    .map(|task| task.stage)
+    .collect();
+  plan
+    .iter()
+    .enumerate()
+    .map(|(place, _)| i64::try_from(place + 1).expect("a plan of usize steps counts into an i64 stage"))
+    .filter(|stage| begun.contains(stage))
+    .max()
+    .unwrap_or(0)
+}
+
+/// Why a plan is refused where it reaches past the work: while the item is leased, every step up to the last one
+/// the work has reached keeps its place, its words and its fields (docs/api.md, "Work orders and tasks"). Every
+/// step after it is not begun and is free to change.
+fn refuse_passing_a_reached_step(
+  item: &Item,
+  standing: &[Task],
+  given: &[Step],
+  plan: &[Step],
+) -> Result<(), Refusal> {
+  let reached = reached_through(standing, plan);
+
+  for stage in 1..=reached {
+    let Some(task) = standing.iter().find(|task| task.stage == stage) else {
+      continue;
+    };
+    let place = usize::try_from(stage - 1).expect("a stage counts from one");
+    let stands = |what: &str| {
+      Refusal::conflict(format!(
+        "Item {}'s step {stage} ({}) is {}, so the plan stands up to it while the item is leased. {}",
+        item.id, task.title, task.state, what
+      ))
+      .next(format!("Change the steps after stage {reached} only."))
+    };
+    match given.get(place) {
+      Some(step)
+        if step.title == task.title
+          && step.repository == task.repository
+          && step.examined == task.examined => {}
+      Some(step) => {
+        return Err(stands(&format!(
+          "The plan given would put ({}, {}) there.",
+          step.title,
+          step.repository.as_deref().unwrap_or("no repository")
+        )));
+      }
+      None => {
+        return Err(stands(&format!(
+          "The plan given holds {} step{}, ending before it.",
+          given.len(),
+          if given.len() == 1 { "" } else { "s" }
+        )));
+      }
+    }
+  }
+
+  Ok(())
+}
+
+/// Makes the tasks match the steps: a task whose title stands among them keeps its key, state, assignee and what
+/// it waits on and takes the step's stage, repository and examination, a new step makes a waiting task, and a
+/// task whose title is gone goes.
+async fn rebuild_tasks(
+  tx: &mut Tx,
+  item: &Item,
+  caller: &Caller,
+  given: &[Step],
+  standing_plan: &[Step],
+  now: i64,
+) -> Result<(), Refusal> {
   let keys = item_keys(item);
-  let standing = tasks_of(tx, item.id).await?;
-  for (place, step) in steps.iter().enumerate() {
+  let tasks = tasks_of(tx, item.id).await?;
+  // The plan its job runs in is held while a job holds the item: a leased item's steps are a supervising
+  // caller's to change, and only ahead of the work (docs/api.md, "Work orders and tasks"). Both judgements are
+  // made before anything is written, so a refused save leaves the plan and its tasks as they stood.
+  if item.state == ItemState::Leased {
+    refuse_an_unsupervised_plan(item, caller, given, standing_plan)?;
+    refuse_passing_a_reached_step(item, &tasks, given, standing_plan)?;
+  }
+  for (place, step) in given.iter().enumerate() {
     let stage = place as i64 + 1;
-    match standing.iter().find(|task| task.title == step.title) {
+    match tasks.iter().find(|task| task.title == step.title) {
       Some(task)
         if task.stage == stage && task.repository == step.repository && task.examined == step.examined => {}
       Some(task) => {
@@ -248,8 +340,8 @@ async fn rebuild_tasks(tx: &mut Tx, item: &Item, steps: &[Step], now: i64) -> Re
       }
     }
   }
-  let titles: HashSet<&str> = steps.iter().map(|step| step.title.as_str()).collect();
-  for task in standing.iter().filter(|task| !titles.contains(task.title.as_str())) {
+  let titles: HashSet<&str> = given.iter().map(|step| step.title.as_str()).collect();
+  for task in tasks.iter().filter(|task| !titles.contains(task.title.as_str())) {
     sqlx::query("DELETE FROM tasks WHERE id = $1").bind(task.id).execute(&mut **tx).await?;
     emit(tx, now, EventKind::TaskChanged.as_str(), &key_alone(task.id, Some(item.id)), &keys).await?;
   }
@@ -327,11 +419,13 @@ impl Store {
     Ok(order)
   }
 
-  /// Saves the item's work order whole; answers it and whether it is new.
+  /// Saves the item's work order whole; answers it and whether it is new. On a leased item the steps are a
+  /// supervising caller's to change, and only ahead of the work.
   pub async fn put_work_order(
     &self,
     item_id: i64,
     body: WorkOrderBody,
+    caller: &Caller,
   ) -> Result<(WorkOrder, bool), Refusal> {
     let WorkOrderBody {
       purpose,
@@ -347,6 +441,8 @@ impl Store {
     let now = self.now();
     let mut tx = self.begin().await?;
     let item = item_at(&mut tx, item_id).await?;
+    // The plan as it stands, whole, which is what a leased item's caller is asked to leave alone.
+    let standing = steps_whole(&mut tx, item_id).await?;
     let stood = find_work_order(&mut tx, item_id).await?;
     let made = stood.is_none();
     let stood = stood.map(|order| (order.state, order.live_stage));
@@ -364,17 +460,19 @@ impl Store {
       changed_at: now,
     };
     save_work_order(&mut tx, &order, &steps).await?;
-    rebuild_tasks(&mut tx, &item, &steps, now).await?;
+    rebuild_tasks(&mut tx, &item, caller, &steps, &standing, now).await?;
     emit(&mut tx, now, EventKind::WorkOrderChanged.as_str(), &order, &item_keys(&item)).await?;
     self.commit(tx).await?;
     Ok((order, made))
   }
 
-  /// Changes the item's work order, its state by the moves allowed.
+  /// Changes the item's work order, its state by the moves allowed. Its steps, on a leased item, are a
+  /// supervising caller's to change, and only ahead of the work.
   pub async fn change_work_order(
     &self,
     item_id: i64,
     change: WorkOrderChange,
+    caller: &Caller,
   ) -> Result<WorkOrder, Refusal> {
     let asked = change.steps.map(steps_taken).transpose()?;
     let open = change.open;
@@ -383,7 +481,8 @@ impl Store {
     let (item, mut order) = work_order_at(&mut tx, item_id).await?;
     // The plan whole, which the answer's titles do not carry: the save writes it again even where this change
     // leaves the steps alone.
-    let mut steps = steps_whole(&mut tx, item_id).await?;
+    let standing = steps_whole(&mut tx, item_id).await?;
+    let mut steps = standing.clone();
     if let Some(state) = change.state
       && state != order.state
     {
@@ -402,13 +501,14 @@ impl Store {
       refuse_unexamined_end(&given, order.live_stage)?;
       steps = given;
       order.steps = steps.iter().map(|step| step.title.clone()).collect();
-      rebuild_tasks(&mut tx, &item, &steps, now).await?;
+      rebuild_tasks(&mut tx, &item, caller, &steps, &standing, now).await?;
     }
     if let Some(open) = open {
       order.open = open;
     }
-    // The mark is the plan's, not its words, so it moves while the item is leased, where a change of the steps
-    // would not: it is how a plan written without one takes it, and how one written with it loses it.
+    // The mark is the plan's, not its words, so any caller moves it at any time, while its steps move only ahead
+    // of the work and from a supervising caller: it is how a plan written without one takes it, and how one
+    // written with it loses it.
     if let Some(live_stage) = change.live_stage {
       refuse_live_stage(&steps, live_stage)?;
       refuse_unexamined_end(&steps, live_stage)?;

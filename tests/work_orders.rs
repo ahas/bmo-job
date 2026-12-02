@@ -290,10 +290,11 @@ async fn a_step_is_added_behind_a_leased_item_s_plan() {
     .put_work_order(item.id, &body(&["investigate", "implement", "lexer"]))
     .await
     .expect("the same steps again, the added one among them");
-  client
+  let refused = client
     .put_work_order(item.id, &body(&["investigate", "implement"]))
     .await
-    .expect_err("the steps stand fixed while leased");
+    .expect_err("a holder does not rewrite the plan its own lease runs on");
+  assert_eq!((refused.code(), refused.status()), (Some("steps-supervisor"), Some(403)));
   assert_eq!(
     client.work_order(item.id).await.expect("read").steps,
     ["investigate", "implement", "lexer"]
@@ -764,12 +765,12 @@ async fn a_leased_item_takes_and_loses_its_live_mark() {
     .expect("the plan is saved before the job takes it");
   lease(&service, "build", item.id).await;
 
-  // The steps stand fixed under a lease: they are the plan the running job works in.
+  // The plan is a supervising caller's to change while the lease stands: the holder's own save of it is refused.
   let held = client
     .put_work_order(item.id, &body(&["Investigate", "Implement", "Verify"]))
     .await
-    .expect_err("the steps are held");
-  assert_eq!(held.code(), Some("conflict"));
+    .expect_err("the steps are the supervisor's");
+  assert_eq!(held.code(), Some("steps-supervisor"));
 
   // The mark is not the plan's words, so a supervisor sets it on a work order its own job is running, which is
   // how a plan written before the shape was known takes one and how it loses it again.
@@ -782,4 +783,265 @@ async fn a_leased_item_takes_and_loses_its_live_mark() {
 
   client.change_work_order(item.id, &mark(None)).await.expect("the mark is cleared");
   assert_eq!(client.work_order(item.id).await.expect("read").live_stage, None);
+}
+
+/// The plan whole, each step as an object of its words, its repository and its examination.
+fn written(steps: &[GivenStep]) -> WorkOrderBody {
+  WorkOrderBody {
+    steps: steps.to_vec(),
+    ..body(&[])
+  }
+}
+
+/// Says where the work has reached by moving the task of one step.
+async fn reach(service: &Service, item_id: i64, task: &Task, state: TaskState) {
+  service
+    .client()
+    .change_task(
+      item_id,
+      task.id,
+      &TaskChange {
+        state: Some(state),
+        ..TaskChange::default()
+      },
+    )
+    .await
+    .expect("the task is moved");
+}
+
+#[tokio::test]
+async fn a_supervisor_splits_the_steps_ahead_of_the_work_while_the_item_is_leased() {
+  let service = Service::start().await;
+  let client = service.client();
+  let supervisor = service.supervisor();
+  let item = service.open_item("build", "parser").await;
+  supervisor
+    .put_work_order(
+      item.id,
+      &written(&[
+        whole("investigate", Some("web"), true),
+        whole("implement", Some("web"), true),
+        whole("release", None, true),
+      ]),
+    )
+    .await
+    .expect("the plan is saved before the job takes it");
+  lease(&service, "build", item.id).await;
+
+  let tasks = client.tasks(item.id, &TaskQuery::default()).await.expect("listed").items;
+  reach(&service, item.id, &tasks[0], TaskState::Done).await;
+  reach(&service, item.id, &tasks[1], TaskState::Current).await;
+  let tasks = client.tasks(item.id, &TaskQuery::default()).await.expect("listed").items;
+  let (investigate, implement) = (tasks[0].clone(), tasks[1].clone());
+
+  // The work stands at stage 2, so the plan up to it is the plan the job runs in and every step after it is free
+  // to be cut up, with the plan's two marks written in the same save (docs/api.md, "Work orders and tasks").
+  let saved = supervisor
+    .put_work_order(
+      item.id,
+      &WorkOrderBody {
+        open: true,
+        live_stage: Some(5),
+        steps: vec![
+          whole("investigate", Some("web"), true),
+          whole("implement", Some("web"), true),
+          whole("test the parser", Some("web"), false),
+          whole("review the change", Some("api"), true),
+          whole("ship it", Some("api"), true),
+        ],
+        ..body(&[])
+      },
+    )
+    .await
+    .expect("the steps ahead of the work change, and its marks with them");
+  assert!(saved.open, "the plan says steps are still to come");
+  assert_eq!(saved.live_stage, Some(5));
+  assert_eq!(
+    saved.steps,
+    ["investigate", "implement", "test the parser", "review the change", "ship it"]
+  );
+
+  let tasks = client.tasks(item.id, &TaskQuery::default()).await.expect("listed").items;
+  assert_eq!(
+    titles(&tasks),
+    [
+      (1, "investigate"),
+      (2, "implement"),
+      (3, "test the parser"),
+      (4, "review the change"),
+      (5, "ship it")
+    ]
+  );
+  assert_eq!(tasks[0], investigate, "the step the work passed keeps its task whole");
+  assert_eq!(tasks[1], implement, "the step the work stands on keeps its task whole");
+  assert_eq!(marks(&tasks[2]), (Some("web"), false), "a step that runs straight on");
+  assert_eq!(marks(&tasks[4]), (Some("api"), true));
+  assert_eq!(client.work_order(item.id).await.expect("read").steps.len(), 5);
+}
+
+#[tokio::test]
+async fn a_plan_change_that_passes_the_step_the_work_reached_names_that_step() {
+  let service = Service::start().await;
+  let client = service.client();
+  let supervisor = service.supervisor();
+  let item = service.open_item("build", "parser").await;
+  supervisor
+    .put_work_order(
+      item.id,
+      &written(&[
+        whole("design", Some("web"), true),
+        whole("build", Some("web"), true),
+        whole("check", Some("web"), true),
+      ]),
+    )
+    .await
+    .expect("the plan is saved");
+  lease(&service, "build", item.id).await;
+  let tasks = client.tasks(item.id, &TaskQuery::default()).await.expect("listed").items;
+  reach(&service, item.id, &tasks[1], TaskState::Current).await;
+
+  // The words of the step the work stands on.
+  let rewritten = supervisor
+    .put_work_order(
+      item.id,
+      &written(&[
+        whole("design", Some("web"), true),
+        whole("build it fast", Some("web"), true),
+        whole("check", Some("web"), true),
+      ]),
+    )
+    .await
+    .expect_err("the step the work reached keeps its words");
+  assert_eq!((rewritten.code(), rewritten.status()), (Some("conflict"), Some(409)));
+  assert!(
+    rewritten
+      .refusal()
+      .is_some_and(|refusal| refusal.error.contains("step 2") && refusal.error.contains("build")),
+    "the refusal names the step"
+  );
+
+  // A field of it, which is the repository the examined work already stands on.
+  let refielded = supervisor
+    .put_work_order(
+      item.id,
+      &written(&[
+        whole("design", Some("web"), true),
+        whole("build", Some("api"), true),
+        whole("check", Some("web"), true),
+      ]),
+    )
+    .await
+    .expect_err("the step the work reached keeps its repository");
+  assert_eq!(refielded.code(), Some("conflict"));
+
+  // A plan ending before it, which would take the step the work stands on out of the plan.
+  let shortened = supervisor
+    .put_work_order(item.id, &written(&[whole("design", Some("web"), true)]))
+    .await
+    .expect_err("the plan cannot end behind the work");
+  assert_eq!(shortened.code(), Some("conflict"));
+
+  // Nothing of the three was written, and the steps ahead of the work are still the supervisor's to change.
+  assert_eq!(client.work_order(item.id).await.expect("read").steps, ["design", "build", "check"]);
+  supervisor
+    .put_work_order(
+      item.id,
+      &written(&[
+        whole("design", Some("web"), true),
+        whole("build", Some("web"), true),
+        whole("test the parser", Some("web"), true),
+      ]),
+    )
+    .await
+    .expect("the step ahead of the work is taken out and another put in its place");
+  let tasks = client.tasks(item.id, &TaskQuery::default()).await.expect("listed").items;
+  assert_eq!(titles(&tasks), [(1, "design"), (2, "build"), (3, "test the parser")]);
+  assert_eq!(tasks[1].state, TaskState::Current, "the task the work stands on is the same one");
+}
+
+#[tokio::test]
+async fn a_worker_leaves_a_leased_plan_to_its_supervisor() {
+  let service = Service::start().await;
+  let client = service.client();
+  let item = service.open_item("build", "parser").await;
+  client
+    .put_work_order(item.id, &body(&["read", "build", "ship"]))
+    .await
+    .expect("the plan is saved");
+  lease(&service, "build", item.id).await;
+
+  // The tail of an unbegun plan is as much the supervisor's as any other part of it.
+  let refused = client
+    .put_work_order(item.id, &body(&["read", "build", "ship", "polish"]))
+    .await
+    .expect_err("no worker rewrites the plan of leased work");
+  assert_eq!((refused.code(), refused.status()), (Some("steps-supervisor"), Some(403)));
+  assert!(
+    refused
+      .refusal()
+      .and_then(|refusal| refusal.next.as_deref())
+      .is_some_and(|next| next.contains("behind the plan")),
+    "the refusal says the way on"
+  );
+
+  // The plan written again exactly as it stands is no change and goes through, with every other field.
+  let stood = client
+    .put_work_order(
+      item.id,
+      &WorkOrderBody {
+        purpose: "the parser, in whole".to_owned(),
+        ..body(&["read", "build", "ship"])
+      },
+    )
+    .await
+    .expect("written as it stands");
+  assert_eq!((stood.purpose.as_str(), stood.steps.len()), ("the parser, in whole", 3));
+
+  // A patch of the steps is refused alike, while a patch of any other field is not.
+  let patched = client
+    .change_work_order(
+      item.id,
+      &WorkOrderChange {
+        steps: Some(vec![GivenStep::from("read"), GivenStep::from("build tests")]),
+        ..WorkOrderChange::default()
+      },
+    )
+    .await
+    .expect_err("a patch is no way round the rule");
+  assert_eq!(patched.code(), Some("steps-supervisor"));
+  let worded = client
+    .change_work_order(
+      item.id,
+      &WorkOrderChange {
+        directive: Some("write it, then test it".to_owned()),
+        ..WorkOrderChange::default()
+      },
+    )
+    .await
+    .expect("the directive moves");
+  assert_eq!(worded.directive, "write it, then test it");
+
+  // The supervisor rewrites the whole of an unbegun plan, and the worker still adds one step behind the plan.
+  service
+    .supervisor()
+    .change_work_order(
+      item.id,
+      &WorkOrderChange {
+        steps: Some(vec![
+          GivenStep::from("read the parser"),
+          GivenStep::from("build it"),
+          GivenStep::from("ship it"),
+        ]),
+        open: Some(true),
+        ..WorkOrderChange::default()
+      },
+    )
+    .await
+    .expect("the plan is rewritten ahead of the work");
+  let added = client.add_step(item.id, &step("package it")).await.expect("added behind the plan");
+  assert_eq!(
+    client.work_order(item.id).await.expect("read").steps,
+    ["read the parser", "build it", "ship it", "package it"]
+  );
+  assert_eq!((added.stage, added.title.as_str()), (4, "package it"));
 }

@@ -428,9 +428,19 @@ An item has at most one work order: `itemId`, `purpose`, `directive`, `steps` (t
   so a list written twice makes its tasks once. A task whose title stands among the new steps keeps its key,
   state, assignee and `after` and takes the new step's stage, `repository` and `examined`; a step with no such
   task makes a new `waiting` one; a task whose title is gone is removed.
-- **The steps stand fixed while the item is leased.** The steps are the plan its job runs in, so a `PUT` or a
-  `PATCH` that would change them while the item is `leased` is answered 409 `conflict`, nothing written; the
-  same steps written again change nothing and are taken, as is every other field.
+- **The plan changes ahead of the work while the item is leased.** The work has reached a step once its task is
+  `done`, `skipped` or `current`, and every step up to the last one the work has reached is the plan the job runs
+  in: it keeps its place, its words, its `repository` and its `examined`. A `PUT` or a `PATCH` of the steps that
+  would give a step the work has reached another place or another field, take one out, or end the plan before it,
+  is answered 409 `conflict` naming that step, nothing written. Every step after the last one reached is not
+  begun: it may be changed, moved, added to or taken out, with `open` and `liveStage` written in the same save,
+  which is how a plan is cut into smaller pieces or its later stages rethought while its work runs. Steps written
+  again as they stand change nothing and are taken, as is every other field.
+- **A leased item's plan is the supervisor's to change.** Only a caller the settings mark as supervising the work
+  (Access) writes the steps of a `leased` item. The holder works in the plan it was given and does not rewrite
+  it, so a plan written otherwise than as it stands, from a caller that does not supervise, is answered 403
+  `steps-supervisor`, `next` saying to add one step behind the plan instead. A caller that does not supervise
+  writes a leased item's plan exactly as it stands, and every other field of it as it likes.
 - **A step is added behind the plan at any time, a leased item's included.** `POST
   /items/{itemId}/work-order/steps` puts one step after the last: `title` required, `repository`, `examined` and
   `after` optional, each as any other step carries it. The plan
@@ -456,8 +466,8 @@ An item has at most one work order: `itemId`, `purpose`, `directive`, `steps` (t
 | Method and path | Does |
 |---|---|
 | `GET /items/{itemId}/work-order` | The work order |
-| `PUT /items/{itemId}/work-order` | Saves the work order whole: `purpose`, `directive` and `steps` required, `state`, `liveStage` and `open` optional (the standing state, or `draft` for a new one; the stage that first works on the live system, or the mark that stood where none is named — a `PATCH` is what clears one; whether the plan is finished with, or finished where none is named). A step is a line or an object of `title`, `repository` and `examined`. Answers 201 when it is new, 200 when it replaces one |
-| `PATCH /items/{itemId}/work-order` | Changes it as a merge patch: `state`, `purpose`, `directive`, `steps`, `open`, `liveStage` (a null clears the mark, and it changes while the item is leased, where a change of `steps` would not) |
+| `PUT /items/{itemId}/work-order` | Saves the work order whole: `purpose`, `directive` and `steps` required, `state`, `liveStage` and `open` optional (the standing state, or `draft` for a new one; the stage that first works on the live system, or the mark that stood where none is named — a `PATCH` is what clears one; whether the plan is finished with, or finished where none is named). A step is a line or an object of `title`, `repository` and `examined`. On a `leased` item its steps are a supervising caller's to change, and only ahead of the work: 403 `steps-supervisor` from a caller that does not supervise, 409 `conflict` naming a step the work has reached. Answers 201 when it is new, 200 when it replaces one |
+| `PATCH /items/{itemId}/work-order` | Changes it as a merge patch: `state`, `purpose`, `directive`, `steps`, `open`, `liveStage` (a null clears the mark; the mark moves while the item is leased, and so do `steps`, from a supervising caller and only ahead of the work, the same refusals as a `PUT`) |
 | `POST /items/{itemId}/work-order/steps` | Adds one step behind the plan: `title`, and optionally `repository`, `examined`, `after` and `standing` (above). Answers 201 and the step's task |
 | `GET /items/{itemId}/work-order/tasks` | Its tasks, by stage and then key; `current=true` for the stage under way alone |
 | `GET /items/{itemId}/work-order/tasks/{taskId}` | One task |

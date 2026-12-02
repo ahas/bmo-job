@@ -93,7 +93,8 @@ pub struct CallerSettings {
   /// Whether the caller is an approver, whose approval opens a draft.
   #[serde(default)]
   pub approves: bool,
-  /// Whether the caller supervises the work, settling a question put to the supervisor or putting it to a person.
+  /// Whether the caller supervises the work: it settles a question put to the supervisor or puts one to a
+  /// person, permits a merge, and changes a leased item's plan ahead of the work.
   #[serde(default)]
   pub supervises: bool,
 }

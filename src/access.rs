@@ -12,8 +12,8 @@ pub struct Caller {
   pub name: Option<String>,
   /// Whether the caller is an approver, whose approval opens a draft.
   pub approves: bool,
-  /// Whether the caller supervises the work: it alone settles a question put to the supervisor, or puts one to a
-  /// person.
+  /// Whether the caller supervises the work: it alone settles a question put to the supervisor or puts one to a
+  /// person, permits a merge and makes a close of its own, and changes a leased item's plan ahead of the work.
   pub supervises: bool,
 }
 
