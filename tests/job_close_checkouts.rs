@@ -12,10 +12,10 @@ use std::time::Duration;
 
 use bmo_job::close_watch::Running;
 use bmo_job::job_close::{
-  Checkouts, JobCloseArgs, Standing, Steps, checkout_roots, close_checkouts, standing_labels,
-  standings_labels, waiting_commits,
+  Checkouts, Closing, JobCloseArgs, Standing, Steps, checkout_roots, close_checkouts, moves_of,
+  waiting_commits,
 };
-use bmo_job_client::{ItemChange, Labels, NewItem};
+use bmo_job_client::{Close, CloseMove, ClosePhase, ClosesMove, ItemChange, NewItem};
 
 use crate::job_close::{
   FOREIGN, Started, commit, executable, git, held_lines, init, main_of, quick, record_at, remote_for, soon,
@@ -226,19 +226,46 @@ fn said_close_of(
       skip_suite: None,
     },
     &steps,
+    &Closing::hand(),
     &|standings| told.borrow_mut().push(standings.to_vec()),
   );
 
   (closed, told.into_inner())
 }
 
-// The commits an item waits on once every standing told is written on it, as the close's item writes them.
-fn waiting_after(told: &Told) -> BTreeMap<String, String> {
-  let labels = told
-    .iter()
-    .fold(Labels::default(), |labels, standings| standings_labels(&labels, standings));
+// Where an item's record stands once every standing the close told is applied to it, and the commits it then
+// waits on: the same entry per repository the service keeps, written again or taken back as the close moves it.
+// One move of an item's record, naming a repository, a phase and the commit it stands at.
+fn closed_at(repository: &str, phase: ClosePhase, commit: Option<&str>) -> CloseMove {
+  CloseMove {
+    repository: Some(repository.to_owned()),
+    phase: Some(phase),
+    commit: commit.map(str::to_owned),
+  }
+}
 
-  waiting_commits(&labels)
+fn stood_after(told: &Told) -> Vec<Close> {
+  let mut record: Vec<Close> = Vec::new();
+
+  for standings in told {
+    for asked in moves_of(standings) {
+      record.retain(|entry| entry.repository != asked.repository);
+
+      if let Some(phase) = asked.phase {
+        record.push(Close {
+          repository: asked.repository,
+          phase,
+          commit: asked.commit,
+        });
+      }
+    }
+  }
+
+  record
+}
+
+fn waiting_after(told: &Told) -> BTreeMap<String, String> {
+  waiting_commits(&stood_after(told))
 }
 
 fn top(checkout: &Repo) -> String {
@@ -351,7 +378,7 @@ fn a_check_that_fails_pushes_nothing_takes_the_pairs_off_and_names_the_failed_re
     told,
     vec![
       vec![standing("the-consumer", Standing::Testing), standing("the-base", Standing::Testing)],
-      vec![standing("the-consumer", Standing::Off), standing("the-base", Standing::Off)],
+      vec![standing("the-consumer", Standing::GivenUp), standing("the-base", Standing::GivenUp)],
     ]
   );
   assert_eq!(main_of(consumer.remote.path()), consumer.base);
@@ -387,7 +414,7 @@ fn a_refused_second_push_leaves_the_first_on_main_and_a_second_run_closes_the_re
     vec![
       vec![standing("the-web", Standing::Testing), standing("the-api", Standing::Testing)],
       vec![standing("the-web", Standing::WaitingBatch(web.head.clone()))],
-      vec![standing("the-api", Standing::Off)],
+      vec![standing("the-api", Standing::GivenUp)],
     ]
   );
 
@@ -561,20 +588,28 @@ async fn the_binary_closes_the_checkouts_the_item_does_not_name_as_waiting_and_a
   let api = repo("the-api", true, &[]);
 
   git(web.repo.path(), &["push", "-q", "origin", "HEAD:refs/heads/main"]);
-  client
-    .change_item(
+  let hand = service.supervisor();
+
+  // An earlier close, made by a hand no review binds, left the web's commit waiting on main; the review has
+  // since permitted the api's commit, which is the only way a job's own close comes to merge anything.
+  hand
+    .move_closes(
       item,
-      &ItemChange {
-        labels: Some(standing_labels(
-          &Labels::default(),
-          "the-web",
-          &Standing::WaitingBatch(web.head.clone()),
-        )),
-        ..ItemChange::default()
+      &ClosesMove {
+        closes: vec![closed_at("the-web", ClosePhase::WaitingBatch, Some(&web.head))],
       },
     )
     .await
-    .expect("the earlier close's pair");
+    .expect("the earlier close's entry");
+  hand
+    .move_closes(
+      item,
+      &ClosesMove {
+        closes: vec![closed_at("the-api", ClosePhase::Open, Some(&api.head))],
+      },
+    )
+    .await
+    .expect("the permitted commit");
 
   let hold = tools.path().join("hold");
   let pids = tools.path().join("stand-in-pids");
@@ -598,6 +633,10 @@ async fn the_binary_closes_the_checkouts_the_item_does_not_name_as_waiting_and_a
       .current_dir(data.path())
       .env("BMO_JOB_URL", &service.url)
       .env("BMO_JOB_TOKEN", crate::support::TOKEN)
+      // The runner's mark: the close is a job's own, so the shared caller makes it and the review binds it.
+      .env("BMO_TASK_LOCKED", "1")
+      .env_remove("BMO_JOB_CHAT_TOKEN")
+      .env_remove("BMO_JOB_CHAT_TOKEN_FILE")
       .env("BMO_DATA_DIR", data.path())
       .env("PATH", &path)
       .stdin(Stdio::null())
@@ -619,9 +658,24 @@ async fn the_binary_closes_the_checkouts_the_item_does_not_name_as_waiting_and_a
   }
   assert!(!started.pids().is_empty(), "the check started");
 
-  let tested = client.item(item).await.expect("the item").labels;
+  let tested = client.item(item).await.expect("the item").close_record;
 
-  assert_eq!(tested.get("close-phase:the-api").map(String::as_str), Some("testing"), "{tested:?}");
+  assert_eq!(
+    tested,
+    vec![
+      Close {
+        repository: Some("the-web".to_owned()),
+        phase: ClosePhase::WaitingBatch,
+        commit: Some(web.head.clone()),
+      },
+      Close {
+        repository: Some("the-api".to_owned()),
+        phase: ClosePhase::Testing,
+        commit: Some(api.head.clone()),
+      },
+    ],
+    "{tested:?}"
+  );
 
   // SAFETY: a TERM to the close this test started.
   unsafe { libc::kill(stopped.id().expect("the close's process") as i32, libc::SIGTERM) };
@@ -639,10 +693,25 @@ async fn the_binary_closes_the_checkouts_the_item_does_not_name_as_waiting_and_a
   );
   assert!(soon(|| started.all_gone()), "nothing the check started is left running");
 
-  let after_stop = client.item(item).await.expect("the item").labels;
+  let after_stop = client.item(item).await.expect("the item").close_record;
 
-  assert!(!after_stop.contains_key("close-phase:the-api"), "{after_stop:?}");
-  assert_eq!(after_stop.get("close-commit:the-web"), Some(&web.head), "{after_stop:?}");
+  assert_eq!(
+    after_stop,
+    vec![
+      Close {
+        repository: Some("the-web".to_owned()),
+        phase: ClosePhase::WaitingBatch,
+        commit: Some(web.head.clone()),
+      },
+      // Given up before it merged: the permission the review gave stands, so the same commit closes again.
+      Close {
+        repository: Some("the-api".to_owned()),
+        phase: ClosePhase::Open,
+        commit: Some(api.head.clone()),
+      },
+    ],
+    "{after_stop:?}"
+  );
   assert_eq!(main_of(api.remote.path()), api.base);
 
   fs::remove_file(&hold).expect("the check let go");
@@ -672,7 +741,7 @@ async fn the_binary_closes_the_checkouts_the_item_does_not_name_as_waiting_and_a
   );
   assert_eq!(main_of(api.remote.path()), api.head);
   assert_eq!(
-    waiting_commits(&client.item(item).await.expect("the item").labels),
+    waiting_commits(&client.item(item).await.expect("the item").close_record),
     BTreeMap::from([("the-api".to_owned(), api.head.clone()), ("the-web".to_owned(), web.head.clone())])
   );
 }

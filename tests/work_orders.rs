@@ -55,6 +55,7 @@ fn body(steps: &[&str]) -> WorkOrderBody {
     purpose: "ship the parser".to_owned(),
     directive: "write it, then test it".to_owned(),
     steps: steps.iter().map(|step| (*step).to_owned()).collect(),
+    live_stage: None,
     state: None,
   }
 }

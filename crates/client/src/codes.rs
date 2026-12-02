@@ -40,6 +40,8 @@ pub enum Code {
   ReasonWithoutHold,
   StandingRequired,
   RecordKept,
+  CloseOrdered,
+  CloseSupervisor,
   Failed,
 }
 
@@ -65,6 +67,8 @@ impl Code {
       Self::ReasonWithoutHold => "reason_without_hold",
       Self::StandingRequired => "standing_required",
       Self::RecordKept => "record-kept",
+      Self::CloseOrdered => "close-ordered",
+      Self::CloseSupervisor => "close-supervisor",
       Self::Failed => "failed",
     }
   }
@@ -74,9 +78,9 @@ impl Code {
     match self {
       Self::BadRequest | Self::ReasonRequired | Self::ReasonWithoutHold => 400,
       Self::Unauthorized => 401,
-      Self::NotTheAddressee => 403,
+      Self::NotTheAddressee | Self::CloseSupervisor => 403,
       Self::NoRoute | Self::NotFound => 404,
-      Self::Conflict | Self::ItemFrozen => 409,
+      Self::Conflict | Self::ItemFrozen | Self::CloseOrdered => 409,
       Self::Gone => 410,
       Self::UnknownItem
       | Self::NotAChoice

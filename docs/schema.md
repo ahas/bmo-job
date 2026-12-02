@@ -2,7 +2,7 @@
 
 The service keeps everything it holds in one SQLite database, the one `[database] url` names (docs/settings.md).
 The schema starts at the 1.0.0 baseline, version 9, and each step since raises its version by one; the
-current version is 12. The database's own user version records the version it holds. The first time the
+current version is 13. The database's own user version records the version it holds. The first time the
 service opens a database with no tables it makes every table of the baseline and takes every step after it.
 A database at the baseline or a step past it takes the steps it lacks when the service opens it, each adding
 what it adds and keeping every row; an install from before 1.0.0 at its last release holds the baseline
@@ -14,14 +14,15 @@ before 1.0.0 brings it up first. One of a later version than the current is refu
 | 10 | A task's `after`, the item and the repository it waits on, null on every task standing then |
 | 11 | A queue's `last_hold_id`, the last key it gave a hold, 0 on every queue standing then |
 | 12 | A question's `supervisor_only`, whether the supervisor alone answers it, false on every question standing then |
+| 13 | An item's `close_record`, where its closes stand, and a work order's `live_stage`, the first stage that works on the live system. An item standing then with a close written in its labels takes a record of the same closes, its `close-phase` and `close-commit` labels taken back as the record is made; a work order standing then is marked at no stage |
 
 ## The rules of every table
 
 - **The database gives a member its key,** never handing out the same number twice, even after the member
   goes.
 - **A time is epoch milliseconds,** and a yes-or-no is `0` or `1`.
-- **Lists and maps are JSON text:** labels, approvals, steps, holds, choices, recommendation, what a
-  subscription matches, what a lease holds fixed, and a label key's values.
+- **Lists and maps are JSON text:** labels, approvals, steps, holds, choices, recommendation, where an item's
+  closes stand, what a subscription matches, what a lease holds fixed, and a label key's values.
 - **No foreign keys.** A row names another by its key, and the code that writes it keeps the reference.
 - **One connection writes.** Every change runs alone in one transaction, with the events it tells, so a lease
   raced for by several holders goes to one.
@@ -30,11 +31,11 @@ before 1.0.0 brings it up first. One of a later version than the current is refu
 
 | Table | One row is |
 |---|---|
-| `items` | An item: its words, state, queue and place there, the names and scope the caller gave, its labels, approvals, merge, the item it was raised from, standing lease, the reason, caller and time of its hold while it is held, and the reason, caller and time of its notices switched off while they are |
+| `items` | An item: its words, state, queue and place there, the names and scope the caller gave, its labels, approvals, where its closes stand, merge, the item it was raised from, standing lease, the reason, caller and time of its hold while it is held, and the reason, caller and time of its notices switched off while they are |
 | `notes` | A note on an item |
 | `reports` | A report on an item |
 | `reviews` | An entry of an item's review: the run it examines, its stage and round, its kind, words and labels |
-| `work_orders` | An item's work order, keyed by the item |
+| `work_orders` | An item's work order, keyed by the item: its purpose and directive, its steps, the first stage that works on the live system where one does, and its state |
 | `tasks` | A task of a work order: its stage, title, state and assignee, and the item and repository its step waits on, both null where it waits on none |
 | `queues` | A queue by its name: its state, its holds, each under its key, and the last key it gave a hold |
 | `leases` | A lease, standing or ended, the caller whose token took it, and what of its item it holds fixed; an ended one is kept so its key is answered `gone` |

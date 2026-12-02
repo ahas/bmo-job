@@ -10,11 +10,20 @@ use bmo_job::todo_cli::{
   AddArgs, NextArgs, STANDING_STEP, StopHereArgs, TodoArgs, add, close, next, stop_here,
 };
 use bmo_job_client::{
-  ItemChange, ItemState, LeaseAsk, LeaseWait, NewItem, NewReview, PageQuery, ReportKind, ReviewKind, Task,
-  TaskAfter, TaskQuery, TaskState, WorkOrderBody,
+  Close, ClosePhase, ItemChange, ItemState, LeaseAsk, LeaseWait, NewItem, NewReview, PageQuery, ReportKind,
+  ReviewKind, Task, TaskAfter, TaskQuery, TaskState, WorkOrderBody,
 };
 
 use support::Service;
+
+// One entry of an item's record of closes.
+fn closed(repository: &str, phase: ClosePhase, commit: Option<&str>) -> Close {
+  Close {
+    repository: Some(repository.to_owned()),
+    phase,
+    commit: commit.map(str::to_owned),
+  }
+}
 
 #[tokio::test]
 async fn a_closing_leaves_its_reports_and_moves_no_state() {
@@ -118,11 +127,14 @@ async fn each_repository_s_close_is_written_on_the_item_and_a_closing_names_ever
     .unwrap()
     .expect("the item is leased");
 
-  write_standing(&client, item.id, "web", &Standing::Testing).await.unwrap();
+  // A hand close, made by the caller that examines the work: it permits itself, so the record moves at once.
+  let hand = service.supervisor();
+
+  write_standing(&hand, item.id, "web", &Standing::Testing).await.unwrap();
 
   let testing = client.item(item.id).await.unwrap();
 
-  assert_eq!(testing.labels.get("close-phase:web").map(String::as_str), Some("testing"));
+  assert_eq!(testing.close_record, vec![closed("web", ClosePhase::Testing, None)]);
   assert_eq!(
     testing.labels.get("lane").map(String::as_str),
     Some("todo"),
@@ -130,17 +142,17 @@ async fn each_repository_s_close_is_written_on_the_item_and_a_closing_names_ever
   );
   assert_eq!(waiting_commit(&testing), None);
 
-  write_standing(&client, item.id, "web", &Standing::WaitingBatch("0123abcd".to_owned()))
+  write_standing(&hand, item.id, "web", &Standing::WaitingBatch("0123abcd".to_owned()))
     .await
     .unwrap();
-  write_standing(&client, item.id, "drive", &Standing::WaitingBatch("4567ef01".to_owned()))
+  write_standing(&hand, item.id, "drive", &Standing::WaitingBatch("4567ef01".to_owned()))
     .await
     .unwrap();
 
   let waiting = client.item(item.id).await.unwrap();
 
   assert_eq!(
-    waiting_commits(&waiting.labels),
+    waiting_commits(&waiting.close_record),
     BTreeMap::from([
       ("drive".to_owned(), "4567ef01".to_owned()),
       ("web".to_owned(), "0123abcd".to_owned())
@@ -179,8 +191,8 @@ async fn each_repository_s_close_is_written_on_the_item_and_a_closing_names_ever
   assert_eq!(kept.state, ItemState::Leased, "it is done once its commits are live");
   assert_eq!(client.reports(item.id, &PageQuery::default()).await.unwrap().items.len(), 1);
 
-  write_standing(&client, item.id, "drive", &Standing::Off).await.unwrap();
-  write_standing(&client, item.id, "web", &Standing::Off).await.unwrap();
+  write_standing(&hand, item.id, "drive", &Standing::Off).await.unwrap();
+  write_standing(&hand, item.id, "web", &Standing::Off).await.unwrap();
 
   let off = client.item(item.id).await.unwrap();
 
@@ -552,6 +564,7 @@ async fn a_leased_item_s_steps_stand_fixed() {
     purpose: "the parser".to_owned(),
     directive: "build it".to_owned(),
     steps: steps.iter().map(|step| (*step).to_owned()).collect(),
+    live_stage: None,
     state: None,
   };
 

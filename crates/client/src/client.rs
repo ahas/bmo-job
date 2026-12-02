@@ -12,7 +12,7 @@ use url::Url;
 use crate::codes::ErrorBody;
 use crate::events::{Event, EventQuery, NewEvent};
 use crate::health::Health;
-use crate::items::{Item, ItemChange, ItemQuery, ItemsRelabel, ItemsRelabeled, NewItem};
+use crate::items::{Close, ClosesMove, Item, ItemChange, ItemQuery, ItemsRelabel, ItemsRelabeled, NewItem};
 use crate::label_values::{LabelValues, LabelValuesBody, LabelValuesQuery};
 use crate::leases::{Lease, LeaseAsk, LeaseQuery, LeaseRenewal, LeaseWait};
 use crate::notes::{NewNote, Note, WaitQuery};
@@ -218,6 +218,17 @@ impl JobClient {
   /// Changes an item.
   pub async fn change_item(&self, item_id: i64, change: &ItemChange) -> Result<Item, ClientFailure> {
     answer(self.patch(&["items", &item_id.to_string()]).json(change)).await
+  }
+
+  /// Where an item's closes stand.
+  pub async fn closes(&self, item_id: i64) -> Result<Vec<Close>, ClientFailure> {
+    answer(self.get(&["items", &item_id.to_string(), "closes"])).await
+  }
+
+  /// Moves an item's closes, each repository's in the order the change goes live, and answers the record as it
+  /// now stands (docs/api.md, "Where its closes stand").
+  pub async fn move_closes(&self, item_id: i64, moves: &ClosesMove) -> Result<Vec<Close>, ClientFailure> {
+    answer(self.post(&["items", &item_id.to_string(), "closes"]).json(moves)).await
   }
 
   /// Every label key's list of values, in key order.

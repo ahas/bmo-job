@@ -17,12 +17,32 @@ use crate::refusal::Refusal;
 const TASK_COLUMNS: &str =
   "id, item_id, stage, title, state, assignee_name, after_item_id, after_repository, changed_at";
 
+/// The work order's own columns, in the order `work_order_from` reads them.
+const ORDER_COLUMNS: &str = "item_id, purpose, directive, steps, live_stage, state, changed_at";
+
+/// Why a mark of the first stage that works on the live system is refused: it names a stage the plan holds no
+/// step for (docs/api.md, "Work orders and tasks").
+fn refuse_live_stage(steps: &[String], live_stage: Option<i64>) -> Result<(), Refusal> {
+  let Some(stage) = live_stage else { return Ok(()) };
+
+  if stage < 1 || stage as u64 > steps.len() as u64 {
+    return Err(Refusal::bad_request(format!(
+      "The plan holds {} step{}, so no stage {stage} of it works on the live system.",
+      steps.len(),
+      if steps.len() == 1 { "" } else { "s" }
+    )));
+  }
+
+  Ok(())
+}
+
 fn work_order_from(row: &SqliteRow) -> Result<WorkOrder, Refusal> {
   Ok(WorkOrder {
     item_id: row.try_get("item_id")?,
     purpose: row.try_get("purpose")?,
     directive: row.try_get("directive")?,
     steps: from_json(row.try_get::<&str, _>("steps")?)?,
+    live_stage: row.try_get("live_stage")?,
     state: stored(row.try_get("state")?, WorkOrderState::parse)?,
     changed_at: row.try_get("changed_at")?,
   })
@@ -71,7 +91,7 @@ async fn after_read(tx: &mut Tx, item_id: i64, after: &TaskAfter) -> Result<(), 
 
 async fn find_work_order(tx: &mut Tx, item_id: i64) -> Result<Option<WorkOrder>, Refusal> {
   let row = sqlx::query(
-    "SELECT item_id, purpose, directive, steps, state, changed_at FROM work_orders WHERE item_id = $1",
+    "SELECT item_id, purpose, directive, steps, live_stage, state, changed_at FROM work_orders WHERE item_id = $1",
   )
   .bind(item_id)
   .fetch_optional(&mut **tx)
@@ -209,14 +229,17 @@ async fn make_task(
 
 async fn save_work_order(tx: &mut Tx, order: &WorkOrder) -> Result<(), Refusal> {
   sqlx::query(
-    "INSERT INTO work_orders (item_id, purpose, directive, steps, state, changed_at) VALUES ($1, $2, $3, $4, $5, $6) \
+    "INSERT INTO work_orders (item_id, purpose, directive, steps, live_stage, state, changed_at) \
+     VALUES ($1, $2, $3, $4, $5, $6, $7) \
      ON CONFLICT (item_id) DO UPDATE SET purpose = excluded.purpose, directive = excluded.directive, \
-     steps = excluded.steps, state = excluded.state, changed_at = excluded.changed_at",
+     steps = excluded.steps, live_stage = excluded.live_stage, state = excluded.state, \
+     changed_at = excluded.changed_at",
   )
   .bind(order.item_id)
   .bind(&order.purpose)
   .bind(&order.directive)
   .bind(to_json(&order.steps))
+  .bind(order.live_stage)
   .bind(order.state.as_str())
   .bind(order.changed_at)
   .execute(&mut **tx)
@@ -243,19 +266,25 @@ impl Store {
       directive,
       steps,
       state: asked,
+      live_stage,
     } = body;
     let steps = steps_read(steps)?;
+    refuse_live_stage(&steps, live_stage)?;
     let now = self.now();
     let mut tx = self.begin().await?;
     let item = item_at(&mut tx, item_id).await?;
-    let standing = find_work_order(&mut tx, item_id).await?;
-    let made = standing.is_none();
-    let state = asked.or(standing.map(|order| order.state)).unwrap_or(WorkOrderState::Draft);
+    let stood = find_work_order(&mut tx, item_id).await?;
+    let made = stood.is_none();
+    let stood = stood.map(|order| (order.state, order.live_stage));
+    let state = asked.or(stood.map(|(state, _)| state)).unwrap_or(WorkOrderState::Draft);
     let order = WorkOrder {
       item_id,
       purpose,
       directive,
       steps,
+      // The mark of the stage that works on the live system is the plan's, not its words: a save that names
+      // none keeps the one that stood, which is how a mark set on a saved order survives a re-save.
+      live_stage: live_stage.or(stood.map(|(_, live_stage)| live_stage).flatten()),
       state,
       changed_at: now,
     };
@@ -294,6 +323,12 @@ impl Store {
       order.steps = steps;
       rebuild_tasks(&mut tx, &item, &order.steps, now).await?;
     }
+    // The mark is the plan's, not its words, so it moves while the item is leased, where a change of the steps
+    // would not: it is how a plan written without one takes it, and how one written with it loses it.
+    if let Some(live_stage) = change.live_stage {
+      refuse_live_stage(&order.steps, live_stage)?;
+      order.live_stage = live_stage;
+    }
     order.changed_at = now;
     save_work_order(&mut tx, &order).await?;
     emit(&mut tx, now, EventKind::WorkOrderChanged.as_str(), &order, &item_keys(&item)).await?;
@@ -328,6 +363,7 @@ impl Store {
           purpose: item.title.clone(),
           directive: item.brief.clone(),
           steps: vec![standing],
+          live_stage: None,
           state: WorkOrderState::Draft,
           changed_at: now,
         };

@@ -371,6 +371,7 @@ async fn recorder() -> (String, mpsc::UnboundedReceiver<Value>, tokio::task::Joi
           scope: None,
           labels: Default::default(),
           approvals: Vec::new(),
+          close_record: Vec::new(),
           rejections: 0,
           merged_into: None,
           raised_by: None,

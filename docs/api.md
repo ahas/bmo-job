@@ -25,12 +25,13 @@ notices off (Items, "Held, and why" and "Notices switched off"), and who holds a
   `unauthorized`, its `next` saying to send one of them as the bearer.
 - **The token names the caller.** A request with a caller's own token is that caller's, known to the service
   by the caller's name in the settings; a request with the shared token is no named caller's. Every route
-  answers either alike but for five readings of who the caller is: the kind of an approval it gives (Items,
+  answers either alike but for six readings of who the caller is: the kind of an approval it gives (Items,
   "Approvals"), the `changedBy` the events of an item it writes carry (Events), the `callerName` an item's
   `hold` and `noticesOff` keep and the `actorName` of the held report its hold writes (Items, "Held, and why"
   and "Notices switched off"), the `raisedBy` an item it raises takes from the lease it holds (Items, "Raised
-  from an item"), and whether it may settle a question put to the supervisor, ask a person, put a question to a
-  person or take it back (Questions and replies, "The addressee").
+  from an item"), whether it may settle a question put to the supervisor, ask a person, put a question to a
+  person or take it back (Questions and replies, "The addressee"), and which moves of an item's close record it
+  may make (Items, "Where its closes stand").
 - **No row is owned by a person or a unit.** Who calls is known by the token alone, and the names an item, a
   lease, a question or a subscription keeps are the caller's strings or the caller's name in the settings: the
   queue keeps no row owned by a person or a unit, so the delegation chain's reach has nothing to judge here.
@@ -76,6 +77,7 @@ and who is to take it, the caller's scope and labels, its approvals and its stat
 | `scope`, `labels` | The caller's opaque scope, or null, and its metadata |
 | `approvals` | Each approval given, `kind`, `callerName` and `at`, oldest first (below) |
 | `rejections` | How many times its work was sent back: the `rejection` entries of its review (Reviews), read and never written |
+| `closeRecord` | Where its closes stand, one entry per repository its work was closed in, in the order the change goes live (below); `[]` while nothing of it is merged or permitted |
 | `mergedInto` | The item a merged item was folded into, or null |
 | `raisedBy` | The item it was raised from, or null (below) |
 | `leaseId` | The lease standing on it, or null |
@@ -163,6 +165,54 @@ and who is to take it, the caller's scope and labels, its approvals and its stat
 - **What a notice is, and which notices a switch-off holds back, is the caller's to decide.** The service keeps
   the switch and its reason, answers them on every read and event of the item, and sends no notice itself.
 
+### Where its closes stand
+
+An item's `closeRecord` is what of its work stands merged and what stands permitted to merge. It is one entry
+per repository, in the order the change goes live — a base library before what builds against it — and each
+entry is `repository`, `phase` and `commit`. `repository` is null for an item closed in one repository
+that names none; every close of several names each of its own. An empty record says nothing of the item's work
+is merged, or permitted, or waiting to go live.
+
+- **The phases are three, and each says a fact:** `open` is the commit an examination passed, which the review
+  has permitted to merge; `testing` is a close under way with its checks; `waiting-batch` is a commit that
+  stands on the repository's main and waits for that repository's batch deployment. Where a commit goes live at
+  the merge, because nothing deploys its repository in a batch, the close ends with no entry for it: the record
+  holds only what still waits.
+- **A phase is reached only from the one before it.** `waiting-batch` is therefore reached only through `open`,
+  and the record itself is the proof that what merged was examined: a repository with no permission has no route
+  to a main branch. `open` and `testing` stand at the permitted commit; `waiting-batch` stands at the commit that
+  landed, which is the permitted one rebased onto whatever main took in the meantime. That the head still holds
+  nothing beyond the permitted commit is what the close judges against the record before it fetches, rebases or
+  checks anything (docs/cli.md, 「`bmo-job job close`」), the one reading of git either side can make. An entry
+  moves back to `open` when a close gives up before it merges, at the commit it came from; work written after an
+  examination is permitted afresh only by the caller that examines it.
+- **What a caller may move is read from who the token names** (Access), and the record is the only place the
+  service judges a merge:
+  - **a caller the settings mark as supervising** moves an entry as it likes. It is the caller that examines
+    the work, so it is the one that permits a merge, and a close it makes itself — a supervisor's or a person's
+    own hand — needs no permission and stands at `waiting-batch` at once, exactly as a hand close always did;
+  - **the shared token and every caller the settings leave unmarked**, which is what a job's own run carries,
+    may move an entry only along the phases: into `testing` from `open`, into `waiting-batch` from `open` or
+    `testing`, back to `open` from `testing` when it gives up, and to no entry from `open` or `testing`. It is
+    never given `open`, and never takes a `waiting-batch` entry back. So nothing a job wrote reaches a main
+    branch except what somebody permitted first, whatever the job's own plan says.
+- **A move the phases do not allow is refused before anything is written,** its sentence saying which phase the
+  entry stands at and what the wait is for, and its `next` the step that unwinds it: the examination of what is
+  new, or the watch that reads what stands live. `409 close-ordered` is the code for a move out of order,
+  `403 close-supervisor` for a move only a supervising caller may make, and `400 bad-request` for a phase that
+  names no commit.
+- **The order of the record is the order its change goes live.** The entries one call names stand in that call's
+  order, and every entry the call left alone keeps its place after them, so a close of several checkouts leaves its
+  base library's entry ahead of what builds against it and whoever deploys them reads the order off the record.
+- **Nothing else writes the record.** It is not a label, so a lease freezes none of it and an item's change
+  never carries it: `PATCH /items/{itemId}` neither takes nor clears it, and a change of `labels` says nothing
+  of a close.
+
+| Method and path | Does |
+|---|---|
+| `GET /items/{itemId}/closes` | The item's record as it stands, in its order |
+| `POST /items/{itemId}/closes` | Moves each repository's close as the body says: `closes`, one entry per repository, each `repository`, `phase` (`open`, `testing`, `waiting-batch`, or null to take the entry back) and `commit`, in the order the change goes live. Each move is judged against where that repository stands and against who the caller is, and one move refused refuses the call whole with nothing written. Answers 200 and the record as it now stands |
+
 ### While leased
 
 An item a lease stands on keeps what its holder took it with until that lease ends.
@@ -216,7 +266,7 @@ to an item past `draft` is recorded beside the others and moves nothing.
 
 | Method and path | Does |
 |---|---|
-| `GET /items` | Items in queue order, filtered by `state`, `queueName`, `assigneeName`, `scope`, `label` (a key, or `key=value`), `ids`, `raisedBy` (the items raised from that item) and `q` (words found in the title or the brief, in any case) |
+| `GET /items` | Items in queue order, filtered by `state`, `queueName`, `assigneeName`, `scope`, `label` (a key, or `key=value`), `ids`, `raisedBy` (the items raised from that item), `close` (the phases an entry of the record may stand at, comma-separated: `open`, `testing`, `waiting-batch` — an item is listed where any one of its entries stands at any one of them) and `q` (words found in the title or the brief, in any case) |
 | `POST /items` | Raises an item as a `draft`, or `open` where it carries an unattended label (above): `title`, `brief` and `queueName` required, `priority`, `assigneeName`, `requesterName`, `scope`, `labels` and `raisedBy` optional, `raisedBy` taken from the caller's one standing lease where it is left out (above). A `raisedBy` naming no item is answered 422 `unknown-item`, and a label value off its key's list 422 `label_value_unknown` (Label values). Answers 201 and the item |
 | `GET /items/{itemId}` | One item |
 | `PATCH /items` | Changes the labels of several items at once, `ids` (1 to 200 item numbers) and `labels`, a merge of label keys: a key given a value is set to it, a key given null is taken off, and every other key stands. Each item changes as `PATCH /items/{itemId}` changing its labels alone would, a leased one as "While leased" says, and one refused does not hold back the rest. Answers 200 with `changed`, the items as they now stand, and `refused`, each `itemId`, `code`, `error` and, where it has them, `whoMay` and `next`, as that item's own change would have been refused |
@@ -328,8 +378,18 @@ whole), `round` (1 upward: the turn of the examination it belongs to), `kind`, `
 ## Work orders and tasks
 
 An item has at most one work order: `itemId`, `purpose`, `directive`, `steps` (lines of the plan, in order),
-`state` and `changedAt`. Each step is a task: `id`, `itemId`, `stage`, `title`, `state` (`waiting`,
+`liveStage`, `state` and `changedAt`. Each step is a task: `id`, `itemId`, `stage`, `title`, `state` (`waiting`,
 `current`, `done` or `skipped`), `assigneeName`, `after` and `changedAt`.
+
+- **`liveStage` is the stage that first works on the live system,** or null where no stage of the plan does: the
+  stage of the first step that can only be worked once the item's own change is deployed. Whoever runs the
+  stages holds every stage from it back until the item has nothing left waiting to go live, and starts it
+  itself once they do; the service keeps the mark and judges nothing by it. It is a mark of the plan, not one of
+  its words, so it stands outside the steps the lease holds fixed: it is given as the order is saved, changed by
+  a `PATCH` at any time — a leased item's included, which is how a plan written without it takes one — and set
+  back to null the same way. A stage number that names no step of the plan is answered 400 `bad-request`, and a
+  mark standing at a stage whose tasks are all passed is taken as it stands: whoever runs the stages has
+  nothing left to hold.
 
 - **Steps make the tasks.** When a work order is saved with steps, the step at place *n* is the task of stage
   *n* titled by the step. A step that repeats a title already in the list is taken once, at its first place,
@@ -363,8 +423,8 @@ An item has at most one work order: `itemId`, `purpose`, `directive`, `steps` (l
 | Method and path | Does |
 |---|---|
 | `GET /items/{itemId}/work-order` | The work order |
-| `PUT /items/{itemId}/work-order` | Saves the work order whole: `purpose`, `directive` and `steps` required, `state` optional (the standing state, or `draft` for a new one). Answers 201 when it is new, 200 when it replaces one |
-| `PATCH /items/{itemId}/work-order` | Changes it as a merge patch: `state`, `purpose`, `directive`, `steps` |
+| `PUT /items/{itemId}/work-order` | Saves the work order whole: `purpose`, `directive` and `steps` required, `state` and `liveStage` optional (the standing state, or `draft` for a new one; the stage that first works on the live system, or the mark that stood where none is named — a `PATCH` is what clears one). Answers 201 when it is new, 200 when it replaces one |
+| `PATCH /items/{itemId}/work-order` | Changes it as a merge patch: `state`, `purpose`, `directive`, `steps`, `liveStage` (a null clears the mark, and it changes while the item is leased, where a change of `steps` would not) |
 | `POST /items/{itemId}/work-order/steps` | Adds one step behind the plan: `title`, and optionally `after` and `standing` (above). Answers 201 and the step's task |
 | `GET /items/{itemId}/work-order/tasks` | Its tasks, by stage and then key; `current=true` for the stage under way alone |
 | `GET /items/{itemId}/work-order/tasks/{taskId}` | One task |

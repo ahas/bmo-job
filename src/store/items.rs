@@ -1,8 +1,8 @@
 //! Items: raised, read in queue order, and changed by the moves docs/api.md lists (docs/api.md, "Items").
 
 use bmo_job_client::{
-  Approval, ApprovalKind, Code, EventKind, Item, ItemChange, ItemEvent, ItemHold, ItemQuery, ItemState,
-  ItemsRelabel, ItemsRelabeled, NewItem, NewReport, NoticesOff, Page, ReportKind, RunningWork,
+  Approval, ApprovalKind, ClosePhase, Code, EventKind, Item, ItemChange, ItemEvent, ItemHold, ItemQuery,
+  ItemState, ItemsRelabel, ItemsRelabeled, NewItem, NewReport, NoticesOff, Page, ReportKind, RunningWork,
 };
 use serde::Deserialize;
 use sqlx::sqlite::SqliteRow;
@@ -20,7 +20,7 @@ use crate::access::Caller;
 use crate::refusal::Refusal;
 
 const ITEM_COLUMNS: &str = "id, title, brief, state, queue_name, position, priority, assignee_name, requester_name, \
-  scope, labels, approvals, merged_into, raised_by, lease_id, created_at, changed_at, ended_at, \
+  scope, labels, approvals, close_record, merged_into, raised_by, lease_id, created_at, changed_at, ended_at, \
   hold_reason, hold_caller_name, hold_at, notices_off_reason, notices_off_caller_name, notices_off_at, \
   (SELECT COUNT(*) FROM reviews WHERE reviews.item_id = items.id AND reviews.kind = 'rejection') AS rejections";
 
@@ -92,6 +92,7 @@ fn item_from(row: &SqliteRow) -> Result<Item, Refusal> {
     scope: row.try_get("scope")?,
     labels: from_json(row.try_get::<&str, _>("labels")?)?,
     approvals: approvals_from(row.try_get::<&str, _>("approvals")?)?,
+    close_record: from_json(row.try_get::<&str, _>("close_record")?)?,
     rejections: row.try_get("rejections")?,
     merged_into: row.try_get("merged_into")?,
     raised_by: row.try_get("raised_by")?,
@@ -128,7 +129,7 @@ pub(crate) async fn save_item(tx: &mut Tx, item: &Item) -> Result<(), Refusal> {
      assignee_name = $7, requester_name = $8, scope = $9, labels = $10, approvals = $11, \
      merged_into = $12, lease_id = $13, changed_at = $14, ended_at = $15, hold_reason = $16, \
      hold_caller_name = $17, hold_at = $18, notices_off_reason = $19, notices_off_caller_name = $20, \
-     notices_off_at = $21 WHERE id = $22",
+     notices_off_at = $21, close_record = $22 WHERE id = $23",
   )
   .bind(&item.title)
   .bind(&item.brief)
@@ -151,6 +152,7 @@ pub(crate) async fn save_item(tx: &mut Tx, item: &Item) -> Result<(), Refusal> {
   .bind(item.notices_off.as_ref().map(|off| &off.reason))
   .bind(item.notices_off.as_ref().and_then(|off| off.caller_name.as_ref()))
   .bind(item.notices_off.as_ref().map(|off| off.at))
+  .bind(to_json(&item.close_record))
   .bind(item.id)
   .execute(&mut **tx)
   .await?;
@@ -335,6 +337,18 @@ impl Store {
         select.push(" AND json_each.value = ").push_bind(value);
       }
       select.push(")");
+    }
+    let phases = listed("close", query.close.as_deref(), ClosePhase::parse)?;
+    if !phases.is_empty() {
+      select.push(
+        " AND EXISTS (SELECT 1 FROM json_each(items.close_record) WHERE \
+         json_extract(json_each.value, '$.phase') IN (",
+      );
+      let mut list = select.separated(", ");
+      for phase in &phases {
+        list.push_bind(phase.as_str());
+      }
+      select.push("))");
     }
     if let Some(words) = &query.q {
       for word in words.split_whitespace() {

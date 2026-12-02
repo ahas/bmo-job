@@ -14,12 +14,11 @@ use crate::support;
 
 use bmo_job::close_watch::{RealTime, Running, StepEnd, StepTime, output_within, run_step};
 use bmo_job::job_close::{
-  Clocks, JobCloseArgs, SILENCE, SILENCE_MARGIN, SWEEP_UNAVAILABLE, Standing, Steps, close,
-  commits_refusal, deployed_commit_of, keep_standing, local_log, repository_of, silence_for,
-  standing_labels,
+  Clocks, Closing, JobCloseArgs, SILENCE, SILENCE_MARGIN, SWEEP_UNAVAILABLE, Standing, Steps, close,
+  commits_refusal, deployed_commit_of, keep_standing, local_log, moves_of, repository_of, silence_for,
 };
 
-use bmo_job_client::{EventQuery, Labels, NewItem};
+use bmo_job_client::{Close, CloseMove, ClosePhase, ClosesMove, EventQuery, NewItem};
 
 // The clocks a test's close keeps to: the looks and the lines saying where it stands a fraction of a second, and
 // the silence and the grace far past anything a loaded machine holds a step or its output for. The grace ends as
@@ -304,7 +303,16 @@ fn told_close(
   skip_suite: Option<&str>,
   testbed: &Path,
 ) -> (Result<Vec<String>, String>, Vec<Standing>) {
-  said_close(root, data_root, then_reason, skip_suite, testbed, quick(), &Mutex::default())
+  said_close(
+    root,
+    data_root,
+    then_reason,
+    skip_suite,
+    testbed,
+    quick(),
+    &Mutex::default(),
+    &Closing::hand(),
+  )
 }
 
 // A close by `clocks`, with every standing it told; every line it says of where it stands is kept in `said` as it
@@ -317,6 +325,7 @@ fn said_close(
   testbed: &Path,
   clocks: Clocks,
   said: &Mutex<Vec<String>>,
+  closing: &Closing,
 ) -> (Result<Vec<String>, String>, Vec<Standing>) {
   let told = RefCell::new(Vec::new());
   let steps = Steps {
@@ -333,6 +342,7 @@ fn said_close(
       skip_suite: skip_suite.map(str::to_owned),
     },
     &steps,
+    closing,
     &|standing| told.borrow_mut().push(standing),
   );
 
@@ -567,7 +577,7 @@ fn a_close_whose_check_fails_tells_testing_takes_it_off_and_pushes_nothing() {
     told_close(closable.repo.path(), closable.data.path(), "Land the second page", None, &testbed);
 
   assert_eq!(closed.expect_err("the check fails"), "the static check did not pass");
-  assert_eq!(told, vec![Standing::Testing, Standing::Off]);
+  assert_eq!(told, vec![Standing::Testing, Standing::GivenUp]);
   assert_eq!(main_of(closable.remote.path()), closable.base);
 }
 
@@ -596,7 +606,7 @@ fn a_failing_preparation_stops_the_close_before_anything_lands_and_names_its_log
     !refused.contains("logs: testbed/"),
     "the log is not named as the testbed wrote it: {refused}"
   );
-  assert_eq!(told, vec![Standing::Testing, Standing::Off]);
+  assert_eq!(told, vec![Standing::Testing, Standing::GivenUp]);
   assert_eq!(main_of(closable.remote.path()), closable.base, "nothing is pushed");
 }
 
@@ -615,6 +625,7 @@ fn a_testbed_that_knows_no_preparation_is_said_once_and_the_close_goes_on_to_its
     &testbed,
     quick(),
     &said,
+    &Closing::hand(),
   );
 
   closed.expect("the close ends at the merge on its check alone");
@@ -767,7 +778,7 @@ fn a_rebase_that_conflicts_is_aborted_and_refuses_the_close_naming_the_path() {
   assert_eq!(git(closable.repo.path(), &["rev-parse", "HEAD"]), closable.head);
   assert_eq!(git(closable.repo.path(), &["status", "--porcelain=v1", "--untracked-files=no"]), "");
   assert!(!calls.exists(), "nothing is checked");
-  assert_eq!(told, vec![Standing::Off]);
+  assert_eq!(told, vec![]);
   assert_eq!(held_lines(&testbed).last().map(String::as_str), Some("let go"));
 }
 
@@ -808,7 +819,7 @@ fn a_close_whose_harness_is_gone_before_its_line_came_is_refused_with_what_the_t
     closed.expect_err("no line"),
     "the harness this close runs in is gone before its close line came: close line: the harness is gone"
   );
-  assert_eq!(told, vec![Standing::Off]);
+  assert_eq!(told, vec![]);
   assert_eq!(main_of(closable.remote.path()), closable.base);
 }
 
@@ -834,7 +845,7 @@ fn a_push_main_refuses_after_the_check_ends_the_close_with_the_way_to_close_agai
     refused.ends_with("close again, and the close rebases onto it inside its close line"),
     "{refused}"
   );
-  assert_eq!(told, vec![Standing::Testing, Standing::Off]);
+  assert_eq!(told, vec![Standing::Testing, Standing::GivenUp]);
   assert_ne!(main_of(closable.remote.path()), closable.head);
 }
 
@@ -851,7 +862,7 @@ fn an_unpushed_commit_holding_hangul_is_refused_and_nothing_is_checked_or_pushed
   assert!(refused.contains(&format!("{} Add the third page", &worded[..12])), "{refused}");
   assert!(refused.contains("git rebase -i origin/main"), "{refused}");
   assert!(!calls.exists(), "a refused close runs nothing");
-  assert_eq!(told, vec![Standing::Off]);
+  assert_eq!(told, vec![]);
   assert_eq!(main_of(closable.remote.path()), closable.base);
 }
 
@@ -871,7 +882,7 @@ fn an_unpushed_commit_naming_a_co_author_is_refused_and_nothing_is_checked_or_pu
   assert!(refused.contains("Co-Authored-By or a Generated with line"), "{refused}");
   assert!(refused.contains(&format!("{} Add the third page", &worded[..12])), "{refused}");
   assert!(!calls.exists(), "a refused close runs nothing");
-  assert_eq!(told, vec![Standing::Off]);
+  assert_eq!(told, vec![]);
   assert_eq!(main_of(closable.remote.path()), closable.base);
 }
 
@@ -1091,7 +1102,7 @@ fn a_declaration_that_does_not_read_refuses_the_close_before_anything_is_checked
     "{refusal}"
   );
   assert!(!calls.exists(), "no check ran");
-  assert_eq!(told, vec![Standing::Off]);
+  assert_eq!(told, vec![]);
   assert_eq!(main_of(closable.remote.path()), closable.base);
 }
 
@@ -1117,6 +1128,23 @@ async fn the_close_writes_its_standing_through_a_job_service_restart_and_ends_at
   let (_, calls) = testbed_at(tools.path());
   let path = format!("{}:{}", tools.path().display(), std::env::var("PATH").unwrap_or_default());
 
+  // The review permits the commit it examined before the close is asked for it, and the service is taken down
+  // only once that stands.
+  service
+    .supervisor()
+    .move_closes(
+      item,
+      &ClosesMove {
+        closes: vec![CloseMove {
+          repository: Some("the-test".to_owned()),
+          phase: Some(ClosePhase::Open),
+          commit: Some(closable.head.clone()),
+        }],
+      },
+    )
+    .await
+    .expect("the permitted commit");
+
   relay.go_down();
 
   let child = tokio::process::Command::new(env!("CARGO_BIN_EXE_bmo-job"))
@@ -1124,6 +1152,11 @@ async fn the_close_writes_its_standing_through_a_job_service_restart_and_ends_at
     .current_dir(closable.repo.path())
     .env("BMO_JOB_URL", &relay.url)
     .env("BMO_JOB_TOKEN", support::TOKEN)
+    // The runner's mark: the close is a job's own, so it goes as the deployment's shared caller, which the
+    // review binds, and not as a hand close.
+    .env("BMO_TASK_LOCKED", "1")
+    .env_remove("BMO_JOB_CHAT_TOKEN")
+    .env_remove("BMO_JOB_CHAT_TOKEN_FILE")
     .env("BMO_DATA_DIR", closable.data.path())
     .env("PATH", path)
     .stdin(Stdio::null())
@@ -1158,11 +1191,17 @@ async fn the_close_writes_its_standing_through_a_job_service_restart_and_ends_at
   );
   assert_eq!(main_of(closable.remote.path()), closable.head);
 
-  let standing = client.item(item).await.expect("the item").labels;
+  let standing = client.item(item).await.expect("the item").close_record;
 
-  assert_eq!(standing.get("close-phase").map(String::as_str), Some("waiting-batch"), "{standing:?}");
-  assert_eq!(standing.get("close-commit"), Some(&closable.head), "{standing:?}");
-  assert_eq!(standing.get("close-commit:the-test"), Some(&closable.head), "{standing:?}");
+  assert_eq!(
+    standing,
+    vec![Close {
+      repository: Some("the-test".to_owned()),
+      phase: ClosePhase::WaitingBatch,
+      commit: Some(closable.head.clone()),
+    }],
+    "one entry per repository, at the commit that landed: {standing:?}"
+  );
 
   let changes = client
     .events_page(&EventQuery {
@@ -1172,13 +1211,21 @@ async fn the_close_writes_its_standing_through_a_job_service_restart_and_ends_at
     .await
     .expect("the item's changes")
     .items;
-  let phases: Vec<&str> = changes
+  let phases: Vec<String> = changes
     .iter()
     .filter(|event| event.item_id() == Some(item))
-    .filter_map(|event| event.data.get("labels")?.get("close-phase")?.as_str())
+    .filter_map(|event| {
+      let stood = event.data.get("closeRecord")?.as_array()?.first()?.clone();
+
+      stood.get("phase")?.as_str().map(str::to_owned)
+    })
     .collect();
 
-  assert_eq!(phases, ["testing", "waiting-batch"]);
+  assert_eq!(
+    phases,
+    ["open", "testing", "waiting-batch"],
+    "the permission, the check and the merge are each told as the item changed"
+  );
 }
 
 // A testbed stand-in whose check is `check`, a shell body run with the file the test keeps the stand-in's
@@ -1272,7 +1319,16 @@ fn a_check_that_falls_silent_ends_the_close_with_its_last_line_what_ran_and_the_
     let close = scope.spawn(|| {
       let (root, data) = (closable.repo.path(), closable.data.path());
 
-      said_close(root, data, "Land the second page", None, &testbed, by_hand(&time), &said)
+      said_close(
+        root,
+        data,
+        "Land the second page",
+        None,
+        &testbed,
+        by_hand(&time),
+        &said,
+        &Closing::hand(),
+      )
     });
     // Once the close has read the check's line and its three processes stand, the silence passes at once; it
     // passes whatever came, so the close always ends.
@@ -1290,7 +1346,7 @@ fn a_check_that_falls_silent_ends_the_close_with_its_last_line_what_ran_and_the_
   assert!(why.contains("its last line: unit agency-checks started"), "{why}");
   assert!(why.contains("still running: ") && why.contains("sleep 600"), "{why}");
   assert!(why.ends_with("the checkout stands as the close found it"), "{why}");
-  assert_eq!(told, vec![Standing::Testing, Standing::Off]);
+  assert_eq!(told, vec![Standing::Testing, Standing::GivenUp]);
   assert_eq!(main_of(closable.remote.path()), closable.base);
   assert_eq!(
     started.pids().len(),
@@ -1323,7 +1379,16 @@ fn a_check_whose_output_is_held_back_but_heard_runs_past_the_silence_and_says_wh
     let close = scope.spawn(|| {
       let (root, data) = (closable.repo.path(), closable.data.path());
 
-      said_close(root, data, "Land the second page", None, &testbed, by_hand(&time), &said)
+      said_close(
+        root,
+        data,
+        "Land the second page",
+        None,
+        &testbed,
+        by_hand(&time),
+        &said,
+        &Closing::hand(),
+      )
     });
     // Once the check has named its file and the close looks at the check, its time read from where the check
     // started, the check is touched at the start of each step and so heard through three steps of two seconds,
@@ -1439,77 +1504,102 @@ async fn a_standing_the_service_never_answers_is_given_up_once_its_clock_has_pas
   );
 }
 
-// An item's labels after each close in turn, every close a repository and where it comes to stand.
-fn standings(closes: &[(&str, Standing)]) -> Labels {
-  let start = Labels::from([("lane".to_owned(), "todo".to_owned())]);
-
-  closes
-    .iter()
-    .fold(start, |labels, (repository, standing)| standing_labels(&labels, repository, standing))
-}
-
+// What a close of several repositories asks the item's record to become, in the order it asks.
 fn waits(commit: &str) -> Standing {
   Standing::WaitingBatch(commit.to_owned())
 }
 
-fn labels(pairs: &[(&str, &str)]) -> Labels {
-  pairs.iter().map(|(key, value)| ((*key).to_owned(), (*value).to_owned())).collect()
-}
-
 #[test]
-fn a_close_in_a_second_repository_keeps_the_first_repository_s_commit_waiting() {
-  let both = standings(&[("web", waits("aaa1")), ("drive", Standing::Testing), ("drive", waits("bbb2"))]);
-
-  assert_eq!(
-    both,
-    labels(&[
-      ("lane", "todo"),
-      ("close-phase", "waiting-batch"),
-      ("close-commit", "bbb2"),
-      ("close-phase:web", "waiting-batch"),
-      ("close-commit:web", "aaa1"),
-      ("close-phase:drive", "waiting-batch"),
-      ("close-commit:drive", "bbb2"),
-    ])
-  );
-}
-
-#[test]
-fn a_repository_s_check_sums_up_as_testing_with_no_commit_while_another_waits() {
-  let checking = standings(&[("web", waits("aaa1")), ("drive", Standing::Testing)]);
-
-  assert_eq!(checking.get("close-phase").map(String::as_str), Some("testing"));
-  assert_eq!(checking.get("close-commit"), None);
-  assert_eq!(checking.get("close-commit:web").map(String::as_str), Some("aaa1"));
-}
-
-#[test]
-fn a_close_that_ends_takes_off_its_own_pair_and_the_summing_commit_moves_to_one_still_waiting() {
-  let ended = standings(&[("web", waits("aaa1")), ("drive", waits("bbb2")), ("drive", Standing::Off)]);
-
-  assert_eq!(
-    ended,
-    labels(&[
-      ("lane", "todo"),
-      ("close-phase", "waiting-batch"),
-      ("close-commit", "aaa1"),
-      ("close-phase:web", "waiting-batch"),
-      ("close-commit:web", "aaa1"),
-    ])
-  );
-  assert_eq!(standing_labels(&ended, "web", &Standing::Off), labels(&[("lane", "todo")]));
-}
-
-#[test]
-fn the_summing_commit_stays_on_a_commit_still_waiting_rather_than_the_first_by_name() {
-  let ended = standings(&[
-    ("arbiter", waits("aaa1")),
-    ("brain", waits("bbb2")),
-    ("calendar", waits("ccc3")),
-    ("brain", Standing::Off),
+fn the_standings_of_a_close_become_one_record_move_per_repository_in_order() {
+  let asked = moves_of(&[
+    ("chat".to_owned(), Standing::Testing),
+    ("web".to_owned(), Standing::Testing),
+    ("chat".to_owned(), waits("aaa1")),
+    ("web".to_owned(), waits("bbb2")),
   ]);
 
-  assert_eq!(ended.get("close-commit").map(String::as_str), Some("ccc3"));
+  assert_eq!(
+    asked,
+    vec![
+      CloseMove {
+        repository: Some("chat".to_owned()),
+        phase: Some(ClosePhase::Testing),
+        commit: None,
+      },
+      CloseMove {
+        repository: Some("web".to_owned()),
+        phase: Some(ClosePhase::Testing),
+        commit: None,
+      },
+      CloseMove {
+        repository: Some("chat".to_owned()),
+        phase: Some(ClosePhase::WaitingBatch),
+        commit: Some("aaa1".to_owned()),
+      },
+      CloseMove {
+        repository: Some("web".to_owned()),
+        phase: Some(ClosePhase::WaitingBatch),
+        commit: Some("bbb2".to_owned()),
+      },
+    ]
+  );
+}
+
+#[test]
+fn a_close_that_ends_takes_its_repository_s_entry_back() {
+  assert_eq!(
+    moves_of(&[("web".to_owned(), Standing::Off)]),
+    vec![CloseMove {
+      repository: Some("web".to_owned()),
+      phase: None,
+      commit: None,
+    }]
+  );
+}
+
+// A permission naming one commit, as the item's record holds it.
+fn open_at(repository: &str, commit: &str) -> Close {
+  Close {
+    repository: Some(repository.to_owned()),
+    phase: ClosePhase::Open,
+    commit: Some(commit.to_owned()),
+  }
+}
+
+#[test]
+fn a_head_the_record_does_not_permute_is_refused_before_the_close_reads_a_checkout() {
+  let record = vec![open_at("web", "aaa1")];
+  let job = Closing {
+    item: Some(7),
+    record: record.clone(),
+    hand: false,
+  };
+
+  assert_eq!(job.refused_at("web", "bbb2").expect("another commit").contains("aaa1"), true);
+  assert_eq!(job.refused_at("web", "bbb2").expect("another commit").contains("bbb2"), true);
+  assert_eq!(job.refused_at("web", "aaa1"), None);
+  assert!(job.refused_at("drive", "ccc3").expect("no permission").contains("item 7"));
+
+  // The hand that examines the work permits itself, and a close with no item at all is refused for a job.
+  assert_eq!(
+    Closing {
+      item: Some(7),
+      record,
+      hand: true,
+    }
+    .refused_at("drive", "ccc3"),
+    None
+  );
+  assert!(
+    Closing {
+      item: None,
+      record: vec![],
+      hand: false,
+    }
+    .refusal()
+    .is_some()
+  );
+  assert_eq!(Closing::hand().refusal(), None);
 }
 
 #[test]

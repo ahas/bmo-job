@@ -6,6 +6,7 @@ mod support;
 mod access;
 mod ask_words;
 mod baseline;
+mod closes;
 mod events;
 mod import;
 mod item_changes;

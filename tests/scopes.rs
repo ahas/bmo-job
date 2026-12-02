@@ -47,6 +47,7 @@ async fn a_scope_is_counted_previewed_and_let_go() {
         purpose: "p".into(),
         directive: "d".into(),
         steps: vec!["one".into()],
+        live_stage: None,
         state: None,
       },
     )

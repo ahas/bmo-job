@@ -35,6 +35,44 @@ pub fn client() -> Result<JobClient, String> {
   JobClient::new(&service.url, service.token).map_err(|why| why.to_string())
 }
 
+/// The mark the job runner puts on its own process and hands down the job's pane, which is how a program tells a
+/// job's run from a supervisor's turn or a shell of a person's own.
+const JOB_RUNNER_MARKER: &str = "BMO_TASK_LOCKED";
+
+/// The variable naming the supervisors' own caller token, which the deployment's settings mark as supervising the
+/// work (docs/settings.md, `[callers]`).
+const SUPERVISOR_TOKEN: &str = "BMO_JOB_CHAT_TOKEN";
+
+/// Whether this process runs inside a job.
+pub fn in_job() -> bool {
+  nonempty(JOB_RUNNER_MARKER).is_some()
+}
+
+/// The client a close reaches the job service with, and whether it closes by hand. A job's own run is the
+/// deployment's shared caller, which the settings leave unmarked and whose merge a review must permit; outside a
+/// job the supervisors' own caller is taken where the deployment names one, so a supervisor's or a person's own
+/// hand close permits itself and is bound to no review (docs/api.md, 「Where its closes stand」).
+pub fn closing_client() -> Result<(JobClient, bool), String> {
+  let url = nonempty("BMO_JOB_URL");
+  let from_file = |name: &str| std::env::var(name).ok().map(|path| PathBuf::from(path.trim()));
+
+  if !in_job()
+    && let (Some(url), Some(token)) = (
+      url.as_deref(),
+      nonempty(SUPERVISOR_TOKEN).or_else(|| {
+        from_file(&format!("{SUPERVISOR_TOKEN}_FILE")).and_then(|path| std::fs::read_to_string(path).ok())
+      }),
+    )
+    && !token.trim().is_empty()
+  {
+    return JobClient::new(url.trim_end_matches('/'), token.trim())
+      .map(|client| (client, true))
+      .map_err(|why| why.to_string());
+  }
+
+  client().map(|client| (client, false))
+}
+
 /// The job service's address and token, as `client` reaches it.
 pub fn service() -> Result<Service, String> {
   let from_file = |name: &str| std::env::var(name).ok().map(|path| PathBuf::from(path.trim()));
@@ -177,7 +215,7 @@ pub async fn close(client: &JobClient, args: &TodoArgs) -> Result<Vec<String>, S
         "state": stands.state,
         "waitsOn": "deployment",
         "commit": commit,
-        "commits": waiting_commits(&stands.labels),
+        "commits": waiting_commits(&stands.close_record),
       }),
       None if review_open(client, args.done).await? => {
         serde_json::json!({ "itemId": args.done, "state": stands.state, "waitsOn": "review" })

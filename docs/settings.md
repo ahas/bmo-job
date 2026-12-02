@@ -33,7 +33,7 @@ recorded under that name (docs/api.md, "Approvals").
 |---|---|
 | `token_file` | The file holding the caller's bearer token, read as `[server] token_file` is; a token that is the shared one or another caller's is refused |
 | `approves` | Whether the caller's approval opens a draft: `true` makes it an approver, whose approval is of the kind `approval`; left out it is `false`, and the caller's approval is a recommendation |
-| `supervises` | Whether the caller supervises the work: `true` lets it settle a question put to the supervisor, ask a person, put such a question to a person instead and take one back, and bars it from settling a question put to a person (docs/api.md, 「The addressee」); left out it is `false`, and the caller answers for a person |
+| `supervises` | Whether the caller supervises the work: `true` lets it settle a question put to the supervisor, ask a person, put such a question to a person instead and take one back, and bars it from settling a question put to a person (docs/api.md, 「The addressee」), and lets it permit a merge and make a close of its own (docs/api.md, 「Where its closes stand」); left out it is `false`, the caller answers for a person, and a close it makes merges only a commit somebody permitted |
 
 A deployment marks as an approver the caller whose word alone puts work into a queue, and gives its token only to
 what acts on that word. A deployment that marks none opens no draft by an approval. Where a deployment marks the
@@ -44,7 +44,9 @@ the shared token, record only a recommendation, which opens no draft.
 A deployment marks as supervising the caller whose token the supervisors of its work carry, and no other. Every
 caller it leaves unmarked, and the shared token, answers for a person: the console a person answers from among
 them. A deployment that marks none has no caller that settles a question put to the supervisor or asks a person, so
-every question waits with the supervisor until it is withdrawn.
+every question waits with the supervisor until it is withdrawn, and no caller but a hand one permits a merge, so
+nothing any job wrote can reach a main branch. The caller a job's own run carries is never a marked one: the
+shared token is what a run is handed, and a worker's close is bound by it to what its review examined.
 
 ### `[unattended]`
 

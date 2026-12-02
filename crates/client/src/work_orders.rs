@@ -50,6 +50,11 @@ pub struct WorkOrder {
   pub directive: String,
   /// The lines of the plan, in order; the step at place n is the task of stage n.
   pub steps: Vec<String>,
+  /// The stage of the first step that works on the live system, or null where no step does. Whoever runs the
+  /// stages holds every stage from it back until the item has nothing left waiting to go live (docs/api.md,
+  /// "Work orders and tasks").
+  #[serde(default)]
+  pub live_stage: Option<i64>,
   pub state: WorkOrderState,
   /// Epoch milliseconds.
   pub changed_at: i64,
@@ -65,6 +70,9 @@ pub struct WorkOrderBody {
   /// The standing state where left out, or draft for a new work order.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub state: Option<WorkOrderState>,
+  /// The first stage that works on the live system, where one does.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub live_stage: Option<i64>,
 }
 
 /// A change of a work order, as a merge patch.
@@ -79,6 +87,10 @@ pub struct WorkOrderChange {
   pub directive: Option<String>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub steps: Option<Vec<String>>,
+  /// The first stage that works on the live system: left out it stands, set to null it is cleared. It changes
+  /// while the item is leased, where a change of `steps` would not.
+  #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+  pub live_stage: Option<Option<i64>>,
 }
 
 /// A task of a work order.

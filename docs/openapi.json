@@ -70,6 +70,55 @@
           }
         ]
       },
+      "Close": {
+        "description": "One repository's entry of an item's close record: where its close stands and which commit it stands at.",
+        "properties": {
+          "commit": {
+            "default": null,
+            "description": "The commit the entry stands at: the one permitted, checked, or left on main.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "phase": {
+            "$ref": "#/components/schemas/ClosePhase"
+          },
+          "repository": {
+            "description": "The repository the entry is of, by the name its own declaration gives; null for an item closed in one\nrepository that names none.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "repository",
+          "phase",
+          "commit"
+        ],
+        "type": "object"
+      },
+      "ClosePhase": {
+        "description": "Where one repository's close on an item stands (docs/api.md, \"Where its closes stand\"). Each phase says a\nfact, and an entry reaches a phase only from the one before it.",
+        "oneOf": [
+          {
+            "const": "open",
+            "description": "The commit an examination of the work passed, which is the commit permitted to merge.",
+            "type": "string"
+          },
+          {
+            "const": "testing",
+            "description": "A close under way with its checks.",
+            "type": "string"
+          },
+          {
+            "const": "waiting-batch",
+            "description": "A commit that stands on the repository's main and waits for its batch deployment.",
+            "type": "string"
+          }
+        ]
+      },
       "Error": {
         "description": "A refusal or failure: a code for a machine, one English sentence for a person, and where there is one to say,\nwho may do what was refused and the step the caller takes instead.",
         "properties": {
@@ -263,6 +312,13 @@
             "description": "Epoch milliseconds.",
             "format": "int64",
             "type": "integer"
+          },
+          "closeRecord": {
+            "description": "Where its closes stand, one entry per repository its work was closed in, in the order the change goes\nlive; empty while nothing of it is merged, permitted, or waiting to go live. Moved by the closes route\nalone, never by a change of the item (docs/api.md, \"Where its closes stand\").",
+            "items": {
+              "$ref": "#/components/schemas/Close"
+            },
+            "type": "array"
           },
           "createdAt": {
             "description": "Epoch milliseconds.",
@@ -2542,6 +2598,15 @@
             "format": "int64",
             "type": "integer"
           },
+          "liveStage": {
+            "default": null,
+            "description": "The stage of the first step that works on the live system, or null where no step does. Whoever runs the\nstages holds every stage from it back until the item has nothing left waiting to go live (docs/api.md,\n\"Work orders and tasks\").",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "purpose": {
             "type": "string"
           },
@@ -2561,6 +2626,7 @@
           "purpose",
           "directive",
           "steps",
+          "liveStage",
           "state",
           "changedAt"
         ],
@@ -2572,6 +2638,14 @@
         "properties": {
           "directive": {
             "type": "string"
+          },
+          "liveStage": {
+            "description": "The first stage that works on the live system, where one does.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "purpose": {
             "type": "string"
@@ -2608,6 +2682,14 @@
           "directive": {
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "liveStage": {
+            "description": "The first stage that works on the live system: left out it stands, set to null it is cleared. It changes\nwhile the item is leased, where a change of `steps` would not.",
+            "format": "int64",
+            "type": [
+              "integer",
               "null"
             ]
           },
@@ -2829,6 +2911,15 @@
           {
             "in": "query",
             "name": "assigneeName",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The phases an entry of the close record may stand at, comma-separated. An item is listed where any one of\nits entries stands at any one of them.",
+            "in": "query",
+            "name": "close",
             "required": false,
             "schema": {
               "type": "string"
@@ -5245,6 +5336,13 @@
             ]
           },
           "assigneeName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "close": {
+            "description": "The phases an entry of the close record may stand at, comma-separated. An item is listed where any one of\nits entries stands at any one of them.",
             "type": [
               "string",
               "null"

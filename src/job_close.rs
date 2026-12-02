@@ -10,7 +10,7 @@ use std::process::Command;
 use std::sync::Arc;
 use std::time::Duration;
 
-use bmo_job_client::{ClientFailure, Item, ItemChange, JobClient, Labels};
+use bmo_job_client::{ClientFailure, Close, CloseMove, ClosePhase, ClosesMove, Item, JobClient};
 use serde::Deserialize;
 
 use crate::again::{Halt, until_answered};
@@ -123,93 +123,116 @@ pub struct Steps<'a> {
   pub say: &'a dyn Fn(&str),
 }
 
-/// The label summing up where an item's closes stand, and the one naming a commit a close left waiting on main
-/// (docs/cli.md, 「`bmo-job job close`」). Each repository's own pair is these keys, `:` and its name.
-pub const PHASE_LABEL: &str = "close-phase";
-pub const COMMIT_LABEL: &str = "close-commit";
-
-const TESTING: &str = "testing";
-const WAITING_BATCH: &str = "waiting-batch";
-
-/// The label saying where the close of `repository` stands on an item.
-pub fn phase_label_of(repository: &str) -> String {
-  format!("{PHASE_LABEL}:{repository}")
+/// The move of an item's close record that each standing is: the entry written at its phase, or taken back where
+/// the close ended with nothing waiting (docs/api.md, 「Where its closes stand」). A close names its commit only
+/// where it merged one: a move to `testing` keeps the permitted commit the entry already carries.
+pub fn move_of(repository: &str, standing: &Standing) -> CloseMove {
+  CloseMove {
+    repository: Some(repository.to_owned()),
+    phase: Some(match standing {
+      Standing::Testing => ClosePhase::Testing,
+      Standing::WaitingBatch(_) => ClosePhase::WaitingBatch,
+      // Back to the permission it came from, at the commit that permission named, which the entry keeps.
+      Standing::GivenUp => ClosePhase::Open,
+      Standing::Off => {
+        return CloseMove {
+          repository: Some(repository.to_owned()),
+          phase: None,
+          commit: None,
+        };
+      }
+    }),
+    commit: match standing {
+      Standing::WaitingBatch(commit) => Some(commit.clone()),
+      _ => None,
+    },
+  }
 }
 
-/// The label naming the commit the close of `repository` left waiting on main.
-pub fn commit_label_of(repository: &str) -> String {
-  format!("{COMMIT_LABEL}:{repository}")
+/// The moves of an item's close record that `standings` are, each repository's in turn.
+pub fn moves_of(standings: &[Stands]) -> Vec<CloseMove> {
+  standings.iter().map(|(repository, standing)| move_of(repository, standing)).collect()
 }
 
-// The repository a repository's own phase label is for; none for any other label.
-fn phase_label_for(key: &str) -> Option<&str> {
-  key.strip_prefix(PHASE_LABEL)?.strip_prefix(':')
+/// Where the close of `repository` stands in an item's record: its entry, or none where the item holds no close
+/// of that repository.
+pub fn entry_of<'a>(record: &'a [Close], repository: &str) -> Option<&'a Close> {
+  record.iter().find(|entry| entry.repository.as_deref() == Some(repository))
+}
+
+/// The commit the review permitted `repository` to merge: the commit its entry carries, which is the one the
+/// examination passed and, once the close merged it after a clean rebase, the one that stands on main.
+pub fn permitted<'a>(record: &'a [Close], repository: &str) -> Option<&'a str> {
+  entry_of(record, repository).and_then(|entry| entry.commit.as_deref())
 }
 
 /// The commits an item waits on to be deployed: each repository whose close left its commit waiting on main, with
 /// that commit, by repository name.
-pub fn waiting_commits(labels: &Labels) -> BTreeMap<String, String> {
-  labels
+pub fn waiting_commits(record: &[Close]) -> BTreeMap<String, String> {
+  record
     .iter()
-    .filter(|(_, phase)| phase.as_str() == WAITING_BATCH)
-    .filter_map(|(key, _)| phase_label_for(key))
-    .map(|repository| {
-      let commit = labels.get(&commit_label_of(repository)).cloned().unwrap_or_default();
-
-      (repository.to_owned(), commit)
-    })
+    .filter(|entry| entry.phase == ClosePhase::WaitingBatch)
+    .filter_map(|entry| Some((entry.repository.clone()?, entry.commit.clone()?)))
     .collect()
 }
 
-/// The labels an item carries once each repository of `standings` stands as its standing says, written in turn
-/// as `standing_labels` writes one.
-pub fn standings_labels(labels: &Labels, standings: &[Stands]) -> Labels {
-  standings.iter().fold(labels.clone(), |labels, (repository, standing)| {
-    standing_labels(&labels, repository, standing)
-  })
+/// The commit an item's record says it waits on to be deployed, where it waits on one.
+pub fn waiting_commit(item: &Item) -> Option<&str> {
+  item
+    .close_record
+    .iter()
+    .find(|entry| entry.phase == ClosePhase::WaitingBatch)?
+    .commit
+    .as_deref()
 }
 
-/// The labels an item carries once the close of `repository` stands as `standing`: that repository's pair written,
-/// every other repository's pair kept, and the summing pair written again from them all.
-pub fn standing_labels(labels: &Labels, repository: &str, standing: &Standing) -> Labels {
-  let mut written = labels.clone();
-  let named_before = written.remove(COMMIT_LABEL);
-
-  written.remove(PHASE_LABEL);
-  written.remove(&phase_label_of(repository));
-  written.remove(&commit_label_of(repository));
-  match standing {
-    Standing::Testing => {
-      written.insert(phase_label_of(repository), TESTING.to_owned());
-    }
-    Standing::WaitingBatch(commit) => {
-      written.insert(phase_label_of(repository), WAITING_BATCH.to_owned());
-      written.insert(commit_label_of(repository), commit.clone());
-    }
-    Standing::Off => {}
+/// Why a close of the repository named `repository` at `head` is refused before it checks, rebases or pushes
+/// anything, where the item's record stands as `record` and the close is made as `hand`: nothing a job's own run
+/// merges goes to main without a permission naming the commit it stands at, and a head with other commits than
+/// the examined one is new work, not a rebase (docs/api.md, 「Where its closes stand」).
+pub fn permission_refusal(
+  item: Option<i64>,
+  record: &[Close],
+  repository: &str,
+  head: &str,
+  hand: bool,
+) -> Option<String> {
+  if hand {
+    return None;
   }
 
-  let testing = written
-    .iter()
-    .any(|(key, phase)| phase.as_str() == TESTING && phase_label_for(key).is_some());
-  let waiting = waiting_commits(&written);
+  let said = item.map_or_else(|| "no item".to_owned(), |item| format!("item {item}"));
 
-  if testing {
-    written.insert(PHASE_LABEL.to_owned(), TESTING.to_owned());
-  } else if let Some(first) = waiting.values().next() {
-    let named = match standing {
-      Standing::WaitingBatch(commit) => commit,
-      _ => named_before
-        .as_ref()
-        .filter(|named| waiting.values().any(|commit| commit == *named))
-        .unwrap_or(first),
-    };
-
-    written.insert(COMMIT_LABEL.to_owned(), named.clone());
-    written.insert(PHASE_LABEL.to_owned(), WAITING_BATCH.to_owned());
+  match entry_of(record, repository) {
+    None => Some(format!(
+      "{repository} is not permitted to merge: {said} holds no permission for it, so the close is refused before \
+       anything is checked. It waits for the review to pass every stage that works before the merge; the close is \
+       handed over by itself once the last of them passes."
+    )),
+    Some(entry)
+      if entry.phase == ClosePhase::WaitingBatch
+        && entry.commit.as_deref().is_some_and(|one| one != head) =>
+    {
+      Some(format!(
+        "{repository}'s close merged {} and {} stands at {head}: what the checkout holds beyond the merged commit \
+         is not examined yet, so the close is refused before anything is checked. Let the review examine {head}, \
+         then close again.",
+        entry.commit.clone().unwrap_or_default(),
+        repository
+      ))
+    }
+    Some(entry)
+      if entry.phase != ClosePhase::Testing && entry.commit.as_deref().is_some_and(|one| one != head) =>
+    {
+      Some(format!(
+        "{repository}'s permitted commit is {}, and the checkout stands at {head}: what was written after the \
+         examination is not examined yet, so the close is refused before anything is checked. Let the review \
+         examine {head}, then close again.",
+        entry.commit.clone().unwrap_or_default()
+      ))
+    }
+    Some(_) => None,
   }
-
-  written
 }
 
 /// The repository a close in the checkout at `root` writes its labels for: the name its testbed declaration
@@ -233,26 +256,25 @@ pub fn repository_of(root: &Path) -> String {
     })
 }
 
-/// Where a close stands, as its item says it: its check under way, its commit waiting on main for its
-/// repository's batch deployment, or neither.
+/// Where a close stands, as its item's record says it: its check under way, its commit waiting on main for its
+/// repository's batch deployment, given up before it merged, or spent with nothing left waiting.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Standing {
   Testing,
   WaitingBatch(String),
+  /// The close gave up before it merged anything: what the examination passed stays passed, so the same commit is
+  /// closed again without another one.
+  GivenUp,
+  /// The close ended with nothing waiting: its commit is already live, or its repository deploys nothing in a
+  /// batch, so the permission it was given is spent and its entry goes.
   Off,
 }
 
 /// A repository with where its close stands.
 pub type Stands = (String, Standing);
 
-/// The commit an item's summing labels say it waits on to be deployed, where they say it waits.
-pub fn waiting_commit(item: &Item) -> Option<&str> {
-  (item.labels.get(PHASE_LABEL).map(String::as_str) == Some(WAITING_BATCH))
-    .then(|| item.labels.get(COMMIT_LABEL).map_or("", String::as_str))
-}
-
-/// Where the close of `repository` stands written on its item (`standing_labels`), the item's other labels
-/// kept; nothing is written where the item already says it. One read and one write, either of which may fail.
+/// Where the close of `repository` stands written on its item, as one move of its record; nothing is written
+/// where the record already says it.
 pub async fn write_standing(
   client: &JobClient,
   item: i64,
@@ -262,26 +284,19 @@ pub async fn write_standing(
   write_standings(client, item, &[(repository.to_owned(), standing.clone())]).await
 }
 
-/// Where the closes of several repositories stand written on their item at once (`standings_labels`), as
-/// `write_standing` writes one.
+/// Where the closes of several repositories stand written on their item at once, as one move of its record: the
+/// service judges every repository's move against where it stands, and a record the moves leave as it was writes
+/// nothing. A move the service refuses is a refusal, not a wait: the record moved under the close.
 pub async fn write_standings(
   client: &JobClient,
   item: i64,
   standings: &[Stands],
 ) -> Result<(), ClientFailure> {
-  let read = client.item(item).await?;
-  let labels = standings_labels(&read.labels, standings);
-
-  if labels == read.labels {
-    return Ok(());
-  }
-
-  let change = ItemChange {
-    labels: Some(labels),
-    ..ItemChange::default()
+  let asked = ClosesMove {
+    closes: moves_of(standings),
   };
 
-  client.change_item(item, &change).await.map(drop)
+  client.move_closes(item, &asked).await.map(drop)
 }
 
 /// Where the close stands written on its item, written again while the service gives no answer, since a
@@ -324,6 +339,35 @@ pub async fn keep_standings(
     }),
     Err(_) => Err(format!(
       "item {item} was not written on: the job service gave no answer within {}",
+      spoken(within)
+    )),
+  }
+}
+
+/// Where an item's closes stand, read again while the service gives no answer, as `keep_standings` writes again:
+/// the close merges only what the record permits, so it goes nowhere without reading it (docs/api.md, 「Where its
+/// closes stand」). A record the service cannot be asked for is no record: the close is refused, not trusted.
+pub async fn keep_record(
+  client: &JobClient,
+  item: i64,
+  within: Duration,
+  stop: impl Future<Output = ()>,
+) -> Result<Vec<Close>, String> {
+  let stop = std::pin::pin!(stop);
+  let read = || async {
+    tokio::time::timeout(ANSWER_WITHIN, client.item(item))
+      .await
+      .map_err(|_| ClientFailure::Unreachable(format!("no answer within {}", spoken(ANSWER_WITHIN))))
+      .and_then(|asked| asked)
+      .map(|stood| stood.close_record)
+  };
+
+  match tokio::time::timeout(within, until_answered("job-close", stop, read)).await {
+    Ok(Ok(record)) => Ok(record),
+    Ok(Err(Halt::Answered(why))) => Err(format!("item {item} could not be read: {why}")),
+    Ok(Err(Halt::Stopped)) => Err(format!("item {item} could not be read: the run was told to stop")),
+    Err(_) => Err(format!(
+      "item {item} could not be read: the job service gave no answer within {}",
       spoken(within)
     )),
   }
@@ -377,29 +421,84 @@ struct OwnCommit {
   text: String,
 }
 
+/// What the item the close writes on says before the close touches anything, and whose hand the close is made by
+/// (docs/api.md, 「Where its closes stand」). A close made by a job merges what its review examined and nothing
+/// else: the record's permission names the commit, and the head is compared with it before a fetch, a rebase or a
+/// check. A close made by a caller the settings mark as supervising is a hand close: it permits itself.
+#[derive(Clone, Debug, Default)]
+pub struct Closing {
+  /// The item the close writes its record on, where one is named.
+  pub item: Option<i64>,
+  /// Where that item's closes stand, as read before the close began.
+  pub record: Vec<Close>,
+  /// Whether the caller supervises the work, which binds its close to no review.
+  pub hand: bool,
+}
+
+impl Closing {
+  /// A close made by a hand no review binds, naming no item: it permits itself and writes no record.
+  pub fn hand() -> Self {
+    Self {
+      item: None,
+      record: vec![],
+      hand: true,
+    }
+  }
+
+  /// Why this close is refused before a checkout is read: a close naming no item leaves no record of what was
+  /// examined, and only a hand close may be made that way.
+  pub fn refusal(&self) -> Option<String> {
+    (!self.hand && self.item.is_none()).then(|| {
+      "job close names no item, so nothing it merged would stand examined: the close is refused. Name the item it \
+       closes with --todo, or close by hand as a caller the settings mark as supervising."
+        .to_owned()
+    })
+  }
+
+  /// Why the close of `repository` standing at `head` is refused, where the record permits another commit or
+  /// permits nothing.
+  pub fn refused_at(&self, repository: &str, head: &str) -> Option<String> {
+    permission_refusal(self.item, &self.record, repository, head, self.hand)
+  }
+}
+
 /// Closes a job's change: prepares it with the quick checks over the whole branch, checks what the job changed,
 /// pushes its commits onto the remote's main, and leaves the commit waiting there for its repository's batch
 /// deployment. A close with commits to push holds its repository's close line from before its rebase to the end of
-/// its push. The preparation and the check run as `steps` says, watched. `tell` is
-/// handed where the close stands as it moves: testing once the check starts, waiting for the batch once the commit
-/// stands on main in a repository that deploys, and off where it ends any other way. What comes back is what the
-/// close says of itself: the commits it merged and the check that passed.
+/// its push. The preparation and the check run as `steps` says, watched. `closing` says where the item's record
+/// stands and whose hand closes, and a head the record does not permit is refused before anything is read. `tell`
+/// is handed where the close stands as it moves: testing once the check starts, waiting for the batch once the
+/// commit stands on main in a repository that deploys, and off where it ends any other way. What comes back is
+/// what the close says of itself: the commits it merged and the check that passed.
 pub fn close(
   root: &Path,
   data_root: &Path,
   args: &JobCloseArgs,
   steps: &Steps,
+  closing: &Closing,
   tell: &dyn Fn(Standing),
 ) -> Result<Vec<String>, String> {
-  if let Some(refusal) = reasons_refusal(args) {
+  if let Some(refusal) = reasons_refusal(args).or_else(|| closing.refusal()) {
     return Err(refusal);
   }
 
-  let closed = merged(root, data_root, args, steps, tell);
+  let repository = repository_of(root);
+  // Whether the close wrote its standing on the item at all: one refused before it began takes back the
+  // permission it was never given leave to spend.
+  let started = std::cell::Cell::new(false);
+  let watched = |standing| {
+    started.set(true);
+    tell(standing);
+  };
+  let closed = merged(root, data_root, args, steps, &repository, closing, &watched);
 
   match &closed {
     Ok(Closed::Waiting(_, commit)) => tell(Standing::WaitingBatch(commit.clone())),
-    Ok(Closed::Ended(_)) | Err(_) => tell(Standing::Off),
+    // A close that ended with nothing waiting spends the permission: the commit is live or deploys nothing.
+    Ok(Closed::Ended(_)) => tell(Standing::Off),
+    // A close refused before it began wrote nothing on the item and takes back nothing it was permitted.
+    Err(_) if started.get() => tell(Standing::GivenUp),
+    Err(_) => {}
   }
 
   closed.map(|closed| match closed {
@@ -465,8 +564,17 @@ struct Prepared {
 
 // The checkout read as far as its close line: its record, its remote fetched, its range and the language of its
 // messages. `waiting` is the commit the item names as waiting on main for its repository, which
-// leaves a `HEAD` already on main out.
-fn read_checkout(root: &Path, data_root: &Path, waiting: Option<&str>) -> Result<Reading, String> {
+// leaves a `HEAD` already on main out. Where the record permits no such head, the checkout is refused here, before
+// it is rebased, prepared or checked: a head holding commits the examination never saw is new work, and a clean
+// rebase onto a main that has moved on is the one change of the head the permission survives, which is why the
+// comparison is made against what needs pushing rather than against the head alone.
+fn read_checkout(
+  root: &Path,
+  data_root: &Path,
+  waiting: Option<&str>,
+  repository: &str,
+  closing: &Closing,
+) -> Result<Reading, String> {
   let head =
     git(root, &["rev-parse", "HEAD"]).map_err(|why| format!("the checkout is on no commit: {why}"))?;
   let deploys = names_deploy_tree(root)?;
@@ -479,6 +587,10 @@ fn read_checkout(root: &Path, data_root: &Path, waiting: Option<&str>) -> Result
 
   let main = fetched_main(root)?;
   let to_push = !is_ancestor(root, &head, &main.tip);
+
+  if to_push && let Some(refusal) = closing.refused_at(repository, &head) {
+    return Err(refusal);
+  }
 
   if !to_push && waiting == Some(head.as_str()) {
     return Ok(Reading::ClosedBefore { main, head });
@@ -617,10 +729,12 @@ fn merged(
   data_root: &Path,
   args: &JobCloseArgs,
   steps: &Steps,
+  repository: &str,
+  closing: &Closing,
   tell: &dyn Fn(Standing),
 ) -> Result<Closed, String> {
   let mut lines = opening(args);
-  let mut prepared = match read_checkout(root, data_root, None)? {
+  let mut prepared = match read_checkout(root, data_root, None, repository, closing)? {
     Reading::Owes(prepared) => prepared,
     Reading::Deployed | Reading::ClosedBefore { .. } => {
       lines.push(ALREADY_DEPLOYED.to_owned());
@@ -649,7 +763,7 @@ fn merged(
   lines.extend(landed);
   Ok(match standing {
     Standing::WaitingBatch(commit) => Closed::Waiting(lines, commit),
-    Standing::Testing | Standing::Off => Closed::Ended(lines),
+    _ => Closed::Ended(lines),
   })
 }
 
@@ -696,9 +810,10 @@ pub fn close_checkouts(
   data_root: &Path,
   args: &JobCloseArgs,
   steps: &Steps,
+  closing: &Closing,
   tell: &dyn Fn(&[Stands]),
 ) -> Result<Vec<String>, String> {
-  if let Some(refusal) = reasons_refusal(args) {
+  if let Some(refusal) = reasons_refusal(args).or_else(|| closing.refusal()) {
     return Err(refusal);
   }
 
@@ -719,7 +834,7 @@ pub fn close_checkouts(
 
     let waiting = checkouts.waiting.get(&repository).map(String::as_str);
 
-    match read_checkout(root, data_root, waiting) {
+    match read_checkout(root, data_root, waiting, &repository, closing) {
       Ok(Reading::Deployed) => said.push((repository, vec![ALREADY_DEPLOYED.to_owned()])),
       Ok(Reading::ClosedBefore { main, head }) => {
         said.push((repository, vec![format!("already waits on {}: {}", main.name(), short_of(&head))]));
@@ -767,7 +882,7 @@ pub fn close_checkouts(
   }
 
   if !owes.is_empty() {
-    tell(&standing_all(&owes, &Standing::Testing));
+    tell(&standing_all(&owes, &order, &Standing::Testing));
 
     // A checkout the record says the combined check already passed, over commits it still stands on with
     // nothing of its own moved, owes neither the check nor its preparation: it is pushed as it stands.
@@ -823,7 +938,7 @@ pub fn close_checkouts(
     if !checking.is_empty()
       && let Err(why) = check_set(checkouts.from, data_root, steps, &checking, held.is_some())
     {
-      tell(&standing_all(&owes, &Standing::Off));
+      tell(&standing_all(&owes, &order, &Standing::GivenUp));
       return Err(why);
     }
   }
@@ -843,7 +958,7 @@ pub fn close_checkouts(
       }
       Err(why) => {
         let left: Vec<Stands> =
-          order[at..].iter().map(|&left| (owes[left].0.clone(), Standing::Off)).collect();
+          order[at..].iter().map(|&left| (owes[left].0.clone(), Standing::GivenUp)).collect();
         let stay = if pushed.is_empty() {
           String::new()
         } else {
@@ -882,9 +997,10 @@ fn in_lines(steps: &Steps, from: &Path, owes: &[&Prepared]) -> Result<Option<Hel
   hold_lines(steps.testbed, from, &roots, steps.say).map(Some)
 }
 
-// Every repository of `owes` standing as `standing`.
-fn standing_all(owes: &[(String, Prepared)], standing: &Standing) -> Vec<Stands> {
-  owes.iter().map(|(repository, _)| (repository.clone(), standing.clone())).collect()
+// Every repository of `owes` standing as `standing`, in `order`: the order the change goes live, which is the
+// order the item's record is left in (docs/api.md, 「Where its closes stand」).
+fn standing_all(owes: &[(String, Prepared)], order: &[usize], standing: &Standing) -> Vec<Stands> {
+  order.iter().map(|&at| (owes[at].0.clone(), standing.clone())).collect()
 }
 
 // The line a close of several says where the item waits on a commit in a repository none of its checkouts is of:

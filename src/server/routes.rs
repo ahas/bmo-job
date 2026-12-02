@@ -10,11 +10,11 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, patch, post};
 use bmo_job_client::{
-  Health, ItemChange, ItemsRelabel, LabelValuesBody, LabelValuesQuery, LeaseAsk, LeaseQuery, LeaseRenewal,
-  LeaseWait, NewEvent, NewHold, NewItem, NewNote, NewQuestion, NewReply, NewReport, NewReview, NewStep,
-  NewSubscription, Page, PageQuery, QuestionChange, QuestionQuery, QueueChange, QueueQuery, ReviewQuery,
-  ScopeDeletion, SubscriptionChange, SubscriptionQuery, TaskChange, TaskQuery, WaitQuery, WorkOrderBody,
-  WorkOrderChange,
+  ClosesMove, Health, ItemChange, ItemsRelabel, LabelValuesBody, LabelValuesQuery, LeaseAsk, LeaseQuery,
+  LeaseRenewal, LeaseWait, NewEvent, NewHold, NewItem, NewNote, NewQuestion, NewReply, NewReport,
+  NewReview, NewStep, NewSubscription, Page, PageQuery, QuestionChange, QuestionQuery, QueueChange,
+  QueueQuery, ReviewQuery, ScopeDeletion, SubscriptionChange, SubscriptionQuery, TaskChange, TaskQuery,
+  WaitQuery, WorkOrderBody, WorkOrderChange,
 };
 use serde::Serialize;
 use tokio::time::Instant;
@@ -49,6 +49,7 @@ pub(super) fn routes() -> Router<App> {
     .route("/events/{eventId}", patch(keep_event).put(keep_event).delete(keep_event))
     .route("/items", get(items).post(create_item).patch(relabel_items))
     .route("/items/{itemId}", get(item).patch(change_item).delete(keep_item))
+    .route("/items/{itemId}/closes", get(item_closes).post(move_closes))
     .route("/rooms/{chat}/holdings", get(port::holdings))
     .route(
       "/room-moves",
@@ -166,6 +167,21 @@ async fn change_item(
   InBody(change): InBody<ItemChange>,
 ) -> Answer {
   ok(app.store.change_item(item_id, change, &caller).await?)
+}
+
+async fn item_closes(State(app): State<App>, InPath(item_id): InPath<i64>) -> Answer {
+  ok(app.store.closes(item_id).await?)
+}
+
+// Where an item's closes stand is moved by this route alone, and what a caller may move is read from who its
+// token names (docs/api.md, Items, "Where its closes stand").
+async fn move_closes(
+  State(app): State<App>,
+  Extension(caller): Extension<Caller>,
+  InPath(item_id): InPath<i64>,
+  InBody(moves): InBody<ClosesMove>,
+) -> Answer {
+  ok(app.store.move_closes(item_id, &moves.closes, &caller).await?)
 }
 
 // An item is closed, never deleted (docs/api.md, Items, "Closed, never deleted").

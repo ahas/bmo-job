@@ -106,11 +106,27 @@ flowchart TD
   the close line is let go once the push has ended. A push the remote refuses, its main moved by a push that
   stood in no close line on this machine, refuses the close with what git said and the way to close again;
   nothing is written as waiting.
-- **Where the close stands is written on the item `--todo` names,** as labels of its own repository, the rest of
-  the item's labels kept: `close-phase:<repository>` is `testing` from the moment the close starts its checking, the preparation and the check together, and
-  `waiting-batch` once the commit stands on main, and `close-commit:<repository>` is that commit, written with
-  `waiting-batch`. A reader of the queue tells from them an item whose work is being checked from one whose
-  commit waits on main for its repository's batch deployment.
+- **What the close may merge is what its item's review permitted.** Where the item's record of its closes stands
+  `open` at a commit for the repository, that commit is what the examination passed, and the close is refused
+  before it fetches, rebases, prepares, checks or pushes anything where the checkout needs a push and stands at
+  another commit: the refusal names the permitted commit and the head, and says that what was written after the
+  examination is not examined yet. A repository the record holds nothing for is refused the same way. A clean
+  rebase onto a main that moved on while the close waited changes nothing of this: the comparison is of what needs
+  pushing, made once the remote's main is read, and the record's entry moves to the commit that actually landed,
+  keeping the permitted one beside it. A close that names no `--todo` leaves no record of what it merged and is
+  refused; only a hand close (below) may be made that way.
+- **Whose hand closes decides whether a review binds the close.** A job's own run reaches the service as the
+  deployment's shared caller, which its settings leave unmarked, and such a close merges only a permitted commit.
+  Outside a job the CLI goes as the caller the settings mark as supervising where the deployment names one — a
+  supervisor that leased an item to close it itself, or a person's own hand — and such a close permits itself,
+  stands at `waiting-batch` at once and is bound to no review, exactly as a hand close always was. Where a
+  supervising caller writes the permission for a job it examines, that is the review's own move, not the close's.
+- **Where the close stands is written on the item `--todo` names,** as its record of closes: the repository's
+  entry stands `testing` from the moment the close starts its checking, the preparation and the check together,
+  and `waiting-batch` at its commit once that commit stands on main. Nothing is written where the close ends
+  before it begins, and the entry is taken back where the close gives up before it merged anything. What a reader
+  of the queue tells from the record is one fact per repository and no more parsing: a close checking, a commit
+  waiting on main for its repository's batch deployment, or nothing standing.
 - **Only a repository with a deploy tree waits.** A repository has one where its `testbed.toml` names a
   `[deploy] root`, the tree the testbed's deployment puts its commits live in; the declaration is the whole
   test, and no list of repositories stands beside it. A repository whose declaration names no `[deploy]`, names

@@ -2,6 +2,7 @@
 //! it. Each change runs in one transaction with the events it tells, and wakes every reader waiting on a
 //! change once it is committed.
 
+mod closes;
 mod events;
 mod items;
 mod label_values;
@@ -40,10 +41,11 @@ pub(crate) type Tx = Transaction<'static, Sqlite>;
 const BASELINE_VERSION: i64 = 9;
 
 /// The steps that bring a database from the baseline up to the current version, each from the version it reads.
-const STEPS: [(i64, &str); 3] = [
+const STEPS: [(i64, &str); 4] = [
   (9, include_str!("migrate_v9.sql")),
   (10, include_str!("migrate_v10.sql")),
   (11, include_str!("migrate_v11.sql")),
+  (12, include_str!("migrate_v12.sql")),
 ];
 
 /// The schema's version, kept in the database's own user version: the baseline's raised by each step.

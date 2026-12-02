@@ -243,6 +243,7 @@ async fn a_work_order_and_its_task_move_by_the_console_s_words() {
     purpose: "plan".to_owned(),
     directive: "do it".to_owned(),
     steps: vec!["first step".to_owned(), "second step".to_owned()],
+    live_stage: None,
     state: Some(WorkOrderState::Saved),
   };
   client.put_work_order(item.id, &body).await.unwrap();
@@ -428,6 +429,7 @@ async fn every_other_form_of_the_command_reads_and_changes_what_it_names() {
     purpose: "plan".to_owned(),
     directive: "do it".to_owned(),
     steps: vec!["one step".to_owned()],
+    live_stage: None,
     state: Some(WorkOrderState::Saved),
   };
   client.put_work_order(item.id, &body).await.unwrap();

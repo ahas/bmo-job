@@ -103,6 +103,52 @@ pub struct NoticesOffGiven {
   pub reason: String,
 }
 
+wire_enum! {
+  /// Where one repository's close on an item stands (docs/api.md, "Where its closes stand"). Each phase says a
+  /// fact, and an entry reaches a phase only from the one before it.
+  ClosePhase {
+    /// The commit an examination of the work passed, which is the commit permitted to merge.
+    Open = "open",
+    /// A close under way with its checks.
+    Testing = "testing",
+    /// A commit that stands on the repository's main and waits for its batch deployment.
+    WaitingBatch = "waiting-batch",
+  }
+}
+
+/// One repository's entry of an item's close record: where its close stands and which commit it stands at.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Close {
+  /// The repository the entry is of, by the name its own declaration gives; null for an item closed in one
+  /// repository that names none.
+  pub repository: Option<String>,
+  pub phase: ClosePhase,
+  /// The commit the entry stands at: the one permitted, checked, or left on main.
+  #[serde(default)]
+  pub commit: Option<String>,
+}
+
+/// One move of a repository's close, as the item's close record is moved: `phase` null takes the entry back.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CloseMove {
+  /// The repository the move is of, as the entry names it.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub repository: Option<String>,
+  pub phase: Option<ClosePhase>,
+  /// The commit the moved entry stands at. Left out where the phase names none.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub commit: Option<String>,
+}
+
+/// The moves of an item's closes, one entry per repository, in the order the change goes live.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ClosesMove {
+  pub closes: Vec<CloseMove>,
+}
+
 /// An item.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -129,6 +175,11 @@ pub struct Item {
   /// How many times its work was sent back: the `rejection` entries of its review, read and never written.
   #[serde(default)]
   pub rejections: i64,
+  /// Where its closes stand, one entry per repository its work was closed in, in the order the change goes
+  /// live; empty while nothing of it is merged, permitted, or waiting to go live. Moved by the closes route
+  /// alone, never by a change of the item (docs/api.md, "Where its closes stand").
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub close_record: Vec<Close>,
   pub merged_into: Option<i64>,
   /// The item this one was raised from, fixed when it is raised; null where there is none.
   pub raised_by: Option<i64>,
@@ -244,6 +295,10 @@ pub struct ItemQuery {
   /// A label's key, or its key and value as `key=value`.
   #[serde(skip_serializing_if = "Option::is_none")]
   pub label: Option<String>,
+  /// The phases an entry of the close record may stand at, comma-separated. An item is listed where any one of
+  /// its entries stands at any one of them.
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub close: Option<String>,
   /// Item keys, comma-separated.
   #[serde(skip_serializing_if = "Option::is_none")]
   pub ids: Option<String>,

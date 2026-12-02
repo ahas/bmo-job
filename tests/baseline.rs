@@ -6,8 +6,17 @@ use bmo_job::{Clock, Store};
 
 const SCHEMA: &str = include_str!("../src/store/schema.sql");
 
-/// The steps from the baseline, version 9, to the current version, 12.
+/// The steps from the baseline, version 9, to the current version, 13.
 const STEPS: &str = concat!(
+  include_str!("../src/store/migrate_v9.sql"),
+  include_str!("../src/store/migrate_v10.sql"),
+  include_str!("../src/store/migrate_v11.sql"),
+  include_str!("../src/store/migrate_v12.sql")
+);
+
+/// The steps as far as the version before the current one, which is where an install stands when it takes the
+/// last step.
+const BEFORE: &str = concat!(
   include_str!("../src/store/migrate_v9.sql"),
   include_str!("../src/store/migrate_v10.sql"),
   include_str!("../src/store/migrate_v11.sql")
@@ -53,13 +62,13 @@ async fn a_database_with_no_tables_takes_the_baseline_whole_and_every_step() {
   let laid_directory = tempfile::tempdir().expect("a directory");
   let laid_url = format!("sqlite://{}?mode=rwc", laid_directory.path().join("job.db").display());
   let laid = sqlx::SqlitePool::connect(&laid_url).await.expect("the store");
-  sqlx::raw_sql(&format!("{SCHEMA} {STEPS} PRAGMA user_version = 12;"))
+  sqlx::raw_sql(&format!("{SCHEMA} {STEPS} PRAGMA user_version = 13;"))
     .execute(&laid)
     .await
     .expect("the schema");
 
   assert_eq!(shape(&opened).await, shape(&laid).await);
-  assert_eq!(shape(&opened).await.0, 12);
+  assert_eq!(shape(&opened).await.0, 13);
 }
 
 #[tokio::test]
@@ -90,6 +99,84 @@ async fn an_install_at_the_baseline_takes_the_steps_it_lacks_and_keeps_its_rows(
   drop(Store::open(&url, Clock::manual(0)).await.expect("the store opens again"));
   let pool = sqlx::SqlitePool::connect(&url).await.expect("the store");
   assert_eq!(shape(&pool).await, shape(&fresh).await, "a current database is read as it stands");
+}
+
+// An install at version 12 whose item carries its closes as labels, and whose work order names no live stage.
+async fn closed_at_v12(directory: &tempfile::TempDir) -> String {
+  let path = directory.path().join("job.db");
+  let url = format!("sqlite://{}?mode=rwc", path.display());
+  let pool = sqlx::SqlitePool::connect(&url).await.expect("the store");
+  sqlx::raw_sql(&format!(
+    r#"{SCHEMA} {BEFORE}
+     INSERT INTO items (title, brief, state, queue_name, position, priority, labels, approvals, created_at,
+                        changed_at)
+       VALUES ('Waiting', 'Its brief', 'leased', 'todo', 1, 0,
+               '{{"lane":"todo","close-phase":"waiting-batch","close-commit":"aaa1","close-phase:chat":"waiting-batch","close-commit:chat":"aaa1","close-phase:web":"testing"}}', '[]', 1, 1);
+     INSERT INTO items (title, brief, state, queue_name, position, priority, labels, approvals, created_at,
+                        changed_at)
+       VALUES ('Older', 'Its brief', 'leased', 'todo', 2, 0,
+               '{{"close-phase:drive":"waiting-live","close-commit:drive":"bbb2"}}', '[]', 1, 1);
+     INSERT INTO items (title, brief, state, queue_name, position, priority, labels, approvals, created_at,
+                        changed_at)
+       VALUES ('Unclosed', 'Its brief', 'open', 'todo', 3, 0, '{{}}', '[]', 1, 1);
+     INSERT INTO items (title, brief, state, queue_name, position, priority, labels, approvals, created_at,
+                        changed_at)
+       VALUES ('One close', 'Its brief', 'leased', 'todo', 4, 0,
+               '{{"close-phase":"waiting-batch","close-commit":"ccc3"}}', '[]', 1, 1);
+     INSERT INTO work_orders (item_id, purpose, directive, steps, state, changed_at)
+       VALUES (1, 'p', 'd', '["one","two"]', 'running', 1);
+     PRAGMA user_version = 12;"#
+  ))
+  .execute(&pool)
+  .await
+  .expect("the install");
+  pool.close().await;
+  url
+}
+
+#[tokio::test]
+async fn an_install_with_its_closes_written_as_labels_takes_a_record_and_loses_the_labels() {
+  let directory = tempfile::tempdir().expect("a directory");
+  let url = closed_at_v12(&directory).await;
+
+  drop(bmo_job::Store::open(&url, Clock::manual(0)).await.expect("the store opens"));
+  let pool = sqlx::SqlitePool::connect(&url).await.expect("the store");
+  let stood: Vec<(String, String, String)> =
+    sqlx::query_as("SELECT title, labels, close_record FROM items ORDER BY id")
+      .fetch_all(&pool)
+      .await
+      .expect("the items");
+  let (title, labels, record) = &stood[0];
+
+  assert_eq!(title, "Waiting");
+  assert_eq!(labels, r#"{"lane":"todo"}"#, "every close label is taken back, the rest kept");
+  assert_eq!(
+    serde_json::from_str::<Vec<serde_json::Value>>(record).expect("a JSON array").len(),
+    2,
+    "one entry per repository the item carried a pair for, the summing pair among them not twice: {record}"
+  );
+  assert!(
+    record.contains(r#""phase":"waiting-batch""#) && record.contains(r#""commit":"aaa1""#),
+    "{record}"
+  );
+  assert!(
+    stood[1].2.contains(r#""phase":"waiting-batch""#),
+    "a close an older service left waiting-live waits for its batch like any other: {}",
+    stood[1].2
+  );
+  assert_eq!(stood[2].2, "[]", "an item never closed carries nothing");
+  assert_eq!(
+    stood[3].2, r#"[{"repository":null,"phase":"waiting-batch","commit":"ccc3"}]"#,
+    "an item whose one close named no repository keeps that one entry: {}",
+    stood[3].2
+  );
+  assert_eq!(stood[1].1, "{}", "a pair with no label left beside it leaves an empty map");
+
+  let live: Vec<(Option<i64>,)> = sqlx::query_as("SELECT live_stage FROM work_orders ORDER BY item_id")
+    .fetch_all(&pool)
+    .await
+    .expect("orders");
+  assert_eq!(live, vec![(None,)], "a plan written without the mark has no live stage");
 }
 
 #[tokio::test]
