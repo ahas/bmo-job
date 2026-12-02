@@ -2,7 +2,7 @@
 
 The service keeps everything it holds in one SQLite database, the one `[database] url` names (docs/settings.md).
 The schema starts at the 1.0.0 baseline, version 9, and each step since raises its version by one; the
-current version is 11. The database's own user version records the version it holds. The first time the
+current version is 12. The database's own user version records the version it holds. The first time the
 service opens a database with no tables it makes every table of the baseline and takes every step after it.
 A database at the baseline or a step past it takes the steps it lacks when the service opens it, each adding
 what it adds and keeping every row; an install from before 1.0.0 at its last release holds the baseline
@@ -13,6 +13,7 @@ before 1.0.0 brings it up first. One of a later version than the current is refu
 |---|---|
 | 10 | A task's `after`, the item and the repository it waits on, null on every task standing then |
 | 11 | A queue's `last_hold_id`, the last key it gave a hold, 0 on every queue standing then |
+| 12 | A question's `supervisor_only`, whether the supervisor alone answers it, false on every question standing then |
 
 ## The rules of every table
 
