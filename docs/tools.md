@@ -31,12 +31,14 @@
 - **`worker/todo_show`** and **`bmo/todo_show`** read one item: its number, or the title of one that is
   not finished. The answer carries the item and its brief whole, then its notes, each with its number, its
   questions, each with its number, its state, its words and the answer it was settled with, and its reports. An
-  item a long job wrote on gathers hundreds of those three, so the reading answers the newest six notes, the newest
-  eight questions and the newest three reports, each whole, folds the older ones away and ends with a line counting
-  everything it folded. **What the job ended on is never folded:** its final report stands whatever its age, whole
-  whatever its length, and so does every question still waiting on its answer. **`full`** answers every note,
-  question and report, as the reading did before it was bounded: a text past four thousand characters is cut there,
-  with how much it left out said.
+  item a long job wrote on gathers hundreds of those three, so the reading answers them from the newest back, each
+  whole, until four thousand characters of notes, two thousand of questions and two thousand of reports are spent.
+  **What the characters do not reach is folded away:** each section says how many it folded and names which, by the
+  number it shows each entry by, and a last line counts everything folded. The newest entry of a section is answered
+  whatever its length, so a section the item has is never left unanswered. **What the job ended on is never
+  folded:** its final report stands whatever its age, whole whatever its length and outside the budget, and so does
+  every question still waiting on its answer. **`full`** answers every note, question and report, as the reading did
+  before it was bounded: a text past four thousand characters is cut there, with how much it left out said.
 - **The worker's two readings show every title in the worker's language, English.** A title with no letter
   outside the Latin script stands as written. Any other is shown as the translation the gate keeps for it,
   read through the gate's kept translations by the title's digest, so the reading never asks the gate's

@@ -22,9 +22,11 @@ most 200 rows, one line each: `#<id> [<state>] <title> · <assignee> · merged i
 `requesterName`, `assigneeName` and `scope`, the brief, then `Notes`, `Questions` and `Reports`. A note line is
 `- <writer> (note <id>): <text>`. A question line is `#<id> [<state>] <text>`, with `→ <answer>` once answered.
 
-The brief is answered whole. Of the three lists the newest few are answered whole and the older ones folded away:
-the newest 6 notes, the newest 8 questions, the newest 3 reports. The job's final report is never folded and never
-cut, and neither is a question still waiting on its answer. A last line counts everything the reading folded.
+The brief is answered whole. Of the three lists the entries are answered from the newest back, each whole, until the
+characters run out: 4,000 of notes, 2,000 of questions and 2,000 of reports. What is not reached is folded away, each
+section naming how many it folded and which entries, and a last line counts everything folded. The newest entry of a
+section is answered whatever its length. The job's final report and every question still waiting on its answer are
+never folded and never cut, and take nothing of the budget.
 
 - `item` (required): the item's number or title.
 - `full` (optional, default false): every note, question and report; a text past 4,000 characters is cut there,

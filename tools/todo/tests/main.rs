@@ -5,11 +5,11 @@ mod titles;
 
 use std::path::Path;
 
-use serde_json::json;
+use serde_json::{Value, json};
 use todo_tool::titles::AsWritten;
 use todo_tool::{
-  ENTRIES, ListArgs, Reader, SHOWN_CHARS, SHOWN_NOTES, SHOWN_REPORTS, ShowArgs, answered, cut, is_final,
-  item_line, note_line, states,
+  ENTRIES, ListArgs, Reader, SHOWN_CHARS, SHOWN_NOTE_CHARS, ShowArgs, answered, characters, cut,
+  folded_line, is_final, item_line, note_line, states,
 };
 
 fn manifest() -> toml::Table {
@@ -105,22 +105,46 @@ fn the_worker_namespace_alone_reads_titles_in_the_worker_s_language() {
   assert_eq!(Reader::of("bmo/todo_list"), Reader::Chat);
 }
 
+fn words(count: usize) -> String {
+  "n".repeat(count)
+}
+
+fn note_chars(note: &Value) -> usize {
+  characters(note, "text")
+}
+
 #[test]
-fn a_long_record_folds_the_oldest_and_answers_whole_with_full() {
-  let notes: Vec<serde_json::Value> = (1..=40).map(|id| json!({ "id": id, "text": "note" })).collect();
-  let (kept, folded) = answered(&notes, SHOWN_NOTES, |_| false, false);
+fn a_long_record_is_answered_within_its_characters_and_whole_with_full() {
+  let notes: Vec<Value> = (1..=40).map(|id| json!({ "id": id, "text": words(500) })).collect();
+  let (kept, folded) = answered(&notes, SHOWN_NOTE_CHARS, note_chars, |_| false, false);
+  let ids: Vec<i64> = kept.iter().filter_map(|one| one["id"].as_i64()).collect();
 
-  assert_eq!(kept.len(), SHOWN_NOTES, "the answer holds the newest few, not the whole gathering");
-  assert_eq!(kept[0]["id"], json!(35), "oldest of them first");
-  assert_eq!(kept[SHOWN_NOTES - 1]["id"], json!(40));
-  assert_eq!(folded, 40 - SHOWN_NOTES);
+  assert_eq!(
+    ids,
+    (33..=40).collect::<Vec<i64>>(),
+    "the newest of them whole, within the characters read"
+  );
+  assert_eq!(folded.len(), 32);
 
-  let (every, folded) = answered(&notes, SHOWN_NOTES, |_| false, true);
+  let (every, folded) = answered(&notes, SHOWN_NOTE_CHARS, note_chars, |_| false, true);
 
   assert_eq!(every.len(), 40, "full answers every one");
-  assert_eq!(folded, 0);
+  assert!(folded.is_empty());
+
+  let gathered = vec![json!({ "id": 1, "text": "short" }), json!({ "id": 2, "text": words(9_000) })];
+  let (kept, folded) = answered(&gathered, 100, note_chars, |_| false, false);
+
   assert_eq!(
-    answered(&notes[..3], SHOWN_NOTES, |_| false, false).1,
+    kept.len(),
+    1,
+    "the newest is answered whatever its length, so a section is never left unanswered"
+  );
+  assert_eq!(kept[0]["id"], json!(2));
+  assert_eq!(folded.len(), 1);
+
+  let three: Vec<Value> = (1..=3).map(|id| json!({ "id": id, "text": words(30) })).collect();
+  assert_eq!(
+    answered(&three, SHOWN_NOTE_CHARS, note_chars, |_| false, false).1.len(),
     0,
     "a short record folds nothing"
   );
@@ -128,31 +152,50 @@ fn a_long_record_folds_the_oldest_and_answers_whole_with_full() {
 
 #[test]
 fn a_final_report_and_an_open_question_are_never_folded_away() {
-  let reports: Vec<serde_json::Value> = (1..=9)
-    .map(|id| json!({ "id": id, "kind": if id == 3 { "final" } else { "held" }, "body": "an account" }))
+  let reports: Vec<Value> = (1..=9)
+    .map(|id| json!({ "id": id, "kind": if id == 3 { "final" } else { "held" }, "body": words(400) }))
     .collect();
-  let (kept, folded) = answered(&reports, SHOWN_REPORTS, is_final, false);
+  let (kept, folded) = answered(&reports, 800, |report| characters(report, "body"), is_final, false);
   let ids: Vec<i64> = kept.iter().filter_map(|one| one["id"].as_i64()).collect();
 
-  assert_eq!(ids, [3, 7, 8, 9], "the job's ending stands beside the newest three");
-  assert_eq!(folded, 5);
+  assert_eq!(ids, [3, 8, 9], "the job's ending stands among the newest two the budget reaches");
+  assert_eq!(
+    folded_line("reports", &folded).as_deref(),
+    Some("(6 older reports folded: 1-2, 4-7)"),
+    "the line names which were left out"
+  );
   assert!(is_final(&reports[2]) && !is_final(&reports[3]));
 
-  let questions: Vec<serde_json::Value> = (1..=12)
-    .map(|id| json!({ "id": id, "state": if id == 2 { "open" } else { "answered" } }))
+  let questions: Vec<Value> = (1..=12)
+    .map(|id| json!({ "id": id, "state": if id == 2 { "open" } else { "answered" }, "text": words(300) }))
     .collect();
-  let waiting = |question: &serde_json::Value| question["state"] == "open";
-  let (kept, _folded) = answered(&questions, 8, waiting, false);
+  let waiting = |question: &Value| question["state"] == "open";
+  let (kept, _folded) = answered(&questions, 600, |question| characters(question, "text"), waiting, false);
 
-  assert_eq!(kept.len(), 9, "the question still waiting on its answer stands among the newest eight");
+  assert_eq!(kept.len(), 3, "the two newest, and the question still waiting on its answer");
+  assert_eq!(kept[0]["id"], json!(2));
+}
+
+#[test]
+fn the_fold_line_names_the_entries_that_were_left_out() {
+  let left: Vec<Value> = [1_i64, 2, 3, 7, 12].iter().map(|id| json!({ "id": id })).collect();
+  let held: Vec<&Value> = left.iter().collect();
+
+  assert_eq!(folded_line("notes", &held).as_deref(), Some("(5 older notes folded: 1-3, 7, 12)"));
+  assert_eq!(folded_line("notes", &[]), None);
+
+  let unnumbered: Vec<Value> = vec![json!({ "text": "one" }), json!({ "text": "two" })];
+  let held: Vec<&Value> = unnumbered.iter().collect();
+
+  assert_eq!(folded_line("reports", &held).as_deref(), Some("(2 older reports folded)"));
 }
 
 #[test]
 fn a_folded_reading_answers_what_it_keeps_whole_and_a_full_one_cuts_as_it_always_did() {
-  let long = "a".repeat(SHOWN_CHARS + 25);
+  let long = words(SHOWN_CHARS + 25);
   let note = json!({ "id": 7, "actorName": "tester", "text": long });
 
-  assert!(note_line(&note, true).ends_with('a'), "whole: nothing is left out");
+  assert!(note_line(&note, true).ends_with('n'), "whole: nothing is left out");
   assert!(note_line(&note, false).ends_with("(25 more characters not shown)"));
   assert!(cut(&long).ends_with("(25 more characters not shown)"));
   assert_eq!(cut("short"), "short");
