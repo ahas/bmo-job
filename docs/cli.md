@@ -46,7 +46,9 @@ flowchart TD
   E --> F[Commit messages read]
   D --> L[Close line taken]
   L --> R[Remote fetched, HEAD rebased where main moved]
-  R --> G[Check since the base]
+  R --> P[Preparation over the whole branch]
+  P -- failed --> Q[Refused, nothing pushed]
+  P --> G[Check since the base]
   F --> G
   G --> H[HEAD pushed where main lacks it]
   H --> I[Close line let go, item waits for the batch]
@@ -83,6 +85,18 @@ flowchart TD
   range whose message carries a `Co-Authored-By:` line, whoever it names, or a line opening with `Generated with`,
   each such commit named with the command that rewords it; nothing is checked, pushed or written on the item. No
   commit a close pushes names a co-author or the tool that wrote it.
+- **The preparation.** Before its check, and before anything of the close lands, the close runs
+  `bmo-testbed check quick --all --since <base>` in the checkout: the quick checks over the whole branch, the
+  language, the format and every quick check the declaration enables, over every path between the base and the
+  working tree rather than the changed ones alone (bmo-testbed's `docs/checks.md`, 「The quick checks」). It is
+  watched as the check is, and a close standing in its line hands it `BMO_TESTBED_NEXT` as it hands its check. A
+  preparation that does not pass refuses the close, and nothing is pushed. Where this machine's bmo-testbed knows no
+  `--all`, or cannot be run at all, the close says in one line that the preparation is unavailable here and goes on
+  to the check it has always run; that line refuses nothing.
+- **A failure names its logs where a reader can open them.** Where a check, or the preparation, ends with lines
+  naming a log of its own, the close's refusal names each of them as an absolute path on this machine: a `~` stands
+  for the home, a path given from the data root's `testbed/` folder is read there, and any other relative path from
+  the directory the run was started in. Where the file stands, the path named is its own.
 - **The check.** `bmo-testbed check --since <base>`, which `bmo check --since` runs, runs in the checkout: the
   check a change owes over every path changed since the base (bmo-testbed's `docs/checks.md`). A check run inside
   the close line is handed `BMO_TESTBED_NEXT`, so its seats stand next after the front (bmo-testbed's
@@ -93,7 +107,7 @@ flowchart TD
   stood in no close line on this machine, refuses the close with what git said and the way to close again;
   nothing is written as waiting.
 - **Where the close stands is written on the item `--todo` names,** as labels of its own repository, the rest of
-  the item's labels kept: `close-phase:<repository>` is `testing` from the moment the check starts and
+  the item's labels kept: `close-phase:<repository>` is `testing` from the moment the close starts its checking, the preparation and the check together, and
   `waiting-batch` once the commit stands on main, and `close-commit:<repository>` is that commit, written with
   `waiting-batch`. A reader of the queue tells from them an item whose work is being checked from one whose
   commit waits on main for its repository's batch deployment.
@@ -168,7 +182,7 @@ flowchart TD
   | The check passed and the commit stands on main, its repository having a deploy tree | `merged:` with the commits, `checked:` with the check, and `waiting for the batch deployment: <commit> stands on <remote>/<main>` | | 0 |
   | The same in a repository with no deploy tree: its `testbed.toml` names no `[deploy] root` or stands absent | `merged:`, `checked:`, and `on main: <commit> stands on <remote>/<main>, and this repository deploys nothing` | | 0 |
   | The record already names the commit as live | `this commit is already what is deployed` | | 0 |
-  | A reason, a `testbed.toml` that does not read, a commit message, the remote, the close line, the rebase, the check or the push refused it | | `job-close: refused —` and why | 1 |
+  | A reason, a `testbed.toml` that does not read, a commit message, the remote, the close line, the rebase, the preparation, the check or the push refused it | | `job-close: refused —` and why | 1 |
   | The run was told to stop | | one line saying so | 130 |
 
 ### Several checkouts in one close
@@ -182,10 +196,13 @@ all, and their pushes follow an order.
 flowchart TD
   A[Reasons read] --> B[Every checkout read: remote fetched, messages, push order]
   B -- any refused --> X[Refused, nothing checked]
-  B --> L[Every close line taken at once]
+  B --> W0[Part of the item's change left unclosed, warned]
+  W0 --> L[Every close line taken at once]
   L --> R[Each fetched and rebased where its main moved]
   R -- a rebase refused --> W[Refused, nothing checked]
-  R --> C[One check over the checkouts that owe one]
+  R --> P[Each checkout prepared over its whole branch]
+  P -- failed --> V[Refused, nothing pushed]
+  P --> C[One check over the checkouts that owe one]
   C -- failed --> Y[Refused, nothing pushed]
   C --> D[Pushed one by one, base libraries first]
   D -- a push refused --> Z[Stops there, the pushed ones stay]
@@ -217,6 +234,14 @@ flowchart TD
   one line opening with its repository. A rebase refused, by uncommitted changes or a conflict, refuses the close
   naming that repository, and nothing is checked or pushed; a checkout rebased before it stays as rebased, on
   top of its main.
+- **Each checkout that owes a check is prepared first,** in push order, by the preparation of a close of one
+  checkout, run in that checkout since its own base (above). Where one does not pass the close is refused naming
+  that repository, and nothing is checked or pushed; where this machine's testbed knows no preparation, the one line
+  is said and the close goes on.
+- **A close given part of the item's change says what it leaves.** Where the item names a repository whose commit
+  waits on its main and none of the `--checkout` paths is of that repository, the close says in one line, before it
+  takes any close line, what is left unclosed: each such repository with the commit that waits on it. The warning
+  refuses nothing, and the close goes on with the checkouts it was given.
 - **One check runs for every checkout that owes one:** bmo-testbed's change check over several checkouts,
   `bmo-testbed check --checkout <path>@<base>` once for each, every checkout's own base given as its commit, its
   main as it stands after the rebase where it has commits to push, run in the directory the close runs in

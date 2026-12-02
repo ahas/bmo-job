@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::Mutex;
 use std::time::Duration;
 
 use bmo_job::close_watch::Running;
@@ -17,7 +18,7 @@ use bmo_job::job_close::{
 use bmo_job_client::{ItemChange, Labels, NewItem};
 
 use crate::job_close::{
-  Started, commit, executable, git, held_lines, init, main_of, quick, record_at, remote_for, soon,
+  FOREIGN, Started, commit, executable, git, held_lines, init, main_of, quick, record_at, remote_for, soon,
   testbed_stand_in,
 };
 
@@ -70,7 +71,8 @@ fn repo(name: &str, deploys: bool, base_libraries: &[&str]) -> Repo {
 // `bmo-testbed check --checkout <PATH[@REV]>` given once for each checkout and never with `--since` or files: it
 // writes the words it was asked with on a line, refuses any other words with 2 as its parser does, and a word
 // naming no checkout or a since that is no ancestor of the checkout's HEAD with 2 as its check does, then runs
-// `then`.
+// `then`. A close's preparation passes without being written down: these tests watch the check the set makes, and
+// `preparation_recorder_at` holds the stand-in that reads the preparation's own words.
 fn set_testbed_at(dir: &Path, then: &str) -> (PathBuf, PathBuf) {
   let calls = dir.join("testbed-calls");
   let path = dir.join("bmo-testbed");
@@ -79,7 +81,10 @@ fn set_testbed_at(dir: &Path, then: &str) -> (PathBuf, PathBuf) {
     &path,
     "",
     &format!(
-      r#"echo "$@" >> "{calls}"
+      r#"if [ "$1" = check ] && [ "$2" = quick ]; then
+  exit 0
+fi
+echo "$@" >> "{calls}"
 [ "$1" = check ] || exit 2
 shift
 while [ $# -gt 0 ]; do
@@ -107,6 +112,17 @@ done
 
 const PASSES: &str = "echo 'check: ok'";
 
+// The words a close of several asks its one check with: the set's `--checkout` given again for each checkout, with
+// the base it reads that checkout since.
+fn set_of(checkouts: &[(&Repo, &str)]) -> String {
+  let words: Vec<String> = checkouts
+    .iter()
+    .map(|(checkout, base)| format!("--checkout {}@{}", top(checkout), base))
+    .collect();
+
+  format!("check {}", words.join(" "))
+}
+
 // Every set of standings a close told, in order.
 type Told = Vec<Vec<(String, Standing)>>;
 
@@ -117,6 +133,17 @@ fn close_of(
   waiting: &BTreeMap<String, String>,
   testbed: &Path,
 ) -> (Result<Vec<String>, String>, Told) {
+  said_close_of(checkouts, data, waiting, testbed, &Mutex::new(Vec::new()))
+}
+
+// The same close, keeping every line it said as it went in `said`: what it warns of is said, not returned.
+fn said_close_of(
+  checkouts: &[&Repo],
+  data: &Path,
+  waiting: &BTreeMap<String, String>,
+  testbed: &Path,
+  said: &Mutex<Vec<String>>,
+) -> (Result<Vec<String>, String>, Told) {
   let paths: Vec<PathBuf> = checkouts.iter().map(|checkout| checkout.repo.path().to_owned()).collect();
   let roots = checkout_roots(data, &paths).expect("every path names a checkout");
   let told = RefCell::new(Vec::new());
@@ -124,7 +151,7 @@ fn close_of(
     testbed,
     clocks: quick(),
     running: Running::default(),
-    say: &|_| {},
+    say: &|line| said.lock().expect("the lines").push(line.to_owned()),
   };
   let closed = close_checkouts(
     &Checkouts {
@@ -155,6 +182,20 @@ fn waiting_after(told: &Told) -> BTreeMap<String, String> {
 
 fn top(checkout: &Repo) -> String {
   git(checkout.repo.path(), &["rev-parse", "--show-toplevel"])
+}
+
+// The line a close says where the item waits on repositories none of its checkouts is of, each with the short
+// commit that waits.
+fn unclosed(left: &[(&str, &str)]) -> String {
+  let named: Vec<String> = left
+    .iter()
+    .map(|(repository, commit)| format!("{repository} (waiting on main at {})", &commit[..12]))
+    .collect();
+
+  format!(
+    "job-close: warning \u{2014} the item's change is closed only in part; left unclosed: {}",
+    named.join(", ")
+  )
 }
 
 fn standing(repository: &str, standing: Standing) -> (String, Standing) {
@@ -242,7 +283,8 @@ fn a_check_that_fails_pushes_nothing_takes_the_pairs_off_and_names_the_failed_re
 
   assert_eq!(
     closed.expect_err("the check fails"),
-    "the combined check did not pass: check FAILED: the-consumer: cargo test"
+    "the combined check did not pass: check FAILED: the-consumer: cargo test; logs: /nowhere",
+    "the log the check named is said as a path a reader opens"
   );
   assert_eq!(
     told,
@@ -341,7 +383,10 @@ fn a_main_moved_while_the_lines_were_waited_for_is_rebased_onto_and_checked_sinc
   testbed_stand_in(
     &testbed,
     &format!("git -C \"{}\" push -q origin HEAD:refs/heads/main", other.path().display()),
-    &format!("echo \"$@\" >> \"{}\"\n", calls.display()),
+    &format!(
+      "if [ \"$1\" = check ] && [ \"$2\" = quick ]; then exit 0; fi\necho \"$@\" >> \"{}\"\n",
+      calls.display()
+    ),
   );
 
   let (closed, _) = close_of(&[&web, &api], data.path(), &BTreeMap::new(), &testbed);
@@ -561,5 +606,103 @@ async fn the_binary_closes_the_checkouts_the_item_does_not_name_as_waiting_and_a
   assert_eq!(
     waiting_commits(&client.item(item).await.expect("the item").labels),
     BTreeMap::from([("the-api".to_owned(), api.head.clone()), ("the-web".to_owned(), web.head.clone())])
+  );
+}
+
+// A testbed stand-in that writes every verb it is asked with on a line, naming the checkout a verb ran in by the
+// repository its declaration gives, and passes: it reads the preparation's own words as well as the set's check.
+fn recorder_testbed_at(dir: &Path) -> (PathBuf, PathBuf) {
+  let calls = dir.join("testbed-calls");
+  let path = dir.join("bmo-testbed-recorded");
+
+  testbed_stand_in(
+    &path,
+    "",
+    &format!(
+      "name=$(grep '^name = ' testbed.toml 2>/dev/null | cut -d'\"' -f2)\nif [ -n \"$name\" ]; then echo \"$* ($name)\" >> \"{}\"; else echo \"$*\" >> \"{}\"; fi\nexit 0\n",
+      calls.display(),
+      calls.display()
+    ),
+  );
+
+  (path, calls)
+}
+
+// Every checkout of a close prepares its own whole branch, since its own base, in its own checkout, and the set
+// still runs its one check over them all.
+#[test]
+fn a_close_of_several_checkouts_prepares_each_branch_whole_before_the_one_check() {
+  let data = tempfile::tempdir().expect("a data root");
+  let consumer = repo("the-consumer", true, &["the-base"]);
+  let library = repo("the-base", false, &[]);
+  let (testbed, calls) = recorder_testbed_at(data.path());
+  let (closed, _told) = close_of(&[&consumer, &library], data.path(), &BTreeMap::new(), &testbed);
+
+  closed.expect("closed");
+  let said: Vec<String> = fs::read_to_string(calls)
+    .expect("the stand-in's calls")
+    .lines()
+    .map(str::to_owned)
+    .collect();
+
+  assert_eq!(
+    said,
+    [
+      format!("check quick --all --since {} (the-base)", library.base),
+      format!("check quick --all --since {} (the-consumer)", consumer.base),
+      set_of(&[(&consumer, &consumer.base), (&library, &library.base)]),
+    ],
+    "each checkout prepared in turn, in push order, then the one check over them all"
+  );
+  assert_eq!(main_of(consumer.remote.path()), consumer.head);
+  assert_eq!(main_of(library.remote.path()), library.head);
+}
+
+// A close given part of the item's change: the item still waits on a commit in a repository no `--checkout` named,
+// the close says what it leaves unclosed, and closes what it was given.
+#[test]
+fn a_close_given_part_of_the_item_s_change_warns_naming_what_is_left_unclosed() {
+  let data = tempfile::tempdir().expect("a data root");
+  let web = repo("the-web", true, &[]);
+  let api = repo("the-api", true, &[]);
+  let (testbed, calls) = set_testbed_at(data.path(), PASSES);
+  let waiting = BTreeMap::from([
+    ("the-web".to_owned(), web.head.clone()),
+    ("the-elsewhere".to_owned(), FOREIGN.to_owned()),
+  ]);
+  let said = Mutex::new(Vec::new());
+
+  let (closed, _told) = said_close_of(&[&api], data.path(), &waiting, &testbed, &said);
+  closed.expect("the checkout it was given is closed");
+  let said = said.lock().expect("the lines").clone();
+
+  assert_eq!(
+    said.iter().filter(|line| line.starts_with("job-close: warning")).collect::<Vec<_>>(),
+    vec![&unclosed(&[("the-elsewhere", FOREIGN), ("the-web", &web.head)])],
+    "what the item waits on outside these checkouts is named, and nothing else: {said:?}"
+  );
+  assert_eq!(main_of(api.remote.path()), api.head);
+  assert_eq!(
+    main_of(web.remote.path()),
+    web.base,
+    "a checkout no --checkout named is left as it stands"
+  );
+
+  // Given every repository the item waits on, the close warns of nothing.
+  let (testbed, _) = set_testbed_at(data.path(), PASSES);
+  let covered = BTreeMap::from([("the-api".to_owned(), api.head.clone())]);
+  let said = Mutex::new(Vec::new());
+  let (closed, _told) = said_close_of(&[&web, &api], data.path(), &covered, &testbed, &said);
+
+  closed.expect("both closed");
+  assert!(
+    !said.lock().expect("the lines").iter().any(|line| line.contains("left unclosed")),
+    "nothing is left unclosed when every waiting repository is given",
+  );
+  assert_eq!(main_of(web.remote.path()), web.head);
+  assert_eq!(
+    fs::read_to_string(&calls).expect("the first close's check").lines().next(),
+    Some(format!("check --checkout {}@{}", top(&api), api.base).as_str()),
+    "the first close ran its one check over the checkout it was given alone"
   );
 }

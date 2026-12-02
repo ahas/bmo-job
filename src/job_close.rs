@@ -15,9 +15,7 @@ use serde::Deserialize;
 
 use crate::again::{Halt, until_answered};
 use crate::close_line::{HeldLines, NEXT_VARIABLE, hold_lines};
-use crate::close_watch::{
-  RealTime, Running, StepEnd, StepTime, output_within, run_step, run_step_kept, spoken,
-};
+use crate::close_watch::{RealTime, Running, StepEnd, StepTime, output_within, run_step_kept, spoken};
 
 /// How long the check may write nothing and touch nothing before it is hung, in a checkout whose declaration
 /// sets no testbed silence: the testbed's own ten-minute default and the margin above it.
@@ -40,6 +38,30 @@ pub const REMOTE_WITHIN: Duration = Duration::from_secs(5 * 60);
 pub const ANSWER_WITHIN: Duration = Duration::from_secs(10);
 /// How long the labels are written again while the service gives no answer, before the close goes on.
 pub const STANDING_WITHIN: Duration = Duration::from_secs(2 * 60);
+
+/// What the close's preparation runs: bmo-testbed's quick checks over the whole branch, every path between the
+/// base and the working tree rather than the changed ones alone. The base is handed it as the check's is.
+const SWEEP_WORDS: [&str; 3] = ["check", "quick", "--all"];
+/// What the close names its preparation step.
+const SWEEP: &str = "the pre-close sweep";
+/// The one line a close says where this machine's testbed cannot make the preparation, and the close goes on to
+/// the check it has always run.
+pub const SWEEP_UNAVAILABLE: &str =
+  "job-close: the pre-close sweep is unavailable on this machine's testbed; the close goes on to its check";
+/// The words a run says where it was given a flag it does not take, each a parser's own.
+const UNKNOWN_WORDS: [&str; 5] = [
+  "unexpected argument",
+  "unknown option",
+  "unrecognized",
+  "no such option",
+  "invalid option",
+];
+/// The flag whose unknownness says this machine's testbed knows no preparation.
+const SWEEP_FLAG: &str = "--all";
+/// How a check names a log of its own, and how a failing one names the copy it kept apart.
+const LOG_MARKS: [&str; 2] = ["failing log kept: ", "log: "];
+/// The folder of the data root a check's own logs stand under.
+const LOG_FOLDER: &str = "testbed";
 
 /// The clocks a close keeps to (docs/cli.md, 「`bmo-job job close`」), each the constant of its name where a
 /// close runs for a job, and the time they are read on, the machine's own there.
@@ -323,9 +345,10 @@ struct OwnCommit {
   text: String,
 }
 
-/// Closes a job's change: checks what the job changed, pushes its commits onto the remote's main, and leaves the
-/// commit waiting there for its repository's batch deployment. A close with commits to push holds its repository's
-/// close line from before its rebase to the end of its push. The check runs as `steps` says, watched. `tell` is
+/// Closes a job's change: prepares it with the quick checks over the whole branch, checks what the job changed,
+/// pushes its commits onto the remote's main, and leaves the commit waiting there for its repository's batch
+/// deployment. A close with commits to push holds its repository's close line from before its rebase to the end of
+/// its push. The preparation and the check run as `steps` says, watched. `tell` is
 /// handed where the close stands as it moves: testing once the check starts, waiting for the batch once the commit
 /// stands on main in a repository that deploys, and off where it ends any other way. What comes back is what the
 /// close says of itself: the commits it merged and the check that passed.
@@ -573,7 +596,8 @@ fn merged(
   let found = checkout_state(root);
 
   tell(Standing::Testing);
-  check(root, steps, &prepared.base, found.as_deref(), held.is_some())?;
+  sweep(root, data_root, &prepared.base, SWEEP, steps, held.is_some())?;
+  check(root, data_root, steps, &prepared.base, found.as_deref(), held.is_some())?;
 
   let (landed, standing) = land(&prepared)?;
 
@@ -617,10 +641,12 @@ pub struct Checkouts<'a> {
 }
 
 /// Closes every checkout a job changed in one close (docs/cli.md, 「Several checkouts in one close」): each read
-/// first and every refusal said at once, the close lines of those with commits to push held together, each of them
-/// rebased inside the lines, one check over those that owe one, then each pushed in the order their base libraries
-/// ask. `tell` is handed each repository's standing as it moves, several at once where they move
-/// together. What comes back is what the close says of every checkout, each line opening with its repository.
+/// first and every refusal said at once, what the item waits on in a repository none of these checkouts is of said
+/// as left unclosed, the close lines of those with commits to push held together, each of them rebased inside the
+/// lines, each prepared by the quick checks over its whole branch, one check over those that owe one, then each
+/// pushed in the order their base libraries ask. `tell` is handed each repository's standing as it moves, several
+/// at once where they move together. What comes back is what the close says of every checkout, each line opening
+/// with its repository.
 pub fn close_checkouts(
   checkouts: &Checkouts,
   data_root: &Path,
@@ -634,10 +660,13 @@ pub fn close_checkouts(
 
   let mut said: Vec<(String, Vec<String>)> = Vec::with_capacity(checkouts.roots.len());
   let mut owes: Vec<(String, Prepared)> = Vec::new();
+  let mut covered: Vec<String> = Vec::with_capacity(checkouts.roots.len());
   let mut refusals = Vec::new();
 
   for root in checkouts.roots {
     let repository = repository_of(root);
+
+    covered.push(repository.clone());
 
     if said.iter().any(|(named, _)| *named == repository) {
       refusals.push(format!("{repository}: two checkouts are of this repository; name one of them"));
@@ -671,6 +700,12 @@ pub fn close_checkouts(
     return Err(refusals.join("\n"));
   }
 
+  // What the item already waits on in a repository this close names no checkout of: said as what is left
+  // unclosed, and the close goes on with the checkouts it was given.
+  if let Some(left) = left_unclosed(checkouts.waiting, &covered) {
+    (steps.say)(&left);
+  }
+
   let pushing: Vec<&Prepared> = order.iter().map(|&index| &owes[index].1).collect();
   // Every line held before any is used, from before the first rebase to the end of the last push.
   let held = in_lines(steps, checkouts.from, &pushing)?;
@@ -690,7 +725,16 @@ pub fn close_checkouts(
   if !owes.is_empty() {
     tell(&standing_all(&owes, &Standing::Testing));
 
-    if let Err(why) = check_set(checkouts.from, steps, &owes, held.is_some()) {
+    // Each checkout's preparation, over its whole branch, before the one check over them all.
+    for &index in &order {
+      let (repository, prepared) = &owes[index];
+      let what = if owes.len() == 1 { SWEEP.to_owned() } else { format!("{SWEEP} of {repository}") };
+
+      sweep(&prepared.root, data_root, &prepared.base, &what, steps, held.is_some())
+        .map_err(|why| format!("{repository}: {why}"))?;
+    }
+
+    if let Err(why) = check_set(checkouts.from, data_root, steps, &owes, held.is_some()) {
       tell(&standing_all(&owes, &Standing::Off));
       return Err(why);
     }
@@ -755,6 +799,24 @@ fn standing_all(owes: &[(String, Prepared)], standing: &Standing) -> Vec<Stands>
   owes.iter().map(|(repository, _)| (repository.clone(), standing.clone())).collect()
 }
 
+// The line a close of several says where the item waits on a commit in a repository none of its checkouts is of:
+// what this close leaves unclosed, each with the commit that waits. None where every repository the item waits on
+// is one the close covers.
+fn left_unclosed(waiting: &BTreeMap<String, String>, covered: &[String]) -> Option<String> {
+  let left: Vec<String> = waiting
+    .iter()
+    .filter(|(repository, _)| !covered.iter().any(|named| named == *repository))
+    .map(|(repository, commit)| format!("{repository} (waiting on main at {})", short_of(commit)))
+    .collect();
+
+  (!left.is_empty()).then(|| {
+    format!(
+      "job-close: warning — the item's change is closed only in part; left unclosed: {}",
+      left.join(", ")
+    )
+  })
+}
+
 // The order the checkouts that owe a check are pushed in, as indexes into `owes`: a checkout whose repository
 // another's declaration lists among its base libraries before that one, the rest in the order given. Declarations
 // naming one another in a ring are refused.
@@ -802,8 +864,15 @@ pub const FAILED_REPOSITORY_LINE: &str = "check FAILED: ";
 
 // The testbed's check over several checkouts, each since its own base, run in the directory the close runs in and
 // watched. One that does not pass says the repositories and steps the check named as failed, else its last line;
-// one the close ended for falling silent says how each checkout stands against how the close found it.
-fn check_set(from: &Path, steps: &Steps, owes: &[(String, Prepared)], next: bool) -> Result<(), String> {
+// one the close ended for falling silent says how each checkout stands against how the close found it. What it
+// names of its logs is read as a path openable on this machine (`with_logs`).
+fn check_set(
+  from: &Path,
+  data_root: &Path,
+  steps: &Steps,
+  owes: &[(String, Prepared)],
+  next: bool,
+) -> Result<(), String> {
   let found: Vec<Option<String>> =
     owes.iter().map(|(_, prepared)| checkout_state(&prepared.root)).collect();
   let mut command = Command::new(steps.testbed);
@@ -816,31 +885,26 @@ fn check_set(from: &Path, steps: &Steps, owes: &[(String, Prepared)], next: bool
 
   let (ran, kept) = run_step_kept(command, "the combined check", &steps.clocks, &steps.running, steps.say);
 
-  ran.map_err(|end| match end {
-    StepEnd::Failed(why) => {
-      let failed: Vec<&str> = kept
-        .iter()
-        .map(String::as_str)
-        .filter(|line| line.starts_with(FAILED_REPOSITORY_LINE))
-        .collect();
+  ran.map_err(|end| {
+    with_logs(
+      match end {
+        StepEnd::Failed(why) => failed_steps(why, &kept),
+        StepEnd::Hung(why) => {
+          let stands: Vec<String> = owes
+            .iter()
+            .zip(&found)
+            .map(|((repository, prepared), found)| {
+              format!("{repository}: {}", checkout_against(&prepared.root, found.as_deref()))
+            })
+            .collect();
 
-      match (failed.is_empty(), kept.last()) {
-        (false, _) => format!("{why}: {}", failed.join("; ")),
-        (true, Some(last)) => format!("{why}; its last line: {last}"),
-        (true, None) => why,
-      }
-    }
-    StepEnd::Hung(why) => {
-      let stands: Vec<String> = owes
-        .iter()
-        .zip(&found)
-        .map(|((repository, prepared), found)| {
-          format!("{repository}: {}", checkout_against(&prepared.root, found.as_deref()))
-        })
-        .collect();
-
-      format!("{why}; {}", stands.join("; "))
-    }
+          format!("{why}; {}", stands.join("; "))
+        }
+      },
+      &kept,
+      data_root,
+      from,
+    )
   })
 }
 
@@ -1178,16 +1242,172 @@ fn short_of(commit: &str) -> String {
 }
 
 // The testbed's check of what changed since `base`, run in the checkout and watched. A check the close ended for
-// falling silent says, besides its last line and what was running, how the checkout stands against `found`.
-fn check(root: &Path, steps: &Steps, base: &str, found: Option<&str>, next: bool) -> Result<(), String> {
+// falling silent says, besides its last line and what was running, how the checkout stands against `found`. What
+// it names of its logs is read as a path openable on this machine (`with_logs`).
+fn check(
+  root: &Path,
+  data_root: &Path,
+  steps: &Steps,
+  base: &str,
+  found: Option<&str>,
+  next: bool,
+) -> Result<(), String> {
   let mut command = Command::new(steps.testbed);
   command.args(["check", "--since", base]).current_dir(root);
   stand_next(&mut command, next);
 
-  run_step(command, "the static check", &steps.clocks, &steps.running, steps.say).map_err(|end| match end {
-    StepEnd::Failed(why) => why,
-    StepEnd::Hung(why) => format!("{why}; {}", checkout_against(root, found)),
+  let (ran, kept) = run_step_kept(command, "the static check", &steps.clocks, &steps.running, steps.say);
+
+  ran.map_err(|end| {
+    with_logs(
+      match end {
+        StepEnd::Failed(why) => why,
+        StepEnd::Hung(why) => format!("{why}; {}", checkout_against(root, found)),
+      },
+      &kept,
+      data_root,
+      root,
+    )
   })
+}
+
+// The close's preparation, run in the checkout before anything of the close lands: bmo-testbed's quick checks
+// over the whole branch since `base`, watched as its check is. Where this machine's testbed knows no such sweep,
+// or cannot be run at all, the close says the one line and goes on to its check; a sweep that does not pass, or
+// that the close ended for falling silent, refuses the close, and names the logs of what failed as paths a reader
+// on this machine opens.
+fn sweep(
+  root: &Path,
+  data_root: &Path,
+  base: &str,
+  what: &str,
+  steps: &Steps,
+  next: bool,
+) -> Result<(), String> {
+  let found = checkout_state(root);
+  let mut command = Command::new(steps.testbed);
+
+  command.args(SWEEP_WORDS).arg("--since").arg(base).current_dir(root);
+  stand_next(&mut command, next);
+
+  let (ran, kept) = run_step_kept(command, what, &steps.clocks, &steps.running, steps.say);
+
+  match ran {
+    Ok(()) => Ok(()),
+    Err(StepEnd::Failed(why)) if sweep_unknown(&why, &kept) => {
+      (steps.say)(SWEEP_UNAVAILABLE);
+      Ok(())
+    }
+    Err(end) => Err(with_logs(
+      match end {
+        StepEnd::Failed(why) => failed_steps(why, &kept),
+        StepEnd::Hung(why) => format!("{why}; {}", checkout_against(root, found.as_deref())),
+      },
+      &kept,
+      data_root,
+      root,
+    )),
+  }
+}
+
+// What a step that ended short of passing said of what failed: the lines it opened with what a failed repository
+// and its steps, where it names any, else its last whole line.
+fn failed_steps(why: String, kept: &[String]) -> String {
+  let failed: Vec<&str> = kept
+    .iter()
+    .map(String::as_str)
+    .filter(|line| line.starts_with(FAILED_REPOSITORY_LINE))
+    .collect();
+
+  match (failed.is_empty(), kept.last()) {
+    (false, _) => format!("{why}: {}", failed.join("; ")),
+    (true, Some(last)) => format!("{why}; its last line: {last}"),
+    (true, None) => why,
+  }
+}
+
+// Whether a sweep that did not pass is this machine's testbed not knowing it rather than the branch failing it:
+// the run says it was given `--all` as an argument it does not take, or the sweep never started, save where the
+// close had been told to stop.
+fn sweep_unknown(why: &str, kept: &[String]) -> bool {
+  if why.contains("could not be started") {
+    return !why.contains("told to stop");
+  }
+
+  kept.iter().any(|line| {
+    let line = line.to_lowercase();
+
+    line.contains(SWEEP_FLAG) && UNKNOWN_WORDS.iter().any(|word| line.contains(word))
+  })
+}
+
+// A refusal of a check, ending with every log the check's own lines named, each as a path a reader opens on this
+// machine; as it stands where they named none.
+fn with_logs(why: String, kept: &[String], data_root: &Path, from: &Path) -> String {
+  let logs: Vec<String> = log_paths(kept)
+    .iter()
+    .map(|named| local_log(named, data_root, from).display().to_string())
+    .collect();
+
+  if logs.is_empty() {
+    return why;
+  }
+
+  format!("{why}; logs: {}", logs.join(", "))
+}
+
+// Every log a check's own lines named, in the order they came, each once. A check names its log at the end of a
+// line, and a failing one names the copy it kept apart the same way.
+fn log_paths(kept: &[String]) -> Vec<String> {
+  let mut named: Vec<String> = Vec::new();
+
+  for line in kept {
+    let Some(mark) = LOG_MARKS.iter().find(|mark| line.contains(*mark)) else { continue };
+    let path = line[line.rfind(mark).expect("the mark the line holds") + mark.len()..].trim();
+
+    if !path.is_empty() && !named.iter().any(|once| once == path) {
+      named.push(path.to_owned());
+    }
+  }
+
+  named
+}
+
+/// The path a check named for one of its logs, as a reader on this machine opens it: a `~` standing for the home,
+/// an absolute path as it stands, and a path given without one read from the data root where it opens with
+/// `testbed/`, else from where the close ran the check. Where the file stands, its own canonical path is the
+/// answer; where it does not, the path it would be read from.
+pub fn local_log(named: &str, data_root: &Path, from: &Path) -> PathBuf {
+  let opened = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+
+  if named == "~" {
+    return opened(&home());
+  }
+  if let Some(rest) = named.strip_prefix("~/") {
+    return opened(&home().join(rest));
+  }
+
+  let said = Path::new(named);
+
+  if said.is_absolute() {
+    return opened(said);
+  }
+
+  // The first is where a path of that shape is kept; the second is read only where the first holds nothing.
+  let (first, second) = if said.starts_with(LOG_FOLDER) {
+    (data_root.join(said), from.join(said))
+  } else {
+    (from.join(said), data_root.join(said))
+  };
+
+  if first.exists() {
+    return opened(&first);
+  }
+  if second.exists() {
+    return opened(&second);
+  }
+
+  first
 }
 
 // A check run inside a close line is handed the variable that stands its seats next after the front.
