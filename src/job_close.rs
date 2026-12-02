@@ -1,7 +1,8 @@
 //! `bmo-job job close` from a shell (docs/cli.md, docs/deploy.md): what the job changed checked, its commits
 //! pushed onto the remote's main, and the item left waiting for its repository's batch deployment. The close runs
-//! no suite and waits for no deployment. Where the close stands is written on the item it was told, as a pair of
-//! labels for its own repository beside the pair summing up every repository's.
+//! no suite and waits for no deployment. Where the close stands is written on the item it was told, as its record
+//! of closes: one entry per repository the work was closed in, each naming the commit its close left there, the
+//! entries standing in the order the change goes live.
 
 use std::collections::BTreeMap;
 use std::future::Future;
@@ -945,27 +946,36 @@ pub fn close_checkouts(
 
   let mut pushed: Vec<&str> = Vec::new();
 
+  // Where each repository of the change stands, kept whole in the order the change goes live. Every standing the
+  // close writes names them all: the record takes its order from the last call that named the repositories it
+  // wrote, so a landing that named its repository alone would leave the ones already pushed behind it out of
+  // their place (docs/api.md, 「Where its closes stand」).
+  let mut stands = standing_all(&owes, &order, &Standing::Testing);
+
   for (at, &index) in order.iter().enumerate() {
     let (repository, prepared) = &owes[index];
 
     match land(prepared) {
       Ok((lines, standing)) => {
-        tell(&[(repository.clone(), standing)]);
+        set_standing(&mut stands, repository, standing);
+        tell(&stands);
         if let Some((_, lines_of)) = said.iter_mut().find(|(named, _)| named == repository) {
           lines_of.extend(lines);
         }
         pushed.push(repository);
       }
       Err(why) => {
-        let left: Vec<Stands> =
-          order[at..].iter().map(|&left| (owes[left].0.clone(), Standing::GivenUp)).collect();
+        for &left in &order[at..] {
+          set_standing(&mut stands, &owes[left].0, Standing::GivenUp);
+        }
+
         let stay = if pushed.is_empty() {
           String::new()
         } else {
           format!("{} stay on their main with their pairs; ", pushed.join(", "))
         };
 
-        tell(&left);
+        tell(&stands);
         return Err(format!(
           "{repository}: {why}; {stay}run the close again with the same --checkout list, and only what is not yet on main is checked and pushed"
         ));
@@ -1001,6 +1011,15 @@ fn in_lines(steps: &Steps, from: &Path, owes: &[&Prepared]) -> Result<Option<Hel
 // order the item's record is left in (docs/api.md, 「Where its closes stand」).
 fn standing_all(owes: &[(String, Prepared)], order: &[usize], standing: &Standing) -> Vec<Stands> {
   order.iter().map(|&at| (owes[at].0.clone(), standing.clone())).collect()
+}
+
+// `stands` with `repository` standing as `standing`, in the place it already holds: the set the close writes keeps
+// its order, and a repository the set does not name yet joins it at the end.
+fn set_standing(stands: &mut Vec<Stands>, repository: &str, standing: Standing) {
+  match stands.iter().position(|(named, _)| named == repository) {
+    Some(at) => stands[at].1 = standing,
+    None => stands.push((repository.to_owned(), standing)),
+  }
 }
 
 // The line a close of several says where the item waits on a commit in a repository none of its checkouts is of:

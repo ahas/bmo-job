@@ -325,10 +325,13 @@ fn every_checkout_passing_is_pushed_base_library_first_and_each_pair_written() {
     told,
     vec![
       vec![standing("the-base", Standing::Testing), standing("the-consumer", Standing::Testing)],
-      vec![standing("the-base", Standing::Off)],
-      vec![standing("the-consumer", Standing::WaitingBatch(consumer.head.clone()))],
+      vec![standing("the-base", Standing::Off), standing("the-consumer", Standing::Testing)],
+      vec![
+        standing("the-base", Standing::Off),
+        standing("the-consumer", Standing::WaitingBatch(consumer.head.clone())),
+      ],
     ],
-    "the base library is pushed first, and its entry stands first in the record"
+    "the base library is pushed first, and every writing names the whole set in the order it goes live"
   );
   assert_eq!(
     waiting_after(&told),
@@ -355,6 +358,41 @@ fn every_checkout_passing_is_pushed_base_library_first_and_each_pair_written() {
         "the-base: on main: {library_head} stands on origin/main, and this repository deploys nothing"
       ),
     ]
+  );
+}
+
+#[test]
+fn every_standing_written_over_two_deploying_checkouts_names_the_whole_set_in_live_order() {
+  let data = tempfile::tempdir().expect("a data root");
+  let consumer = repo("the-consumer", true, &["the-base"]);
+  let library = repo("the-base", true, &[]);
+  let (testbed, _calls) = set_testbed_at(data.path(), PASSES);
+  let (closed, told) = close_of(&[&consumer, &library], data.path(), &BTreeMap::new(), &testbed);
+
+  closed.expect("closed");
+
+  assert_eq!(
+    told,
+    vec![
+      vec![standing("the-base", Standing::Testing), standing("the-consumer", Standing::Testing)],
+      vec![
+        standing("the-base", Standing::WaitingBatch(library.head.clone())),
+        standing("the-consumer", Standing::Testing),
+      ],
+      vec![
+        standing("the-base", Standing::WaitingBatch(library.head.clone())),
+        standing("the-consumer", Standing::WaitingBatch(consumer.head.clone())),
+      ],
+    ],
+    "the library lands first and every writing names both, so the record stands in the order the change goes live"
+  );
+  assert_eq!(
+    waiting_after(&told),
+    BTreeMap::from([
+      ("the-base".to_owned(), library.head.clone()),
+      ("the-consumer".to_owned(), consumer.head.clone()),
+    ]),
+    "both repositories wait, and the deploy queue reads them in that order"
   );
 }
 
@@ -414,9 +452,16 @@ fn a_refused_second_push_leaves_the_first_on_main_and_a_second_run_closes_the_re
     told,
     vec![
       vec![standing("the-web", Standing::Testing), standing("the-api", Standing::Testing)],
-      vec![standing("the-web", Standing::WaitingBatch(web.head.clone()))],
-      vec![standing("the-api", Standing::GivenUp)],
-    ]
+      vec![
+        standing("the-web", Standing::WaitingBatch(web.head.clone())),
+        standing("the-api", Standing::Testing),
+      ],
+      vec![
+        standing("the-web", Standing::WaitingBatch(web.head.clone())),
+        standing("the-api", Standing::GivenUp),
+      ],
+    ],
+    "every writing names both, so the record keeps the order the change goes live even where a push is refused"
   );
 
   let waiting = waiting_after(&told);

@@ -282,19 +282,23 @@ flowchart TD
   testbed's ten minutes where one declares none, and five minutes more. Where no checkout owes a check, and
   where every checkout that owed one was covered by a pass, none runs.
 - **A check that does not pass pushes nothing.** The close is refused with the lines the check named its failed
-  repositories and steps with (`check FAILED: <repository>: <steps>`), else its last line, and every pair the
-  close wrote `testing` is taken off. A check ended for falling silent says, for each checkout, whether it stands
-  as the close found it.
+  repositories and steps with (`check FAILED: <repository>: <steps>`), else its last line, and every entry the
+  close wrote `testing` goes back to the permission it came from, named whole in the order the change goes live.
+  A check ended for falling silent says, for each checkout, whether it stands as the close found it.
 - **The pushes follow the base libraries.** A checkout whose repository another checkout's `testbed.toml` lists in
   `[check] base_libraries` is pushed before that checkout; the rest go in the order given. Declarations naming one
   another in a ring are refused before anything is checked.
-- **Each repository's pair is written once its push lands:** `waiting-batch` with its commit, or taken off where
+- **Each repository's entry is written once its push lands:** `waiting-batch` with its commit, or taken off where
   its repository has no deploy tree, so in a close of a repository that deploys and one that does not only the
-  first waits, and the summing pair written again from every pair the item then carries. While
-  the check runs, each checked repository's pair is `testing`, all written at once.
+  first waits. Every such writing names the whole set, each repository at where it then stands and all in the
+  order the change goes live: the record takes its order from the last call that named the repositories it wrote,
+  so a landing naming only itself would leave the repositories already pushed behind it out of their place (the
+  service's `docs/api.md`, 「Where its closes stand」). While the check runs, each checked repository's entry is
+  `testing`, written at once in that same order.
 - **A push the remote refuses stops the close there.** Every repository pushed before it stays on its main with
-  its pair; the refused one's pair, and the pairs of those after it, are taken off; the close is refused naming
-  the repository, what git said and that the close is run again with the same checkouts. Run again, every
+  its entry at `waiting-batch`; the refused one's entry, and those of the repositories after it, go back to the
+  permission they came from, the whole set named again in the order the change goes live; the close is refused
+  naming the repository, what git said and that the close is run again with the same checkouts. Run again, every
   checkout the first run pushed is already closed (above), so only the rest are rebased, checked and pushed.
 - **Every close line is let go once the close ends,** however it ends: after its last push, at a refusal, or told
   to stop.
