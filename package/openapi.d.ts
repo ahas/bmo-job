@@ -540,6 +540,25 @@ export interface components {
         };
         /** @description What an approval counts as, fixed when it is given by whether its caller is an approver. */
         ApprovalKind: "approval" | "recommendation";
+        /** @description One repository's entry of an item's close record: where its close stands and which commit it stands at. */
+        Close: {
+            /**
+             * @description The commit the entry stands at: the one permitted, checked, or left on main.
+             * @default null
+             */
+            commit: string | null;
+            phase: components["schemas"]["ClosePhase"];
+            /**
+             * @description The repository the entry is of, by the name its own declaration gives; null for an item closed in one
+             *     repository that names none.
+             */
+            repository: string | null;
+        };
+        /**
+         * @description Where one repository's close on an item stands (docs/api.md, "Where its closes stand"). Each phase says a
+         *     fact, and an entry reaches a phase only from the one before it.
+         */
+        ClosePhase: "open" | "testing" | "waiting-batch";
         /**
          * @description A refusal or failure: a code for a machine, one English sentence for a person, and where there is one to say,
          *     who may do what was refused and the step the caller takes instead.
@@ -631,6 +650,12 @@ export interface components {
              * @description Epoch milliseconds.
              */
             changedAt: number;
+            /**
+             * @description Where its closes stand, one entry per repository its work was closed in, in the order the change goes
+             *     live; empty while nothing of it is merged, permitted, or waiting to go live. Moved by the closes route
+             *     alone, never by a change of the item (docs/api.md, "Where its closes stand").
+             */
+            closeRecord?: components["schemas"]["Close"][];
             /**
              * Format: int64
              * @description Epoch milliseconds.
@@ -1342,7 +1367,7 @@ export interface components {
          * @description What one entry of a review is.
          * @enum {string}
          */
-        ReviewKind: "opened" | "report" | "question" | "answer" | "rejection" | "pass" | "escalation" | "ruling" | "accepted";
+        ReviewKind: "opened" | "report" | "question" | "answer" | "rejection" | "correction" | "pass" | "escalation" | "ruling" | "accepted";
         /** @description One page of a list, and whether anything stands past its last member. */
         ReviewPage: {
             items: components["schemas"]["Review"][];
@@ -1505,6 +1530,14 @@ export interface components {
             directive: string;
             /** Format: int64 */
             itemId: number;
+            /**
+             * Format: int64
+             * @description The stage of the first step that works on the live system, or null where no step does. Whoever runs the
+             *     stages holds every stage from it back until the item has nothing left waiting to go live (docs/api.md,
+             *     "Work orders and tasks").
+             * @default null
+             */
+            liveStage: number | null;
             purpose: string;
             state: components["schemas"]["WorkOrderState"];
             /** @description The lines of the plan, in order; the step at place n is the task of stage n. */
@@ -1513,6 +1546,11 @@ export interface components {
         /** @description A work order saved whole. */
         WorkOrderBody: {
             directive: string;
+            /**
+             * Format: int64
+             * @description The first stage that works on the live system, where one does.
+             */
+            liveStage?: number | null;
             purpose: string;
             /** @description The standing state where left out, or draft for a new work order. */
             state?: components["schemas"]["WorkOrderState"] | null;
@@ -1521,6 +1559,12 @@ export interface components {
         /** @description A change of a work order, as a merge patch. */
         WorkOrderChange: {
             directive?: string | null;
+            /**
+             * Format: int64
+             * @description The first stage that works on the live system: left out it stands, set to null it is cleared. It changes
+             *     while the item is leased, where a change of `steps` would not.
+             */
+            liveStage?: number | null;
             purpose?: string | null;
             state?: components["schemas"]["WorkOrderState"] | null;
             steps?: string[] | null;
@@ -1633,6 +1677,11 @@ export interface operations {
                 /** @description The key of the last item read; the page continues past its place in queue order. */
                 after?: number;
                 assigneeName?: string;
+                /**
+                 * @description The phases an entry of the close record may stand at, comma-separated. An item is listed where any one of
+                 *     its entries stands at any one of them.
+                 */
+                close?: string;
                 /** @description Item keys, comma-separated. */
                 ids?: string;
                 /** @description A label's key, or its key and value as `key=value`. */
