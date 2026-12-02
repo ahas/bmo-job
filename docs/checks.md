@@ -1,17 +1,23 @@
 # Repository checks
 
-These checks hold the repository's own rules. They are tests of the root package, so the workspace's test run
-carries them and a change that breaks a rule fails like any other test.
+These checks hold the repository's own rules. Most are tests of the root package, so the workspace's test run
+carries them and a change that breaks a rule fails like any other test; where the testbed holds a rule
+instead, the section says so.
 
-## No Hangul in code or tests
+## The code holds no language but English
 
-- **What it reads:** every file under `src/`, `crates/`, `tests/` and `package/`, skipping build output and
-  installed packages.
-- **What fails:** any character of the Hangul syllables block, U+AC00 to U+D7A3. A failure names each file and
-  line.
+- **What holds it:** the testbed's `language` quick check, enabled in `testbed.toml`, reads every code file of
+  the repository and fails a file holding more lines with a letter that is not English than
+  `docs/language-ledger.json` allows that file. A file the ledger does not name is allowed none, and settling
+  the ledger only ever lowers it.
 - **Why it holds:** the service answers in English sentences and codes. Words a person reads in another
   language belong to whoever shows them.
-- The check itself names the range by code point, so it holds no Hangul of its own.
+- **What the ledger is for:** the Korean the code itself reads, and the test input that reaches it, stay. They
+  are written as Korean, never behind an escape, and the ledger names the file and how many such lines it
+  holds: the status words of the export the importer reads, and a test's sample of them; the words and the
+  commit messages a close refuses for holding Hangul; a report kept exactly as written in the requester's
+  language; the letters of another script a title's script gate is tried with. A line is added to the ledger
+  only with that reason, and a line taken out of the code lowers it.
 
 ## No personal data
 

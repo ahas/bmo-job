@@ -10,7 +10,8 @@ languages = ["cargo", "bun"]
 setup = ["bun install --frozen-lockfile --cwd package"]
 
 [check]
-quick = ["layout", "dependencies", "cargo-profile", "shared-versions", "personal-data"]
+quick = ["layout", "dependencies", "cargo-profile", "shared-versions", "personal-data", "language"]
+language_ledger = "docs/language-ledger.json"
 # The one address docs/PERSONAL-DATA.md allows.
 personal_data_allowed = ["dev@ahas.io"]
 base_libraries = ["bmo-app-transport", "bmo-chat", "bmo-chat-client", "bmo-app-service", "bmo-ui"]

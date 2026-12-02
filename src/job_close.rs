@@ -1596,7 +1596,7 @@ fn attribution(text: &str) -> bool {
 }
 
 fn hangul(text: &str) -> bool {
-  text.chars().any(|letter| ('\u{AC00}'..='\u{D7A3}').contains(&letter))
+  text.chars().any(|letter| ('가'..='힣').contains(&letter))
 }
 
 fn home() -> PathBuf {

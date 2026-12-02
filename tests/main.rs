@@ -7,7 +7,6 @@ mod access;
 mod ask_words;
 mod baseline;
 mod events;
-mod hangul;
 mod import;
 mod item_changes;
 mod items;

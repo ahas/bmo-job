@@ -518,8 +518,7 @@ fn a_hangul_message_in_one_checkout_refuses_the_close_before_anything_is_checked
   let data = tempfile::tempdir().expect("a data root");
   let web = repo("the-web", true, &[]);
   let api = repo("the-api", true, &[]);
-  let worded =
-    commit(api.repo.path(), "three.md", &format!("Add the third page\n\nAs asked: {}", '\u{AC00}'));
+  let worded = commit(api.repo.path(), "three.md", &format!("Add the third page\n\nAs asked: {}", '가'));
   let (testbed, calls) = set_testbed_at(data.path(), PASSES);
   let (closed, told) = close_of(&[&web, &api], data.path(), &BTreeMap::new(), &testbed);
   let refused = closed.expect_err("a message with Hangul");

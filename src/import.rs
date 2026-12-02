@@ -161,10 +161,10 @@ pub fn item_state(todo: &Value) -> &'static str {
   if bool_int(todo.get("done")) == 1 {
     return if merged { "merged" } else { "done" };
   }
-  if status.starts_with("\u{CD08}\u{C548}") {
+  if status.starts_with("초안") {
     return "draft";
   }
-  if status == "\u{C9C4}\u{D589} \u{C911}" {
+  if status == "진행 중" {
     return "leased";
   }
   if is_set(todo.get("held_at")) {

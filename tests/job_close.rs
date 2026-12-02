@@ -456,7 +456,7 @@ fn an_old_commit_before_the_deployed_one_is_not_read_as_the_job_s_own() {
 
   init(repo.path());
   let start = commit(repo.path(), "README.md", "Start the repository");
-  commit(repo.path(), "old.md", &format!("Add the old page\n\nAs asked: {}", '\u{AC00}'));
+  commit(repo.path(), "old.md", &format!("Add the old page\n\nAs asked: {}", '가'));
   let deployed = commit(repo.path(), "one.md", "Add the first page");
   commit(repo.path(), "two.md", "Add the second page");
   declare_deploy_root(repo.path(), deploy_root.path());
@@ -551,7 +551,7 @@ fn a_close_runs_no_suite_and_reads_a_skip_reason_for_its_language_alone() {
     closable.repo.path(),
     closable.data.path(),
     "Land the second page",
-    Some(&format!("no test {}", '\u{AC00}')),
+    Some(&format!("no test {}", '가')),
     &testbed,
   )
   .expect_err("a skip reason with Hangul");
@@ -841,11 +841,8 @@ fn a_push_main_refuses_after_the_check_ends_the_close_with_the_way_to_close_agai
 #[test]
 fn an_unpushed_commit_holding_hangul_is_refused_and_nothing_is_checked_or_pushed() {
   let closable = closable();
-  let worded = commit(
-    closable.repo.path(),
-    "three.md",
-    &format!("Add the third page\n\nAs asked: {}", '\u{AC00}'),
-  );
+  let worded =
+    commit(closable.repo.path(), "three.md", &format!("Add the third page\n\nAs asked: {}", '가'));
   let (testbed, calls) = testbed_at(closable.data.path());
   let (closed, told) =
     told_close(closable.repo.path(), closable.data.path(), "Land the third page", None, &testbed);
@@ -904,7 +901,7 @@ fn a_reason_holding_hangul_is_refused() {
   let repo = tempfile::tempdir().expect("a repository");
   let data = tempfile::tempdir().expect("a data root");
   let (testbed, calls) = testbed_at(data.path());
-  let refused = run_close(repo.path(), data.path(), &format!("Land {}", '\u{AC00}'), None, &testbed)
+  let refused = run_close(repo.path(), data.path(), &format!("Land {}", '가'), None, &testbed)
     .expect_err("a reason with Hangul");
 
   assert!(refused.contains("--then holds Hangul"), "{refused}");
@@ -984,7 +981,7 @@ fn a_foreign_record_does_not_read_an_earlier_hangul_commit_as_the_job_s_own() {
   let data = tempfile::tempdir().expect("a data root");
 
   init(repo.path());
-  commit(repo.path(), "old.md", &format!("Add the old page\n\nAs asked: {}", '\u{AC00}'));
+  commit(repo.path(), "old.md", &format!("Add the old page\n\nAs asked: {}", '가'));
   commit(repo.path(), "one.md", "Add the first page");
   commit(repo.path(), "two.md", "Add the second page");
   let _remote = remote_for(repo.path());

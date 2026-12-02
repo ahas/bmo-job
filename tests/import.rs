@@ -54,19 +54,13 @@ fn fixture() -> (TempDir, PathBuf) {
       vec![
         todo(
           1,
-          "\u{C644}\u{B8CC}",
+          "완료",
           1,
           100,
           json!({"done_at": 200, "report": "the work is done", "worker": "bmo-job"}),
         ),
-        todo(
-          2,
-          "\u{CD08}\u{C548}: tester \u{ACB0}\u{C7AC} \u{B300}\u{AE30}",
-          0,
-          300,
-          json!({"approved": 0}),
-        ),
-        todo(3, "\u{B300}\u{AE30}", 0, 400, json!({"held_at": 450})),
+        todo(2, "초안: tester 결재 대기", 0, 300, json!({"approved": 0})),
+        todo(3, "대기", 0, 400, json!({"held_at": 450})),
       ],
     ),
     (
@@ -135,32 +129,17 @@ fn sqlite(path: &Path) -> String {
 
 #[test]
 fn the_old_words_read_as_the_targets_states() {
-  assert_eq!(import::item_state(&todo(1, "\u{C644}\u{B8CC}", 1, 100, json!({}))), "done");
-  assert_eq!(
-    import::item_state(&todo(
-      2,
-      "\u{CD08}\u{C548}: tester \u{ACB0}\u{C7AC} \u{B300}\u{AE30}",
-      0,
-      300,
-      json!({})
-    )),
-    "draft"
-  );
-  assert_eq!(import::item_state(&todo(3, "\u{B300}\u{AE30}", 0, 400, json!({}))), "open");
-  assert_eq!(import::item_state(&todo(4, "\u{C9C4}\u{D589} \u{C911}", 0, 500, json!({}))), "leased");
-  assert_eq!(
-    import::item_state(&todo(5, "\u{B300}\u{AE30}", 0, 600, json!({"held_at": 650}))),
-    "held"
-  );
-  assert_eq!(
-    import::item_state(&todo(6, "\u{C644}\u{B8CC}", 1, 700, json!({"merged_into": 1}))),
-    "merged"
-  );
+  assert_eq!(import::item_state(&todo(1, "완료", 1, 100, json!({}))), "done");
+  assert_eq!(import::item_state(&todo(2, "초안: tester 결재 대기", 0, 300, json!({}))), "draft");
+  assert_eq!(import::item_state(&todo(3, "대기", 0, 400, json!({}))), "open");
+  assert_eq!(import::item_state(&todo(4, "진행 중", 0, 500, json!({}))), "leased");
+  assert_eq!(import::item_state(&todo(5, "대기", 0, 600, json!({"held_at": 650}))), "held");
+  assert_eq!(import::item_state(&todo(6, "완료", 1, 700, json!({"merged_into": 1}))), "merged");
 }
 
 #[test]
 fn a_held_todo_carries_its_reason_as_the_hold_and_any_other_none() {
-  let held = |extra: Value| import::hold(&todo(5, "\u{B300}\u{AE30}", 0, 600, extra));
+  let held = |extra: Value| import::hold(&todo(5, "대기", 0, 600, extra));
   assert_eq!(
     held(json!({"held_at": 650, "held_reason": "waits on the vendor"})),
     Some(("waits on the vendor".to_owned(), 650_000))
@@ -213,7 +192,7 @@ fn the_question_carries_its_recommendation() {
 #[test]
 fn the_item_carries_the_seconds_as_milliseconds_and_the_approval() {
   let votes = [json!({"who": "tester", "at": 150, "via": "owner"})];
-  let row = import::item(&todo(1, "\u{C644}\u{B8CC}", 1, 100, json!({"done_at": 200})), &votes, None);
+  let row = import::item(&todo(1, "완료", 1, 100, json!({"done_at": 200})), &votes, None);
   let get = |column: &str| {
     row
       .iter()

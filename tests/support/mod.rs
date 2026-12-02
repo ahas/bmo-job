@@ -1,9 +1,7 @@
-//! What the root package's tests share: the root and the walk over the files the repository checks read, and
-//! the service run in process on loopback over a scratch database, its clock moved by hand, taking the shared
-//! token and the tokens of three callers, one of them an approver and one supervising the work.
+//! What the root package's tests share: the root the repository's checks read from, and the service run in
+//! process on loopback over a scratch database, its clock moved by hand, taking the shared token and the
+//! tokens of three callers, one of them an approver and one supervising the work.
 
-use std::fs;
-use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -49,36 +47,6 @@ const SKIPPED: [&str; 3] = ["target", ".git", "node_modules"];
 
 pub fn is_skipped(name: &str) -> bool {
   SKIPPED.contains(&name)
-}
-
-/// Every file under `dir`, at any depth, skipping build output and git's directory. A directory that does not
-/// exist holds no files.
-pub fn files_under(dir: &Path) -> Vec<PathBuf> {
-  let mut files = Vec::new();
-  if dir.is_dir() {
-    collect(dir, &mut files);
-  }
-  files.sort();
-  files
-}
-
-fn collect(dir: &Path, files: &mut Vec<PathBuf>) {
-  for entry in fs::read_dir(dir).expect("a directory is readable") {
-    let entry = entry.expect("an entry is readable");
-    let kind = entry.file_type().expect("an entry's type is readable");
-    if kind.is_dir() {
-      if !is_skipped(&entry.file_name().to_string_lossy()) {
-        collect(&entry.path(), files);
-      }
-    } else if kind.is_file() && !is_skipped(&entry.file_name().to_string_lossy()) {
-      files.push(entry.path());
-    }
-  }
-}
-
-/// A path as it reads relative to the root, for a failure's message.
-pub fn shown(path: &Path) -> String {
-  path.strip_prefix(ROOT).unwrap_or(path).display().to_string()
 }
 
 /// Delivery that retries at once and moves to failing after three failures, so no test waits on its backoff; a
