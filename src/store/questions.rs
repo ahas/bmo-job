@@ -17,7 +17,7 @@ use crate::refusal::Refusal;
 
 const QUESTION_COLUMNS: &str = "id, item_id, asker_name, scope, addressee, text, choices, recommendation, state, \
   due_at, remaining_ms, due_told, told_by_asker, heard_through, wait_ms, readdressed_by, readdressed_at, told_as, \
-  created_at";
+  supervisor_only, created_at";
 
 /// The question wait where the deployment names none: how long the supervisor holds a question before the service
 /// puts it to a person, the wait a person is given where the ask or the move names none, and the longest he is
@@ -57,6 +57,7 @@ fn kept_from(row: &SqliteRow) -> Result<Kept, Refusal> {
       heard_through: row.try_get("heard_through")?,
       readdressed_by: row.try_get("readdressed_by")?,
       readdressed_at: row.try_get("readdressed_at")?,
+      supervisor_only: row.try_get::<i64, _>("supervisor_only")? != 0,
       created_at: row.try_get("created_at")?,
     },
     remaining_ms: row.try_get("remaining_ms")?,
@@ -266,9 +267,11 @@ pub(crate) async fn tell_due_questions(tx: &mut Tx, now: i64, wait: i64) -> Resu
   Ok(handed + rows.len())
 }
 
-/// Puts each open question the supervisor has held past its due time to a person as it stands, with the asker's
-/// recommendation or none, his due time `wait` from now. A question the supervisor holds with no due time, paused
-/// or open, which only a store from before the supervisor had one keeps, is opened with one `wait` from now.
+/// Brings each open question the supervisor has held past its due time up to `now`: one the supervisor alone
+/// answers keeps its supervisor, its time counted again from this moment and the asker told it fell due; any other
+/// is put to a person as it stands, with the asker's recommendation or none, his due time `wait` from now. A
+/// question the supervisor holds with no due time, paused or open, which only a store from before the supervisor
+/// had one keeps, is opened with one `wait` from now.
 async fn hand_over_due_questions(tx: &mut Tx, now: i64, wait: i64) -> Result<usize, Refusal> {
   let rows = sqlx::query(&format!(
     "SELECT {QUESTION_COLUMNS} FROM questions WHERE state IN ('open', 'paused') AND addressee = 'supervisor' \
@@ -281,18 +284,32 @@ async fn hand_over_due_questions(tx: &mut Tx, now: i64, wait: i64) -> Result<usi
     let mut kept = kept_from(row)?;
     let question = &mut kept.question;
     // A question offering fewer than two choices, which a store from before every question offered two keeps, is
-    // never put to a person: it stays with the supervisor.
-    if question.due_at.is_some() && question.choices.len() >= LEAST_CHOICES {
+    // never put to a person: it stays with the supervisor. So does one the supervisor alone answers.
+    if !question.supervisor_only
+      && question.due_at.is_some()
+      && question.choices.len() >= LEAST_CHOICES
+    {
       question.addressee = QuestionAddressee::Person;
       question.readdressed_by = Some(DUE_TIME_ACTOR.to_owned());
       question.readdressed_at = Some(now);
     }
+    // A question the supervisor alone answers is never put before a person: its time is counted again from this
+    // moment for the same supervisor, and the asker is told it fell due (docs/api.md, 「The addressee」).
+    let again = question.supervisor_only
+      && question.state == QuestionState::Open
+      && question.due_at.is_some();
     question.state = QuestionState::Open;
     question.due_at = Some(now + wait);
     kept.remaining_ms = None;
     kept.wait_ms = wait;
     save_question(tx, &kept, false).await?;
-    told_question(tx, now, EventKind::QuestionChanged, &kept.question).await?;
+    told_question(
+      tx,
+      now,
+      if again { EventKind::QuestionDue } else { EventKind::QuestionChanged },
+      &kept.question,
+    )
+    .await?;
   }
   Ok(rows.len())
 }
@@ -399,6 +416,15 @@ impl Store {
       }
     }
     // The supervisor holds it for the question wait whatever the ask names, which is a person's wait.
+    // A question the supervisor alone answers is a person's question by no naming: it stays with the supervisor
+    // whoever asks it, and a caller that does not supervise is refused it, since it answers nobody.
+    if new.supervisor_only && !caller.supervises {
+      return Err(Refusal::new(
+        Code::NotTheAddressee,
+        "Only a caller that supervises the work asks a question the supervisor alone answers.".to_owned(),
+      ));
+    }
+    let addressee = if new.supervisor_only { QuestionAddressee::Supervisor } else { addressee };
     let wait = match addressee {
       QuestionAddressee::Person => wait,
       QuestionAddressee::Supervisor => self.question_wait_ms,
@@ -406,8 +432,8 @@ impl Store {
     let due_at = Some(now + wait);
     let id: i64 = sqlx::query_scalar(
       "INSERT INTO questions (item_id, asker_name, scope, addressee, text, choices, recommendation, state, \
-       due_at, due_told, told_by_asker, wait_ms, created_at) \
-       VALUES ($1, $2, $3, $4, $5, $6, $7, 'open', $8, 0, $9, $10, $11) RETURNING id",
+       due_at, due_told, told_by_asker, wait_ms, supervisor_only, created_at) \
+       VALUES ($1, $2, $3, $4, $5, $6, $7, 'open', $8, 0, $9, $10, $11, $12) RETURNING id",
     )
     .bind(new.item_id)
     .bind(&new.asker_name)
@@ -419,6 +445,7 @@ impl Store {
     .bind(due_at)
     .bind(i64::from(new.told_by_asker))
     .bind(wait)
+    .bind(i64::from(new.supervisor_only))
     .bind(now)
     .fetch_one(&mut *tx)
     .await?;
@@ -489,6 +516,14 @@ impl Store {
     let mut due_told = kept.due_told;
     let mut moved = false;
     let to_a_person = addressee == Some(QuestionAddressee::Person);
+
+    // A question the supervisor alone answers is never put before a person, by its asker neither (docs/api.md,
+    // 「The addressee」).
+    if to_a_person && kept.question.supervisor_only {
+      return Err(Refusal::conflict(format!(
+        "Question {id} is answered by the supervisor alone and is never put before a person."
+      )));
+    }
     let choices_given = choices.is_some();
     if let Some(addressee) = addressee {
       readdressed(&mut kept, addressee, wait, caller, now)?;

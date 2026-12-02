@@ -81,6 +81,10 @@ pub struct Question {
   /// Epoch milliseconds it was put to a person in the supervisor's place; null where it was not.
   #[serde(default)]
   pub readdressed_at: Option<i64>,
+  /// Whether the supervisor alone answers it: the service never puts it before a person, and each time the
+  /// supervisor's time runs out it is the supervisor's again, told as `question.due`.
+  #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+  pub supervisor_only: bool,
   /// Epoch milliseconds.
   pub created_at: i64,
 }
@@ -115,6 +119,12 @@ pub struct NewQuestion {
   /// Whether the asker puts it before whoever answers it itself; false where left out.
   #[serde(default, skip_serializing_if = "std::ops::Not::not")]
   pub told_by_asker: bool,
+  /// Whether the supervisor alone answers it: the service never puts it before a person, and each time the
+  /// supervisor's time runs out it is the supervisor's again, told as `question.due`, so an ask about the work of
+  /// the queue never reaches the person the work was asked for. A move of such a question before a person is
+  /// refused.
+  #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+  pub supervisor_only: bool,
 }
 
 /// A question paused, opened again, withdrawn or closed unsent; put again in other words; told how far its asker

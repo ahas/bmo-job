@@ -440,8 +440,8 @@ put to, below), `text`, `choices` (the two or more options it decides between; �
 by itself, and why, or null), `state`, `dueAt`, `toldByAsker` (whether the asker puts it before whoever answers it
 itself), `toldAs` (the asker's own reference to the notice it put the question before whoever answers it with,
 opaque to the service, or null), `heardThrough` (the last reply its asker has been handed, or null), `readdressedBy`
-and `readdressedAt` (the caller that put it to a person in the supervisor's place, and when, or null) and
-`createdAt`. A reply is `id`, `questionId`, `choice`, `text`, `actorName`, `settles`, `source` and `why` and
+and `readdressedAt` (the caller that put it to a person in the supervisor's place, and when, or null),
+`supervisorOnly` (whether the supervisor alone answers it, below) and `createdAt`. A reply is `id`, `questionId`, `choice`, `text`, `actorName`, `settles`, `source` and `why` and
 `createdAt`. A reply is written with `source` `supervisor` where the caller supervises the work and `person`
 otherwise, and `why` null. A reply with `source` `recommendation` is written by the service alone, when a
 question's due time passes on its recommendation (「When the due time passes」 below), and its `why` is that
@@ -483,7 +483,14 @@ recommendation's reason. The source is the voice a reply is heard in, whatever `
   but opens or closes on a choice's words, as a choice with a mark or a remark beside it does, is answered 422
   `not-a-choice`, whenever the recommendation or the choices are given: the answer settles the question by
   itself, so it names a choice exactly or is plainly a free answer.
-- **When the due time passes** on an open question the supervisor holds, the service puts it to a person as it
+- **A question the supervisor alone answers,** asked with `supervisorOnly`, is never put before a person by
+  anybody. Only a caller that supervises the work may ask one; whatever addressee such an ask names, the question
+  stands for the supervisor. When its time runs out the service does not hand it on: it counts the supervisor's
+  time again from that moment for the same supervisor and tells `question.due`, so the asker puts the question to
+  the same supervisor again. A change naming `addressee` `person` on such a question is answered 409 `conflict`,
+  and nothing moves. Every other rule of a question the supervisor holds binds it unchanged.
+- **When the due time passes** on an open question the supervisor holds, other than one it alone answers, the
+  service puts it to a person as it
   stands, its words, its choices and the asker's recommendation or none: it stands `open` for a person with its
   `dueAt` the question wait from that moment, its `readdressedBy` `due time` and its `readdressedAt` the moment,
   and it is told as `question.changed`; the rules a move to a person is judged by bind the supervisor's move, never
@@ -529,6 +536,8 @@ recommendation's reason. The source is the voice a reply is heard in, whatever `
     voice: a supervisor's word on a question put to a person is the supervisor's, never the person's;
   - **who puts it to a person:** a change naming `addressee` `person` puts an `open` or `paused` question from the
     supervisor before a person, with that same token alone, any other caller's answered 403 `not-the-addressee`,
+    and a question the supervisor alone answers refused 409 `conflict` whatever the caller ("`supervisorOnly`",
+    above);
     its `whoMay` a caller the settings mark as supervising.
     It may carry the question in the supervisor's own words, choices and recommendation in the same change, and it
     is judged as it stands once the change is made (what a person is offered, above). It may name `waitMs`, how
@@ -567,7 +576,7 @@ recommendation's reason. The source is the voice a reply is heard in, whatever `
 | Method and path | Does |
 |---|---|
 | `GET /questions` | Questions filtered by `scope`, `itemId`, `addressee` and `state` |
-| `POST /questions` | Asks: `askerName`, `text` and `choices` required, `itemId`, `scope`, `addressee`, `recommendation`, `waitMs` and `toldByAsker` optional; a caller that does not supervise asks the supervisor whatever addressee it names. An `itemId` naming no item is answered 422 `unknown-item`; a question for a person with fewer than two choices 422 `no-choices`. Answers 201 |
+| `POST /questions` | Asks: `askerName`, `text` and `choices` required, `itemId`, `scope`, `addressee`, `recommendation`, `waitMs`, `toldByAsker` and `supervisorOnly` optional; a `supervisorOnly` ask from a caller that does not supervise is answered 403 `not-the-addressee`; a caller that does not supervise asks the supervisor whatever addressee it names. An `itemId` naming no item is answered 422 `unknown-item`; a question for a person with fewer than two choices 422 `no-choices`. Answers 201 |
 | `GET /questions/{questionId}` | One question |
 | `PATCH /questions/{questionId}` | Pauses it, opens it again, withdraws it or closes it unsent, with `state`; puts it again in other words with `text`, `choices` and `recommendation`; moves what its asker was handed with `heardThrough`; puts a question to the supervisor before a person, with `addressee` and an optional `waitMs`, held to the deployment's question wait and that wait where left out, or takes one put to a person back to the supervisor, with `addressee`. A person's question left with fewer than two choices is answered 422 `no-choices`, and a move to a person with no recommendation 422 `no-recommendation` |
 | `GET /questions/{questionId}/replies` | Its replies in key order, past `after`; `waitMs` waits for one |
