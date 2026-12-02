@@ -357,13 +357,16 @@ whole), `round` (1 upward: the turn of the examination it belongs to), `kind`, `
 | `question` | A question the one examining it puts to the one doing it |
 | `answer` | The answer the one doing the work gives to a question |
 | `rejection` | The work sent back: why, and what is to be done |
+| `correction` | The examiner's own words standing in place of what was written: a report written again for the person it is for, or the sentences of the product the examiner would have the work put in word for word |
 | `pass` | A part of the examination passed, the part its `labels` name |
 | `escalation` | The work put to a person, and why |
 | `ruling` | The person's word on it |
 | `accepted` | The work taken whole: the review stands closed |
 
 - **An entry moves nothing,** as a report moves nothing: whoever examines the work moves the item itself. Its
-  `body` is kept and answered whole, exactly as written.
+  `body` is kept and answered whole, exactly as written. A `correction` stands beside the entry it answers and
+  overwrites nothing of it: `rejections` counts the `rejection` entries alone, so a thing the examiner put right
+  itself is never a time the work was sent back.
 - **A review stands open** from an item's first entry until its last entry is `accepted`; an entry written after
   an `accepted` one opens it again, as a rerun of the item's work does.
 - **The item answers how often its work was sent back,** `rejections`, counted over every entry of its review.

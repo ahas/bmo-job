@@ -2127,6 +2127,7 @@
           "question",
           "answer",
           "rejection",
+          "correction",
           "pass",
           "escalation",
           "ruling",

@@ -30,6 +30,7 @@ async fn entries_are_kept_in_order_and_the_item_counts_its_rejections() {
     (ReviewKind::Rejection, 1, "job:1"),
     (ReviewKind::Report, 2, "job:1"),
     (ReviewKind::Rejection, 2, "job:1"),
+    (ReviewKind::Correction, 2, "job:1"),
     (ReviewKind::Report, 1, "job:2"),
     (ReviewKind::Accepted, 1, "job:2"),
   ];

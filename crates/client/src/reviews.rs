@@ -13,6 +13,7 @@ wire_enum! {
     Question = "question",
     Answer = "answer",
     Rejection = "rejection",
+    Correction = "correction",
     Pass = "pass",
     Escalation = "escalation",
     Ruling = "ruling",
