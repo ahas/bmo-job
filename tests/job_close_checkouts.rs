@@ -197,6 +197,18 @@ fn close_of(
   said_close_of(checkouts, data, waiting, testbed, &Mutex::new(Vec::new()), &Closing::hand())
 }
 
+// A commit writing exactly the body given, so a test says the white space of a change itself.
+fn commit_written(dir: &Path, file: &str, body: &str, message: &str) -> String {
+  fs::write(dir.join(file), body).expect("the file");
+  git(dir, &["add", file]);
+  git(
+    dir,
+    &["-c", "user.name=tester", "-c", "user.email=tester", "commit", "-q", "-m", message],
+  );
+
+  git(dir, &["rev-parse", "HEAD"])
+}
+
 // The same close made as a job's own run, against the record its item holds (docs/api.md, 「Where its closes
 // stand」).
 fn job_close_of(
@@ -654,6 +666,36 @@ fn a_rebase_of_the_examined_work_onto_a_moved_main_keeps_the_permission() {
   closed.expect("the same work over a main that moved on is the work the examination passed");
   assert_eq!(main_of(api.remote.path()), rebased, "the rebased work landed");
   assert_eq!(waiting_after(&told).get("the-api"), Some(&rebased));
+}
+
+// Work that differs from the examined commit only in how its lines are indented is other work: git's own id of a
+// patch is taken with the white space in the reading, so the id says what was written and not only what was said
+// (docs/api.md, 「Where its closes stand」).
+#[test]
+fn work_differing_from_the_examined_commit_only_in_its_indentation_is_refused() {
+  let data = tempfile::tempdir().expect("a data root");
+  let api = repo("the-api", true, &[]);
+
+  let permitted =
+    commit_written(api.repo.path(), "parser.py", "def parse(line):\n  return line\n", "Parse a line");
+  let head =
+    commit_written(api.repo.path(), "parser.py", "def parse(line):\n   return line\n", "Move the line");
+  assert_ne!(head, permitted, "the re-indented work is a commit of its own");
+
+  let (testbed, calls) = set_testbed_at(data.path(), PASSES);
+  let closing = Closing {
+    item: Some(7),
+    record: vec![open_at("the-api", &permitted)],
+    hand: false,
+  };
+
+  let (closed, _told) = job_close_of(&[&api], data.path(), &BTreeMap::new(), &testbed, &closing);
+  let refused = closed.expect_err("work indented after the examination is other work");
+
+  assert!(refused.contains(&permitted), "{refused}");
+  assert!(refused.contains(&head), "{refused}");
+  assert!(!calls.exists(), "nothing is checked");
+  assert_eq!(main_of(api.remote.path()), api.base, "nothing is pushed");
 }
 
 // A commit written after the examination is other work: the record stands at `testing` where a close died with

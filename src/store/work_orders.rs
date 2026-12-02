@@ -34,16 +34,41 @@ async fn steps_whole(tx: &mut Tx, item_id: i64) -> Result<Vec<Step>, Refusal> {
   from_json(&raw)
 }
 
-/// Why a mark of the first stage that works on the live system is refused: it names a stage the plan holds no
-/// step for (docs/api.md, "Work orders and tasks").
-fn refuse_live_stage(steps: &[Step], live_stage: Option<i64>) -> Result<(), Refusal> {
-  let Some(stage) = live_stage else { return Ok(()) };
-
-  if stage < 1 || stage as u64 > steps.len() as u64 {
+/// Why a plan is refused as the work order saves it, judged once on the steps and the mark a save leaves
+/// together: either may be given without the other, and the order keeps the mark that stood where a save names
+/// none. The mark must name a stage the plan holds, and the plan must end where its work is examined — its last
+/// step, and the step before the first one that works on the live system, are where somebody looks at the work,
+/// since a step left unexamined runs on by itself and an unexamined change would go live (docs/api.md, "Work
+/// orders and tasks").
+fn refuse_the_plan_as_saved(steps: &[Step], live_stage: Option<i64>) -> Result<(), Refusal> {
+  if let Some(stage) = live_stage
+    && (stage < 1 || stage as u64 > steps.len() as u64)
+  {
     return Err(Refusal::bad_request(format!(
       "The plan holds {} step{}, so no stage {stage} of it works on the live system.",
       steps.len(),
       if steps.len() == 1 { "" } else { "s" }
+    )));
+  }
+
+  if let Some(last) = steps.last().filter(|step| !step.examined) {
+    return Err(Refusal::bad_request(format!(
+      "The plan's last step, {} ({}), is not examined, so nothing would look at the work where the plan ends. Examine it, or end the plan at an examined step.",
+      steps.len(),
+      last.title
+    )));
+  }
+
+  // The step before the one that works on the live system, where the plan has one: a plan whose first step is
+  // the live one has nothing before it to examine and is taken as it stands.
+  let Some(previous) = live_stage.map(|stage| stage - 1).filter(|previous| *previous >= 1) else {
+    return Ok(());
+  };
+  let place = usize::try_from(previous - 1).expect("a stage counts from one");
+  if steps.get(place).is_some_and(|step| !step.examined) {
+    return Err(Refusal::bad_request(format!(
+      "Step {previous} ({}), the step before the one that works on the live system, is not examined, so the change would go live unexamined. Examine it.",
+      steps[place].title
     )));
   }
 
@@ -169,30 +194,6 @@ fn refuse_several_repositories(repository: &str) -> Result<(), Refusal> {
   if repository.trim().is_empty() || !one {
     return Err(Refusal::bad_request(format!(
       "A step changes one repository or none; {repository:?} names several. Split the step."
-    )));
-  }
-  Ok(())
-}
-
-/// Why a plan is refused where it does not end where its work is examined: the last step of a plan, and the step
-/// before the first one that works on the live system, are where somebody looks at the work — a step left
-/// unexamined runs on by itself, and an unexamined change would go live (docs/api.md, "Work orders and tasks").
-fn refuse_unexamined_end(steps: &[Step], live_stage: Option<i64>) -> Result<(), Refusal> {
-  if let Some(last) = steps.last().filter(|step| !step.examined) {
-    return Err(Refusal::bad_request(format!(
-      "The plan's last step, {} ({}), is not examined, so nothing would look at the work where the plan ends. Examine it, or end the plan at an examined step.",
-      steps.len(),
-      last.title
-    )));
-  }
-  if let Some(before) = live_stage
-    .and_then(|stage| usize::try_from(stage - 1).ok())
-    .and_then(|stage| steps.get(stage - 1).filter(|step| !step.examined))
-  {
-    let number = usize::try_from(live_stage.unwrap_or_default() - 1).unwrap_or_default();
-    return Err(Refusal::bad_request(format!(
-      "Step {number} ({}), the step before the one that works on the live system, is not examined, so the change would go live unexamined. Examine it.",
-      before.title
     )));
   }
   Ok(())
@@ -436,8 +437,6 @@ impl Store {
       live_stage,
     } = body;
     let steps = steps_taken(steps)?;
-    refuse_live_stage(&steps, live_stage)?;
-    refuse_unexamined_end(&steps, live_stage)?;
     let now = self.now();
     let mut tx = self.begin().await?;
     let item = item_at(&mut tx, item_id).await?;
@@ -459,6 +458,9 @@ impl Store {
       state,
       changed_at: now,
     };
+    // Judged on the plan and the mark as this save leaves them, which is where a save naming no mark keeps the
+    // one that stood.
+    refuse_the_plan_as_saved(&steps, order.live_stage)?;
     save_work_order(&mut tx, &order, &steps).await?;
     rebuild_tasks(&mut tx, &item, caller, &steps, &standing, now).await?;
     emit(&mut tx, now, EventKind::WorkOrderChanged.as_str(), &order, &item_keys(&item)).await?;
@@ -476,6 +478,9 @@ impl Store {
   ) -> Result<WorkOrder, Refusal> {
     let asked = change.steps.map(steps_taken).transpose()?;
     let open = change.open;
+    // The plan and its mark are judged once, together, as this change leaves them: either may be given without
+    // the other, and the order keeps the mark standing where this change names none.
+    let marks_given = asked.is_some() || change.live_stage.is_some();
     let now = self.now();
     let mut tx = self.begin().await?;
     let (item, mut order) = work_order_at(&mut tx, item_id).await?;
@@ -498,7 +503,6 @@ impl Store {
       order.directive = directive;
     }
     if let Some(given) = asked {
-      refuse_unexamined_end(&given, order.live_stage)?;
       steps = given;
       order.steps = steps.iter().map(|step| step.title.clone()).collect();
       rebuild_tasks(&mut tx, &item, caller, &steps, &standing, now).await?;
@@ -510,9 +514,10 @@ impl Store {
     // of the work and from a supervising caller: it is how a plan written without one takes it, and how one
     // written with it loses it.
     if let Some(live_stage) = change.live_stage {
-      refuse_live_stage(&steps, live_stage)?;
-      refuse_unexamined_end(&steps, live_stage)?;
       order.live_stage = live_stage;
+    }
+    if marks_given {
+      refuse_the_plan_as_saved(&steps, order.live_stage)?;
     }
     order.changed_at = now;
     save_work_order(&mut tx, &order, &steps).await?;

@@ -264,10 +264,12 @@ fn changes_over(root: &Path, main: &str, commit: &str) -> Option<String> {
   patch_id(&git(root, &["diff", &format!("{main}...{commit}")]).ok()?)
 }
 
-/// The id git gives the changes of a patch, its line numbers left out of the reading.
+/// The id git gives the changes of a patch, read as they are written: its line numbers are left out of the
+/// reading, so work rebased onto a main that moved on keeps its id, while its white space is kept in it, so work
+/// that differs from the examined patch only in how it is indented is other work, not the same change.
 fn patch_id(patch: &str) -> Option<String> {
   let mut child = Command::new("git")
-    .args(["patch-id", "--stable"])
+    .args(["patch-id", "--verbatim"])
     .stdin(Stdio::piped())
     .stdout(Stdio::piped())
     .spawn()

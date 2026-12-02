@@ -1045,3 +1045,123 @@ async fn a_worker_leaves_a_leased_plan_to_its_supervisor() {
   );
   assert_eq!((added.stage, added.title.as_str()), (4, "package it"));
 }
+
+#[tokio::test]
+async fn a_saving_moves_the_plan_and_its_mark_and_is_judged_as_one() {
+  let service = Service::start().await;
+  let client = service.client();
+  let supervisor = service.supervisor();
+  let item = service.open_item("build", "parser").await;
+  supervisor
+    .put_work_order(item.id, &marked(&["read", "build", "check", "ship"], 4))
+    .await
+    .expect("the plan is saved with the stage that works on the live system");
+  lease(&service, "build", item.id).await;
+
+  // The plan given and the mark of the same saving are judged together: the step that comes to stand before the
+  // live stage runs straight on, and the step before the mark as it moves is examined (docs/api.md, "Work orders
+  // and tasks").
+  let moved = supervisor
+    .change_work_order(
+      item.id,
+      &WorkOrderChange {
+        steps: Some(vec![
+          whole("read", None, true),
+          whole("build", None, true),
+          whole("test it", None, false),
+          whole("review it", Some("web"), true),
+          whole("ship it", Some("web"), true),
+        ]),
+        live_stage: Some(Some(5)),
+        ..WorkOrderChange::default()
+      },
+    )
+    .await
+    .expect("the plan is cut up and its mark moved in one saving");
+  assert_eq!((moved.live_stage, moved.steps.len()), (Some(5), 5));
+  assert_eq!(moved.steps, ["read", "build", "test it", "review it", "ship it"]);
+  let tasks = client.tasks(item.id, &TaskQuery::default()).await.expect("listed").items;
+  assert_eq!(marks(&tasks[2]), (None, false), "the step that runs straight on");
+
+  // The other direction: a mark moved so that the step before it runs straight on is refused, and the plan and
+  // the mark that stood are left as they were.
+  let refused = supervisor
+    .change_work_order(
+      item.id,
+      &WorkOrderChange {
+        steps: Some(vec![
+          whole("read", None, true),
+          whole("build it", None, false),
+          whole("ship it", Some("web"), true),
+        ]),
+        live_stage: Some(Some(3)),
+        ..WorkOrderChange::default()
+      },
+    )
+    .await
+    .expect_err("the step before the live stage would go live unexamined");
+  assert_eq!(refused.code(), Some("bad-request"));
+  let stood = client.work_order(item.id).await.expect("read");
+  assert_eq!((stood.live_stage, stood.steps.len()), (Some(5), 5));
+}
+
+#[tokio::test]
+async fn a_save_that_names_no_mark_is_judged_against_the_one_that_stands() {
+  let service = Service::start().await;
+  let client = service.client();
+  let item = service.open_item("build", "parser").await;
+  client
+    .put_work_order(item.id, &marked(&["read", "build", "ship"], 3))
+    .await
+    .expect("the plan is saved with its mark");
+
+  // A plan shorter than the mark the save leaves standing.
+  let too_short = client
+    .put_work_order(item.id, &body(&["read", "build"]))
+    .await
+    .expect_err("the mark that stands names no step of the plan given");
+  assert_eq!(too_short.code(), Some("bad-request"));
+
+  // A plan whose step before the mark that stands runs straight on.
+  let unexamined = client
+    .put_work_order(
+      item.id,
+      &written(&[whole("read", None, true), whole("build", None, false), whole("ship", None, true)]),
+    )
+    .await
+    .expect_err("the change would go live unexamined");
+  assert_eq!(unexamined.code(), Some("bad-request"));
+
+  // Neither was written, and a plan that is right with the mark that stands is taken with it.
+  let stood = client.work_order(item.id).await.expect("read");
+  assert_eq!((stood.live_stage, stood.steps.len()), (Some(3), 3));
+  let kept = client
+    .put_work_order(item.id, &body(&["read", "build", "check", "ship"]))
+    .await
+    .expect("the mark that stands names the third step of the plan given");
+  assert_eq!((kept.live_stage, kept.steps.len()), (Some(3), 4));
+}
+
+#[tokio::test]
+async fn a_plan_whose_first_step_is_the_live_one_has_no_step_before_it() {
+  let service = Service::start().await;
+  let client = service.client();
+  let item = service.open_item("build", "parser").await;
+
+  let made = client
+    .put_work_order(item.id, &marked(&["ship it"], 1))
+    .await
+    .expect("the live stage is the plan's first step");
+  assert_eq!((made.live_stage, made.steps.len()), (Some(1), 1));
+
+  // The same mark moved onto the first step of a longer plan, which is where a plan grows a live stage of its own.
+  client
+    .put_work_order(item.id, &marked(&["build", "ship it"], 2))
+    .await
+    .expect("a longer plan");
+  let moved = client
+    .change_work_order(item.id, &mark(Some(1)))
+    .await
+    .expect("the mark moves onto the first step");
+  assert_eq!((moved.live_stage, moved.steps.len()), (Some(1), 2));
+}
