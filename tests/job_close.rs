@@ -1530,12 +1530,39 @@ fn a_close_that_ends_takes_its_repository_s_entry_back() {
 }
 
 // A permission naming one commit, as the item's record holds it.
-fn open_at(repository: &str, commit: &str) -> Close {
+pub(crate) fn open_at(repository: &str, commit: &str) -> Close {
   Close {
     repository: Some(repository.to_owned()),
     phase: ClosePhase::Open,
     commit: Some(commit.to_owned()),
   }
+}
+
+// The same permission while a close is under way with its checks.
+pub(crate) fn testing_at(repository: &str, commit: &str) -> Close {
+  Close {
+    phase: ClosePhase::Testing,
+    ..open_at(repository, commit)
+  }
+}
+
+// A close whose process was killed leaves its entry at `testing`, which is no leave to merge what was written
+// after the examined commit: the record refuses it, at that phase as at `open` (docs/api.md, 「Where its closes
+// stand」).
+#[test]
+fn an_entry_left_testing_by_a_killed_close_permits_its_own_commit_only() {
+  let job = Closing {
+    item: Some(7),
+    record: vec![testing_at("web", "aaa1")],
+    hand: false,
+  };
+
+  assert_eq!(job.refused_at("web", "aaa1"), None, "the commit the examination passed");
+
+  let refused = job.refused_at("web", "bbb2").expect("a commit written after it");
+
+  assert!(refused.contains("aaa1"), "{refused}");
+  assert!(refused.contains("bbb2"), "{refused}");
 }
 
 #[test]

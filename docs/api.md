@@ -181,11 +181,14 @@ is merged, or permitted, or waiting to go live.
 - **A phase is reached only from the one before it.** `waiting-batch` is therefore reached only through `open`,
   and the record itself is the proof that what merged was examined: a repository with no permission has no route
   to a main branch. `open` and `testing` stand at the permitted commit; `waiting-batch` stands at the commit that
-  landed, which is the permitted one rebased onto whatever main took in the meantime. That the head still holds
-  nothing beyond the permitted commit is what the close judges against the record before it fetches, rebases or
-  checks anything (docs/cli.md, 「`bmo-job job close`」), the one reading of git either side can make. An entry
-  moves back to `open` when a close gives up before it merges, at the commit it came from; work written after an
-  examination is permitted afresh only by the caller that examines it.
+  landed, which is the permitted one rebased onto whatever main took in the meantime. What the close holds the
+  record against before it fetches, rebases or checks anything (docs/cli.md, 「`bmo-job job close`」) is the work
+  the examination passed, read the one way git gives either side: the head is permitted where it is the permitted
+  commit, or where the changes it carries over the main it lands on are the changes that commit carried over the
+  main it stood on, which is what a clean rebase onto a main that has moved on leaves. The judgement is made at
+  `open` and at `testing` alike, so an entry left `testing` by a close that died gives no leave to merge work
+  written after the examination. An entry moves back to `open` when a close gives up before it merges, at the
+  commit it came from; work written after an examination is permitted afresh only by the caller that examines it.
 - **What a caller may move is read from who the token names** (Access), and the record is the only place the
   service judges a merge:
   - **a caller the settings mark as supervising** moves an entry as it likes. It is the caller that examines

@@ -18,8 +18,8 @@ use bmo_job::job_close::{
 use bmo_job_client::{Close, CloseMove, ClosePhase, ClosesMove, NewItem};
 
 use crate::job_close::{
-  FOREIGN, Started, commit, executable, git, held_lines, init, main_of, quick, record_at, remote_for, soon,
-  testbed_stand_in,
+  FOREIGN, Started, commit, executable, git, held_lines, init, main_of, open_at, quick, record_at,
+  remote_for, soon, testbed_stand_in, testing_at,
 };
 
 // A checkout of the repository `name`: its first commit on its remote's main, and recorded live where it deploys;
@@ -194,7 +194,19 @@ fn close_of(
   waiting: &BTreeMap<String, String>,
   testbed: &Path,
 ) -> (Result<Vec<String>, String>, Told) {
-  said_close_of(checkouts, data, waiting, testbed, &Mutex::new(Vec::new()))
+  said_close_of(checkouts, data, waiting, testbed, &Mutex::new(Vec::new()), &Closing::hand())
+}
+
+// The same close made as a job's own run, against the record its item holds (docs/api.md, 「Where its closes
+// stand」).
+fn job_close_of(
+  checkouts: &[&Repo],
+  data: &Path,
+  waiting: &BTreeMap<String, String>,
+  testbed: &Path,
+  closing: &Closing,
+) -> (Result<Vec<String>, String>, Told) {
+  said_close_of(checkouts, data, waiting, testbed, &Mutex::new(Vec::new()), closing)
 }
 
 // The same close, keeping every line it said as it went in `said`: what it warns of is said, not returned.
@@ -204,6 +216,7 @@ fn said_close_of(
   waiting: &BTreeMap<String, String>,
   testbed: &Path,
   said: &Mutex<Vec<String>>,
+  closing: &Closing,
 ) -> (Result<Vec<String>, String>, Told) {
   let paths: Vec<PathBuf> = checkouts.iter().map(|checkout| checkout.repo.path().to_owned()).collect();
   let roots = checkout_roots(data, &paths).expect("every path names a checkout");
@@ -226,7 +239,7 @@ fn said_close_of(
       skip_suite: None,
     },
     &steps,
-    &Closing::hand(),
+    closing,
     &|standings| told.borrow_mut().push(standings.to_vec()),
   );
 
@@ -610,6 +623,65 @@ fn a_hangul_message_in_one_checkout_refuses_the_close_before_anything_is_checked
   assert_eq!(main_of(api.remote.path()), api.base);
 }
 
+// A close that gave up after its clean rebase leaves the entry naming the commit from before it. The checkout
+// stands at the same work over a main that has moved on, which is the work the examination passed, so the close
+// goes on with it (docs/api.md, 「Where its closes stand」).
+#[test]
+fn a_rebase_of_the_examined_work_onto_a_moved_main_keeps_the_permission() {
+  let data = tempfile::tempdir().expect("a data root");
+  let api = repo("the-api", true, &[]);
+  let other = tempfile::tempdir().expect("another clone");
+
+  git(other.path(), &["clone", "-q", &api.remote.path().display().to_string(), "."]);
+  commit(other.path(), "elsewhere.md", "Add a page from elsewhere");
+  git(other.path(), &["push", "-q", "origin", "HEAD:refs/heads/main"]);
+
+  let permitted = api.head.clone();
+  git(api.repo.path(), &["fetch", "-q", "origin"]);
+  git(api.repo.path(), &["rebase", "-q", "origin/main"]);
+  let rebased = git(api.repo.path(), &["rev-parse", "HEAD"]);
+  assert_ne!(rebased, permitted, "the rebase moved the commit");
+
+  let (testbed, _calls) = set_testbed_at(data.path(), PASSES);
+  let closing = Closing {
+    item: Some(7),
+    record: vec![open_at("the-api", &permitted)],
+    hand: false,
+  };
+
+  let (closed, told) = job_close_of(&[&api], data.path(), &BTreeMap::new(), &testbed, &closing);
+
+  closed.expect("the same work over a main that moved on is the work the examination passed");
+  assert_eq!(main_of(api.remote.path()), rebased, "the rebased work landed");
+  assert_eq!(waiting_after(&told).get("the-api"), Some(&rebased));
+}
+
+// A commit written after the examination is other work: the record stands at `testing` where a close died with
+// its checks, and the close is refused before anything of it is checked or pushed.
+#[test]
+fn work_written_after_the_examination_is_refused_where_the_record_stands_testing() {
+  let data = tempfile::tempdir().expect("a data root");
+  let api = repo("the-api", true, &[]);
+  let permitted = api.head.clone();
+  commit(api.repo.path(), "late.md", "Add a late page");
+  let head = git(api.repo.path(), &["rev-parse", "HEAD"]);
+
+  let (testbed, calls) = set_testbed_at(data.path(), PASSES);
+  let closing = Closing {
+    item: Some(7),
+    record: vec![testing_at("the-api", &permitted)],
+    hand: false,
+  };
+
+  let (closed, _told) = job_close_of(&[&api], data.path(), &BTreeMap::new(), &testbed, &closing);
+  let refused = closed.expect_err("the checkout holds work the examination never saw");
+
+  assert!(refused.contains(&permitted), "{refused}");
+  assert!(refused.contains(&head), "{refused}");
+  assert!(!calls.exists(), "nothing is checked");
+  assert_eq!(main_of(api.remote.path()), api.base, "nothing is pushed");
+}
+
 // The binary end to end over two checkouts and an item: the item's pair for one already waiting on main leaves
 // that one out; a stop while the check runs ends it with everything under it and takes off the pair it wrote
 // `testing` alone; run again, the close checks and pushes the rest and ends at the merge.
@@ -975,7 +1047,7 @@ fn a_close_given_part_of_the_item_s_change_warns_naming_what_is_left_unclosed() 
   ]);
   let said = Mutex::new(Vec::new());
 
-  let (closed, _told) = said_close_of(&[&api], data.path(), &waiting, &testbed, &said);
+  let (closed, _told) = said_close_of(&[&api], data.path(), &waiting, &testbed, &said, &Closing::hand());
   closed.expect("the checkout it was given is closed");
   let said = said.lock().expect("the lines").clone();
 
@@ -995,7 +1067,8 @@ fn a_close_given_part_of_the_item_s_change_warns_naming_what_is_left_unclosed() 
   let (testbed, _) = set_testbed_at(data.path(), PASSES);
   let covered = BTreeMap::from([("the-api".to_owned(), api.head.clone())]);
   let said = Mutex::new(Vec::new());
-  let (closed, _told) = said_close_of(&[&web, &api], data.path(), &covered, &testbed, &said);
+  let (closed, _told) =
+    said_close_of(&[&web, &api], data.path(), &covered, &testbed, &said, &Closing::hand());
 
   closed.expect("both closed");
   assert!(

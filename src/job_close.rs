@@ -6,8 +6,9 @@
 
 use std::collections::BTreeMap;
 use std::future::Future;
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -210,30 +211,77 @@ pub fn permission_refusal(
        anything is checked. It waits for the review to pass every stage that works before the merge; the close is \
        handed over by itself once the last of them passes."
     )),
-    Some(entry)
-      if entry.phase == ClosePhase::WaitingBatch
-        && entry.commit.as_deref().is_some_and(|one| one != head) =>
-    {
-      Some(format!(
-        "{repository}'s close merged {} and {} stands at {head}: what the checkout holds beyond the merged commit \
-         is not examined yet, so the close is refused before anything is checked. Let the review examine {head}, \
-         then close again.",
-        entry.commit.clone().unwrap_or_default(),
-        repository
-      ))
-    }
-    Some(entry)
-      if entry.phase != ClosePhase::Testing && entry.commit.as_deref().is_some_and(|one| one != head) =>
-    {
-      Some(format!(
-        "{repository}'s permitted commit is {}, and the checkout stands at {head}: what was written after the \
-         examination is not examined yet, so the close is refused before anything is checked. Let the review \
-         examine {head}, then close again.",
-        entry.commit.clone().unwrap_or_default()
-      ))
-    }
-    Some(_) => None,
+    Some(entry) if entry.commit.as_deref().is_some_and(|one| one == head) => None,
+    Some(entry) if entry.phase == ClosePhase::WaitingBatch => Some(format!(
+      "{repository}'s close merged {} and {} stands at {head}: what the checkout holds beyond the merged commit \
+       is not examined yet, so the close is refused before anything is checked. Let the review examine {head}, \
+       then close again.",
+      entry.commit.clone().unwrap_or_default(),
+      repository
+    )),
+    Some(entry) => Some(format!(
+      "{repository}'s permitted commit is {}, and the checkout stands at {head}: what the checkout holds beyond \
+       the examined commit is not examined yet, so the close is refused before anything is checked. Let the \
+       review examine {head}, then close again.",
+      entry.commit.clone().unwrap_or_default()
+    )),
   }
+}
+
+/// Why the close of `repository` standing at `head` is refused where its checkout is at `root` and its main
+/// stands at `main`: the record's own judgement, unless the head carries the same changes over that main as the
+/// commit the examination passed. A close that gave up after rebasing onto a main that had moved on left the
+/// entry naming the commit from before the rebase, and the work it stands for is the examined work still
+/// (docs/api.md, 「Where its closes stand」).
+fn refused_before(
+  closing: &Closing,
+  root: &Path,
+  main: &str,
+  repository: &str,
+  head: &str,
+) -> Option<String> {
+  let refusal = closing.refused_at(repository, head)?;
+  let permitted = entry_of(&closing.record, repository).and_then(|entry| entry.commit.as_deref());
+
+  if permitted.is_some_and(|one| same_changes(root, main, one, head)) {
+    return None;
+  }
+
+  Some(refusal)
+}
+
+/// Whether two commits carry the same changes over the main they land on, by the id git gives a patch's content:
+/// a branch rebased onto a main that moved on reads as the same work, and a commit written after the examination
+/// does not. Where git cannot be read, or either commit carries no changes of its own, they are not the same.
+fn same_changes(root: &Path, main: &str, permitted: &str, head: &str) -> bool {
+  let (one, other) = (changes_over(root, main, permitted), changes_over(root, main, head));
+
+  one.is_some() && one == other
+}
+
+/// The changes `commit` carries over the main it will land on, by their patch id.
+fn changes_over(root: &Path, main: &str, commit: &str) -> Option<String> {
+  patch_id(&git(root, &["diff", &format!("{main}...{commit}")]).ok()?)
+}
+
+/// The id git gives the changes of a patch, its line numbers left out of the reading.
+fn patch_id(patch: &str) -> Option<String> {
+  let mut child = Command::new("git")
+    .args(["patch-id", "--stable"])
+    .stdin(Stdio::piped())
+    .stdout(Stdio::piped())
+    .spawn()
+    .ok()?;
+  let held = child.stdin.as_mut()?;
+
+  held.write_all(patch.as_bytes()).ok()?;
+  drop(child.stdin.take()?);
+
+  String::from_utf8(child.wait_with_output().ok()?.stdout)
+    .ok()?
+    .split_whitespace()
+    .next()
+    .map(str::to_owned)
 }
 
 /// The repository a close in the checkout at `root` writes its labels for: the name its testbed declaration
@@ -589,7 +637,7 @@ fn read_checkout(
   let main = fetched_main(root)?;
   let to_push = !is_ancestor(root, &head, &main.tip);
 
-  if to_push && let Some(refusal) = closing.refused_at(repository, &head) {
+  if to_push && let Some(refusal) = refused_before(closing, root, &main.tip, repository, &head) {
     return Err(refusal);
   }
 
