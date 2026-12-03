@@ -16,7 +16,7 @@ async fn item_in(client: &JobClient, scope: &str, title: &str, assignee: Option<
   client
     .create_item(&NewItem {
       title: title.to_owned(),
-      brief: format!("the brief of {title}"),
+      goal: format!("the goal of {title}"),
       queue_name: "build".into(),
       scope: Some(scope.to_owned()),
       assignee_name: assignee.map(str::to_owned),
@@ -147,6 +147,7 @@ async fn a_rooms_move_rewrites_the_scope_alone_once_and_is_put_back_by_its_inver
   let named = client
     .create_item(&NewItem {
       title: "asked by 7".into(),
+      goal: "the work asked for by 7".into(),
       queue_name: "build".into(),
       scope: Some("7".into()),
       requester_name: Some("7".into()),

@@ -321,6 +321,7 @@ async fn holding_an_item_ends_its_lease_and_a_leased_item_stays_in_its_queue() {
   let refused = client
     .create_item(&NewItem {
       title: "x".into(),
+      goal: "the work of x".into(),
       queue_name: "no spaces allowed".into(),
       ..NewItem::default()
     })

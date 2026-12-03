@@ -735,7 +735,7 @@ async fn the_binary_closes_the_checkouts_the_item_does_not_name_as_waiting_and_a
   let item = client
     .create_item(&NewItem {
       title: "closed across checkouts".to_owned(),
-      brief: "close".to_owned(),
+      goal: "close".to_owned(),
       queue_name: "todo".to_owned(),
       ..NewItem::default()
     })

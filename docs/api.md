@@ -62,13 +62,15 @@ taken as 60 000.
 
 ## Items
 
-An item is one piece of work: a title, a brief, the queue it waits in and its place there, who asked for it
-and who is to take it, the caller's scope and labels, its approvals and its state.
+An item is one piece of work: a title, the three texts of its own, the queue it waits in and its place there, who
+asked for it and who is to take it, the caller's scope and labels, its approvals and its state.
 
 | Field | Holds |
 |---|---|
 | `id` | The item's key |
-| `title`, `brief` | What the work is, as the caller wrote it |
+| `title` | What the work is, in one line, as the caller wrote it |
+| `conversation`, `background`, `goal` | The item's three texts (below): the words it was asked in, what stands around the work, and what the work is to reach |
+| `brief` | The one text of an item raised before the three were fields, kept and answered as it was written; empty on an item raised after |
 | `state` | One of `draft`, `open`, `leased`, `held`, `done`, `dropped`, `merged` |
 | `queueName` | The queue it waits in |
 | `priority`, `position` | Its place in the queue (below) |
@@ -141,6 +143,53 @@ and who is to take it, the caller's scope and labels, its approvals and its stat
   saying so. A caller holding no lease or several, and a request with the shared token, raise it with none.
 - **A label is not it.** A label naming an item, such as `raised-by`, is the caller's metadata like any other;
   `raisedBy` is what a reader of the item reads.
+
+### Its three texts
+
+- **An item's own words are three.** Its `conversation` is the words it was asked in, copied as they were said;
+  its `background` is what stands around the work; its `goal` is what the work is to reach. The work to do stands
+  in the item's plan (Work orders and tasks): a step, a repository it changes or a file it touches is never
+  written into a goal.
+- **A conversation entry is one message said:** `messageId`, the number the room gives it, or null where the filer
+  names none; `speakerName`, who wrote it; `at`, when it was said, the time of the write where the filer names
+  none; and `text`, the words. The entries stand in the order they were given. The service keeps a `messageId` as
+  the filer's data and applies none: no room move reads it (the bmo-receiver port), and it reaches no judgement.
+- **The three are in the language the asker used,** kept exactly as written, like every other text here, and read
+  by nobody for their words. Whoever hands them to a worker renders them in the worker's language, and whoever
+  shows them to a person shows them as they stand.
+- **Only a rewrite changes them, and it is one act.** `POST /items/{itemId}/rewrites` takes `actorName` and any of
+  `background`, `goal`, `conversation` (the pieces this instruction adds, each an entry, in the order they were
+  said) and `steps` with `open` and `liveStage`, exactly as a save of the work order takes them:
+  - a background or a goal given stands as the item's, and may not be blank; one left out stands where it stood,
+    and neither is ever cleared.
+  - the pieces given stand behind the conversation that stood.
+  - `steps`, where given, save the plan whole, with every refusal a save of the work order gives: a step the work
+    has reached stands where it stands, and while the item is leased the plan is a supervising caller's to
+    rewrite (Work orders and tasks). The plan, the texts and the conversation go in this one transaction, so no
+    reader sees a goal rewritten over a plan that was not.
+  - where a background or a goal stood and this rewrite writes other words, those words, as they stood, become
+    one row of the item's rewrites with `actorName` and the time. A rewrite that adds conversation pieces alone,
+    or writes the same words again, supersedes nothing and writes no row.
+  - a request naming none of `background`, `goal` and `conversation` is answered 400 `bad-request`, its `next`
+    saying that the plan's own routes are where steps are written when no text moves with them.
+  - a rewrite of a `done`, `dropped` or `merged` item is answered 409 `conflict`: an ended item says what it says.
+- **A rewrite stops nothing and says so.** Its answer carries `runningWork: run-to-end` where the item stood
+  leased before it, as a change of the item does (While leased): the words reach the item and the plan ahead of
+  the work, and the stage under way runs to its end. The stop's own road is where that stage is taken down, which
+  is what the words make necessary when they make the stage under way wrong and not before.
+- **The rewrites answer on their own route and nowhere else.** `GET /items/{itemId}/rewrites` answers them, oldest
+  first, each `id`, `itemId`, `background`, `goal`, `actorName` and `at`. No read a job is launched from answers
+  them: not the item, not its page, not `item.changed`, and not a `waitMs` read of any of them. They are the
+  record of how an item came to say what it says, for whoever reads it, and are never words told a worker.
+- **No lease holds any of the three fixed.** `frozen` takes `title`, `brief`, `queueName`, `priority`, `position`,
+  `assigneeName`, `requesterName` and `scope` and no other field (Leases), so a goal is rewritten freely while the
+  item's work runs on it.
+- **An item with no `goal` is one raised before these were fields.** Its `brief` is its text and stands as
+  written; `PATCH /items/{itemId}` still changes it, which is how whoever operates the queue mends an old row.
+  Nothing writes a `brief`: a raise that names one is answered 400 `bad-request`, the refusal naming the `goal`
+  those words belong in, its `next` doing so too where the raise named a goal beside it. `PATCH /items/{itemId}`
+  naming `background`, `goal` or `conversation` is answered 400 `bad-request`, its `next` saying to rewrite the
+  item.
 
 ### Held, and why
 
@@ -269,11 +318,13 @@ to an item past `draft` is recorded beside the others and moves nothing.
 
 | Method and path | Does |
 |---|---|
-| `GET /items` | Items in queue order, filtered by `state`, `queueName`, `assigneeName`, `scope`, `label` (a key, or `key=value`), `ids`, `raisedBy` (the items raised from that item), `close` (the phases an entry of the record may stand at, comma-separated: `open`, `testing`, `waiting-batch` — an item is listed where any one of its entries stands at any one of them) and `q` (words found in the title or the brief, in any case) |
-| `POST /items` | Raises an item as a `draft`, or `open` where it carries an unattended label (above): `title`, `brief` and `queueName` required, `priority`, `assigneeName`, `requesterName`, `scope`, `labels` and `raisedBy` optional, `raisedBy` taken from the caller's one standing lease where it is left out (above). A `raisedBy` naming no item is answered 422 `unknown-item`, and a label value off its key's list 422 `label_value_unknown` (Label values). Answers 201 and the item |
-| `GET /items/{itemId}` | One item |
+| `GET /items` | Items in queue order, filtered by `state`, `queueName`, `assigneeName`, `scope`, `label` (a key, or `key=value`), `ids`, `raisedBy` (the items raised from that item), `close` (the phases an entry of the record may stand at, comma-separated: `open`, `testing`, `waiting-batch` — an item is listed where any one of its entries stands at any one of them) and `q` (words found in the title, the brief or the goal, in any case) |
+| `POST /items` | Raises an item as a `draft`, or `open` where it carries an unattended label (above): `title`, `goal` and `queueName` required, `background`, `conversation`, `priority`, `assigneeName`, `requesterName`, `scope`, `labels` and `raisedBy` optional, `raisedBy` taken from the caller's one standing lease where it is left out (above). A raise naming `brief` is answered 400 `bad-request`, `next` saying to name those words as `goal` (Its three texts, above). A `raisedBy` naming no item is answered 422 `unknown-item`, and a label value off its key's list 422 `label_value_unknown` (Label values). Answers 201 and the item |
+| `GET /items/{itemId}` | One item, its three texts whole and its rewrites nowhere |
 | `PATCH /items` | Changes the labels of several items at once, `ids` (1 to 200 item numbers) and `labels`, a merge of label keys: a key given a value is set to it, a key given null is taken off, and every other key stands. Each item changes as `PATCH /items/{itemId}` changing its labels alone would, a leased one as "While leased" says, and one refused does not hold back the rest. Answers 200 with `changed`, the items as they now stand, and `refused`, each `itemId`, `code`, `error` and, where it has them, `whoMay` and `next`, as that item's own change would have been refused |
-| `PATCH /items/{itemId}` | Changes an item as a merge patch: `state` (`draft` withdraws its approval, above), `approval` (`at`, which is the time of the change where left out; the caller is the token's), `mergedInto`, `title`, `brief`, `queueName`, `priority`, `position`, `assigneeName`, `requesterName`, `scope`, `labels`, `reason` (with a move to `held`, above), `noticesOff` (above). A nullable field set to null is cleared. A label value new or changed off its key's list is answered 422 `label_value_unknown` (Label values). A leased item changes as "While leased" (above) says |
+| `PATCH /items/{itemId}` | Changes an item as a merge patch: `state` (`draft` withdraws its approval, above), `approval` (`at`, which is the time of the change where left out; the caller is the token's), `mergedInto`, `title`, `brief` (an old row's text, above), `queueName`, `priority`, `position`, `assigneeName`, `requesterName`, `scope`, `labels`, `reason` (with a move to `held`, above), `noticesOff` (above). A nullable field set to null is cleared. A change naming `background`, `goal` or `conversation` is answered 400 `bad-request`, `next` saying to rewrite the item (Its three texts, above). A label value new or changed off its key's list is answered 422 `label_value_unknown` (Label values). A leased item changes as "While leased" (above) says |
+| `POST /items/{itemId}/rewrites` | Rewrites the item's own words in one act (Its three texts, above): `actorName` required, `background`, `goal`, `conversation` (the pieces added), `steps`, `open` and `liveStage` each optional, and at least one of the three texts required. The words it supersedes become one rewrite row, never answered again on the item. Answers 200 and the item as it now stands |
+| `GET /items/{itemId}/rewrites` | The item's rewrites, oldest first: each `id`, `itemId`, `background`, `goal`, `actorName` and `at`. `waitMs` waits for one |
 
 A queue comes to stand with the first item raised or moved into it. A queue name is 1 to 64 letters, digits,
 dots, underscores and hyphens.
@@ -319,6 +370,16 @@ value of that key that stands on the list. A list is `key`, `values` and `change
 
 A note is words added to an item after it was raised: `id`, `itemId`, `text`, `actorName`, `labels`,
 `createdAt`.
+
+- **A note is words beside the item, not a text of it.** Adding one writes a note row and tells `note.created`
+  and nothing else: no state of the item moves, no text of the item, its three among them, changes, and no step of
+  its plan is written, widened or moved. Whose step the words belong to is whoever ordered the work to judge, and
+  the item's own plan is where a step is written: a note reaching a running job is read as what its orderer added,
+  never as a step of the plan the job runs in.
+- **Words that change what the item is go into the item, not into a note.** An instruction that takes a running
+  stage's work back is a rewrite of the item (Items, 「Its three texts」), whose words stand in its conversation
+  and whose goal reaches the stages that follow; where the stage under way is wrong because of it, it is stopped
+  by the stop's own road and not by a note.
 
 | Method and path | Does |
 |---|---|
@@ -384,7 +445,10 @@ whole), `round` (1 upward: the turn of the examination it belongs to), `kind`, `
 ## Work orders and tasks
 
 An item has at most one work order: `itemId`, `purpose`, `directive`, `steps` (the plan's titles, in order),
-`liveStage`, `open`, `state` and `changedAt`. A step is given as its words or as an object of `title`,
+`liveStage`, `open`, `state` and `changedAt`. Its `purpose` and `directive` are the order's own words, which
+whoever ordered the work writes and mends: an order made for an item is seeded with the item's title and its goal,
+or the brief of an item raised before the goal was a field, and a rewrite of the item's goal never rewrites the
+order's directive with it. Neither text follows the other, and no reader is told which of the two to work to. A step is given as its words or as an object of `title`,
 `repository` and `examined`, and what a step carries of those stands on its task: each step is a task of `id`,
 `itemId`, `stage`, `title`, `repository`, `examined`, `state` (`waiting`, `current`, `done` or `skipped`),
 `assigneeName`, `after` and `changedAt`.
@@ -448,7 +512,8 @@ An item has at most one work order: `itemId`, `purpose`, `directive`, `steps` (t
   changing the stage it works in. A title already among the steps is answered 409 `conflict`, as is a step
   added to a work order that is `done`. Where the item has no work order, the request also carries `standing`,
   the title of the work already under way: the work order is made a `draft`, with the item's title as its
-  purpose, its brief as its directive, and the two steps, `standing` first; a request without it is answered 422
+  purpose, its goal as its directive where it has one and its brief otherwise, and the two steps, `standing`
+  first; a request without it is answered 422
   `standing_required`, its `next` saying to send the step again with `standing`. Where a work order stands, `standing` is not read. The new step's task is `waiting`, at
   the stage of its place.
 - **A step may wait on another item's work.** A task's `after` is null, or `itemId` and `repository`: the
@@ -697,6 +762,11 @@ with the events still to come; a page asked with none starts at the oldest the w
   the change, or null where the change left its state where it was, and on `item.created`; and `changedBy`, the
   caller the request's token names (Access), null for the shared token, and `bmo-job` where the service's own
   sweep made the change.
+- **A rewrite of an item tells as its parts, and its superseded words tell nowhere.** A rewrite is one change of
+  the item, so it is told once as `item.changed`, carrying the item as it now stands, with `changedBy` the caller
+  it was asked by; where it saved a plan, `work-order.changed` and the `task.changed` of that save go with it. The
+  words it took out of the item are told by no kind and ride on no event's data: they answer at
+  `GET /items/{itemId}/rewrites` (Items, 「Its three texts」), which no job is launched from.
 - **Every write of an item's state is told so:** a move of the state table (Items, "States and moves"), an
   approval that opens a draft, a lease taken or given back, a lease the sweep finds run out, and a move that ends
   a standing lease. Each is one `item.changed` naming the state it left.

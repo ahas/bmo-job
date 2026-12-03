@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use todo_tool::titles::AsWritten;
 use todo_tool::{
   ENTRIES, ListArgs, Reader, SHOWN_CHARS, SHOWN_NOTE_CHARS, ShowArgs, answered, characters, cut,
-  folded_line, is_final, item_line, note_line, states,
+  folded_line, is_final, item_line, note_line, states, texts_lines,
 };
 
 fn manifest() -> toml::Table {
@@ -91,6 +91,71 @@ fn a_merged_item_names_the_row_it_went_into() {
   let item = json!({ "id": 3, "state": "merged", "title": "Duplicate", "mergedInto": 2 });
 
   assert_eq!(item_line(&item, &AsWritten), "#3 [merged] Duplicate · merged into #2");
+}
+
+/// The item's own three texts, in their order and whole: the conversation piece by piece with who said each and
+/// when, then the background, then the goal (docs/tools.md, 「The todo tool」).
+#[test]
+fn an_item_s_own_words_are_answered_first_and_in_their_order() {
+  let item = json!({
+    "conversation": [
+      { "messageId": 41, "speakerName": "qa-admin", "at": 1000, "text": "the ask, said\nover two lines" },
+      { "messageId": null, "speakerName": "lead", "at": 2000, "text": "one more condition" }
+    ],
+    "background": "what stands around it",
+    "goal": "what it is to reach",
+    "brief": ""
+  });
+
+  assert_eq!(
+    texts_lines(&item),
+    [
+      "",
+      "Conversation",
+      "- #41 qa-admin 1000: the ask, said over two lines",
+      "- lead 2000: one more condition",
+      "",
+      "Background",
+      "what stands around it",
+      "",
+      "Goal",
+      "what it is to reach",
+    ]
+  );
+}
+
+/// An item raised before the three were fields answers its brief in their place, and an item with no words of its
+/// own answers none.
+#[test]
+fn an_item_raised_before_the_three_answers_its_brief_alone() {
+  assert_eq!(texts_lines(&json!({ "brief": "one long text" })), ["", "Brief", "one long text"]);
+  assert!(
+    texts_lines(&json!({ "conversation": [], "background": null, "goal": null, "brief": "" })).is_empty(),
+    "nothing is invented"
+  );
+}
+
+/// The filing schema asks for the goal beside the title, keeps a field for the background, and names no one long
+/// text and no parts to join into one.
+#[test]
+fn the_filing_schema_asks_for_a_goal_and_names_no_brief() {
+  let dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+  let schema: Value =
+    serde_json::from_str(&std::fs::read_to_string(dir.join("todo_add.json")).unwrap()).expect("the schema");
+
+  assert_eq!(schema["required"], json!(["title", "goal"]));
+  let named: Vec<&str> = schema["properties"]
+    .as_object()
+    .expect("properties")
+    .keys()
+    .map(String::as_str)
+    .collect();
+
+  assert!(named.contains(&"background"), "the grounds have a field of their own: {named:?}");
+
+  for gone in ["brief", "what", "do", "conclusion"] {
+    assert!(!named.contains(&gone), "{gone} is no argument of the filing: {named:?}");
+  }
 }
 
 #[test]

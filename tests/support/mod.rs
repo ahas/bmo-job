@@ -7,7 +7,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bmo_job::{Access, App, Caller, Clock, DeliveryPolicy, Questions, Store, Unattended};
-use bmo_job_client::{ApprovalGiven, Item, ItemChange, ItemState, JobClient, NewItem};
+use bmo_job_client::{
+  ApprovalGiven, ConversationEntry, ConversationPiece, Item, ItemChange, ItemState, JobClient, NewItem,
+};
 use tempfile::TempDir;
 use tokio::io::AsyncReadExt;
 use tokio::net::{TcpListener, TcpStream};
@@ -29,6 +31,27 @@ pub const CALLER_TOKEN: &str = "caller-token";
 /// The caller every test's service marks as supervising the work, and its token.
 pub const SUPERVISOR: &str = "lead";
 pub const SUPERVISOR_TOKEN: &str = "supervisor-token";
+
+/// One message of an item's conversation, as a caller gives it: `at` left out stands for the write's own time,
+/// and a `message` of none is the filer naming no number (docs/api.md, Items, 「Its three texts」).
+pub fn piece(message: Option<i64>, speaker: &str, at: Option<i64>, text: &str) -> ConversationPiece {
+  ConversationPiece {
+    message_id: message,
+    speaker_name: speaker.to_owned(),
+    at,
+    text: text.to_owned(),
+  }
+}
+
+/// The same message as the item answers it once written at `at`.
+pub fn entry(message: Option<i64>, speaker: &str, at: i64, text: &str) -> ConversationEntry {
+  ConversationEntry {
+    message_id: message,
+    speaker_name: speaker.to_owned(),
+    at,
+    text: text.to_owned(),
+  }
+}
 
 /// The tokens every test's service takes.
 pub fn access() -> Access {
@@ -164,7 +187,7 @@ impl Service {
     let item = client
       .create_item(&NewItem {
         title: title.to_owned(),
-        brief: format!("the brief of {title}"),
+        goal: format!("the goal of {title}"),
         queue_name: queue.to_owned(),
         ..NewItem::default()
       })

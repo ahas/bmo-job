@@ -49,7 +49,7 @@ export interface paths {
         /** Items by state, queue, assignee, scope, label, ids, the item they were raised from or words, in queue order. */
         get: operations["listItems"];
         put?: never;
-        /** Raise an item: a draft, or open where it carries an unattended label. */
+        /** Raise an item: its goal required, its background and conversation where there is more to say, a draft, or open where it carries an unattended label. A raise naming a brief is refused: nothing writes one. */
         post: operations["createItems"];
         delete?: never;
         options?: never;
@@ -65,7 +65,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** One item: brief, state, approvals, queue place. */
+        /** One item: its conversation, background and goal, or the brief of one raised before them, its state, approvals and queue place. Its rewrites answer at their own route, never here. */
         get: operations["readItemsByItemId"];
         put?: never;
         post?: never;
@@ -159,6 +159,24 @@ export interface paths {
         put?: never;
         /** Append an entry to an item's review: a report, a question, an answer, a rejection, a pass, an escalation, a ruling, or the work accepted. */
         post: operations["createItemsReviewsByItemId"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/items/{itemId}/rewrites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The words each rewrite of the item took out of it, oldest first, each with who superseded them and when; waitMs holds the answer open until one is written. No job is launched from this read. */
+        get: operations["listItemsRewritesByItemId"];
+        put?: never;
+        /** Rewrite an item's own words in one act: its new background and goal, the conversation pieces an instruction adds, and the plan ahead of the work, written together. The words it supersedes become one rewrite row; the item is answered as it now stands, and the work its lease stands for runs on to its end. */
+        post: operations["createItemsRewritesByItemId"];
         delete?: never;
         options?: never;
         head?: never;
@@ -589,6 +607,37 @@ export interface components {
         ClosesMove: {
             closes: components["schemas"]["CloseMove"][];
         };
+        /** @description One message of an item's conversation, as the item answers it. */
+        ConversationEntry: {
+            /**
+             * Format: int64
+             * @description Epoch milliseconds, the time of the write where the filer named none.
+             */
+            at: number;
+            /**
+             * Format: int64
+             * @description The number the conversation gives the message, as its filer read it; null where the filer named none. The
+             *     service keeps it as its filer's data and applies none.
+             * @default null
+             */
+            messageId: number | null;
+            /** @description Who wrote it. */
+            speakerName: string;
+            /** @description The words, as they were said. */
+            text: string;
+        };
+        /** @description One message added to an item's conversation, as a caller gives it: the entry with its time left to the write. */
+        ConversationPiece: {
+            /**
+             * Format: int64
+             * @description Epoch milliseconds; the time of the write where left out.
+             */
+            at?: number | null;
+            /** Format: int64 */
+            messageId?: number | null;
+            speakerName: string;
+            text: string;
+        };
         /**
          * @description A refusal or failure: a code for a machine, one English sentence for a person, and where there is one to say,
          *     who may do what was refused and the step the caller takes instead.
@@ -679,6 +728,16 @@ export interface components {
         Item: {
             approvals: components["schemas"]["Approval"][];
             assigneeName: string | null;
+            /**
+             * @description What stands around the work, in the language the asker used; null where the item has none (docs/api.md,
+             *     Items, "Its three texts").
+             * @default null
+             */
+            background: string | null;
+            /**
+             * @description What the work is, as the caller wrote it. The one text of an item raised before the three below were
+             *     fields, kept and answered as it was written; empty on an item raised after.
+             */
             brief: string;
             /**
              * Format: int64
@@ -692,6 +751,12 @@ export interface components {
              */
             closeRecord?: components["schemas"]["Close"][];
             /**
+             * @description The words the item was asked in, copied as they were said, each with who wrote it and when, in the order
+             *     they were given.
+             * @default []
+             */
+            conversation: components["schemas"]["ConversationEntry"][];
+            /**
              * Format: int64
              * @description Epoch milliseconds.
              */
@@ -701,6 +766,12 @@ export interface components {
              * @description Epoch milliseconds.
              */
             endedAt: number | null;
+            /**
+             * @description What the work is to reach; null only on an item raised before the three were fields, whose text is its
+             *     `brief`. The work to do stands in the item's plan, never here.
+             * @default null
+             */
+            goal: string | null;
             /**
              * @description Why it is held, while it is; null otherwise.
              * @default null
@@ -753,6 +824,7 @@ export interface components {
         ItemChange: {
             approval?: components["schemas"]["ApprovalGiven"] | null;
             assigneeName?: string | null;
+            /** @description An older item's one text (docs/api.md, Items, "Its three texts"), which a change still mends. */
             brief?: string | null;
             /** @description The caller's own metadata, replaced whole. */
             labels?: {
@@ -806,6 +878,30 @@ export interface components {
             next?: string | null;
             /** @description Who may make the change refused; left out where the refusal names nobody. */
             whoMay?: string | null;
+        };
+        /**
+         * @description A rewrite of an item: its new texts, the conversation pieces this instruction adds, and the plan ahead of the
+         *     work, all written in one act. At least one of `background`, `goal` and `conversation` is required, since steps
+         *     alone are written by the plan's own routes.
+         */
+        ItemRewrite: {
+            /** @description Who writes it, kept on the rewrite the words go into. */
+            actorName: string;
+            /** @description The item's background as it now stands; left out, the one that stood stands. */
+            background?: string | null;
+            /** @description The pieces added behind the conversation that stood, in the order they were said. */
+            conversation?: components["schemas"]["ConversationPiece"][];
+            /** @description The item's goal as it now stands; left out, the one that stood stands. */
+            goal?: string | null;
+            /**
+             * Format: int64
+             * @description The first stage that works on the live system: left out it stands, set to null it is cleared.
+             */
+            liveStage?: number | null;
+            /** @description Whether steps are still to be written behind the plan's last one; left out, the mark stands. */
+            open?: boolean | null;
+            /** @description The plan whole, as a save of the work order takes it: every step the work has reached stands where it stands. */
+            steps?: components["schemas"]["GivenStep"][] | null;
         };
         /**
          * @description Where an item stands in its life.
@@ -937,10 +1033,19 @@ export interface components {
              */
             until: number | null;
         };
-        /** @description An item raised. */
+        /**
+         * @description An item raised. Its own words are three: `conversation`, `background` and `goal`; only the goal is required,
+         *     and a raise naming a `brief` is refused, since nothing writes one any more (docs/api.md, Items,
+         *     "Its three texts").
+         */
         NewItem: {
             assigneeName?: string | null;
-            brief: string;
+            /** @description What stands around the work; left out, the item has no background. */
+            background?: string | null;
+            /** @description The words the item was asked in, in the order they were said. */
+            conversation?: components["schemas"]["ConversationPiece"][];
+            /** @description What the work is to reach, in the language the asker used. */
+            goal: string;
             /** @description The caller's own metadata. */
             labels?: {
                 [key: string]: string;
@@ -1419,6 +1524,30 @@ export interface components {
             more: boolean;
         };
         /**
+         * @description The words a rewrite took out of an item: the background and goal as they stood, and who superseded them. A
+         *     rewrite answers them at their own route and on no read a job is launched from.
+         */
+        Rewrite: {
+            /** @description Who wrote the rewrite that superseded them. */
+            actorName: string;
+            /**
+             * Format: int64
+             * @description Epoch milliseconds.
+             */
+            at: number;
+            background: string;
+            goal: string;
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            itemId: number;
+        };
+        /** @description One page of a list, and whether anything stands past its last member. */
+        RewritePage: {
+            items: components["schemas"]["Rewrite"][];
+            more: boolean;
+        };
+        /**
          * @description The branch a change takes for the work running under it: the work finishes as it started and the change
          *     holds from the next run; the work cannot go on and is taken up again from where it stood; or the work is
          *     stopped, on an explicit word or for safety.
@@ -1770,7 +1899,7 @@ export interface operations {
                 label?: string;
                 /** @description How many items at most, 50 where left out and at most 500. */
                 limit?: number;
-                /** @description Words found in the title or the brief, in any case. */
+                /** @description Words found in the title, the brief or the goal, in any case. */
                 q?: string;
                 queueName?: string;
                 /** @description The key of the item the items were raised from. */
@@ -2133,6 +2262,63 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Review"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listItemsRewritesByItemId: {
+        parameters: {
+            query?: {
+                /** @description The key of the last member read; the page continues past it. */
+                after?: number;
+                /** @description How many members at most, 50 where left out and at most 500. */
+                limit?: number;
+                /** @description How long to hold the answer open where nothing stands past the cursor, at most 60000. */
+                waitMs?: number;
+            };
+            header?: never;
+            path: {
+                itemId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of rewrites. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RewritePage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createItemsRewritesByItemId: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                itemId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ItemRewrite"];
+            };
+        };
+        responses: {
+            /** @description The item as it now stands. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Item"];
                 };
             };
             default: components["responses"]["Error"];

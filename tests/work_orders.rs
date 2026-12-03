@@ -332,7 +332,7 @@ async fn standing_makes_the_work_order_of_an_item_that_has_none() {
   let order = client.work_order(item.id).await.expect("made");
   assert_eq!(
     (order.purpose.as_str(), order.directive.as_str(), order.state),
-    ("parser", "the brief of parser", WorkOrderState::Draft)
+    ("parser", "the goal of parser", WorkOrderState::Draft)
   );
   assert_eq!(order.steps, ["the parser", "lexer"]);
   let tasks = client.tasks(item.id, &TaskQuery::default()).await.expect("listed").items;

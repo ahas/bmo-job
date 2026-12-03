@@ -29,6 +29,7 @@ async fn a_question_with_choices_is_settled_by_a_choice_and_takes_words_beside()
   let client = service.client();
   let mut new = NewItem {
     title: "parser".into(),
+    goal: "the parser works".into(),
     queue_name: "build".into(),
     ..NewItem::default()
   };

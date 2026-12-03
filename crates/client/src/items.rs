@@ -4,6 +4,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::fields::{Labels, Unread, present};
+use crate::rewrites::{ConversationEntry, ConversationPiece};
 
 wire_enum! {
   /// Where an item stands in its life.
@@ -161,7 +162,21 @@ pub struct ClosesMove {
 pub struct Item {
   pub id: i64,
   pub title: String,
+  /// What the work is, as the caller wrote it. The one text of an item raised before the three below were
+  /// fields, kept and answered as it was written; empty on an item raised after.
   pub brief: String,
+  /// What stands around the work, in the language the asker used; null where the item has none (docs/api.md,
+  /// Items, "Its three texts").
+  #[serde(default)]
+  pub background: Option<String>,
+  /// What the work is to reach; null only on an item raised before the three were fields, whose text is its
+  /// `brief`. The work to do stands in the item's plan, never here.
+  #[serde(default)]
+  pub goal: Option<String>,
+  /// The words the item was asked in, copied as they were said, each with who wrote it and when, in the order
+  /// they were given.
+  #[serde(default)]
+  pub conversation: Vec<ConversationEntry>,
   pub state: ItemState,
   pub queue_name: String,
   pub position: i64,
@@ -204,12 +219,31 @@ pub struct Item {
   pub running_work: Option<crate::RunningWork>,
 }
 
-/// An item raised.
+/// An item raised. Its own words are three: `conversation`, `background` and `goal`; only the goal is required,
+/// and a raise naming a `brief` is refused, since nothing writes one any more (docs/api.md, Items,
+/// "Its three texts").
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NewItem {
   pub title: String,
-  pub brief: String,
+  /// What the work is to reach, in the language the asker used.
+  pub goal: String,
+  /// What stands around the work; left out, the item has no background.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub background: Option<String>,
+  /// The words the item was asked in, in the order they were said.
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub conversation: Vec<ConversationPiece>,
+  /// The one text of an item raised before the three were fields. Named on a raise it is refused with the goal's
+  /// name, since nothing writes a brief; the document carries it nowhere, so a typed caller files a goal.
+  #[serde(
+    default,
+    deserialize_with = "present",
+    skip_serializing,
+    skip_serializing_if = "Option::is_none"
+  )]
+  #[schemars(skip)]
+  pub brief: Option<Option<String>>,
   pub queue_name: String,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub priority: Option<i64>,
@@ -254,8 +288,37 @@ pub struct ItemChange {
   pub merged_into: Option<i64>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub title: Option<String>,
+  /// An older item's one text (docs/api.md, Items, "Its three texts"), which a change still mends.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub brief: Option<String>,
+  /// An item's own background, which no change writes. Named here it is refused with the rewrite's route; the
+  /// document carries it nowhere, so a typed caller rewrites.
+  #[serde(
+    default,
+    deserialize_with = "present",
+    skip_serializing,
+    skip_serializing_if = "Option::is_none"
+  )]
+  #[schemars(skip)]
+  pub background: Option<Option<String>>,
+  /// An item's own goal, refused on a change as its background is.
+  #[serde(
+    default,
+    deserialize_with = "present",
+    skip_serializing,
+    skip_serializing_if = "Option::is_none"
+  )]
+  #[schemars(skip)]
+  pub goal: Option<Option<String>>,
+  /// An item's conversation, refused on a change as its background is.
+  #[serde(
+    default,
+    deserialize_with = "present",
+    skip_serializing,
+    skip_serializing_if = "Option::is_none"
+  )]
+  #[schemars(skip)]
+  pub conversation: Option<Option<Vec<ConversationPiece>>>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub queue_name: Option<String>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -305,7 +368,7 @@ pub struct ItemQuery {
   /// The key of the item the items were raised from.
   #[serde(skip_serializing_if = "Option::is_none")]
   pub raised_by: Option<i64>,
-  /// Words found in the title or the brief, in any case.
+  /// Words found in the title, the brief or the goal, in any case.
   #[serde(skip_serializing_if = "Option::is_none")]
   pub q: Option<String>,
   /// The key of the last item read; the page continues past its place in queue order.

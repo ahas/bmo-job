@@ -29,8 +29,12 @@
   person's approval, `held` what is set aside, `merged` what was merged away, and `chat` one room, by the
   item's scope.
 - **`worker/todo_show`** and **`bmo/todo_show`** read one item: its number, or the title of one that is
-  not finished. The answer carries the item and its brief whole, then its notes, each with its number, its
-  questions, each with its number, its state, its words and the answer it was settled with, and its reports. An
+  not finished. The answer carries the item, then its own three texts whole and in their order, the conversation
+  piece by piece with who said each and when, the background and the goal, the brief standing where the item has
+  no goal; then its notes, each with its number, its questions, each with its number, its state, its words and the
+  answer it was settled with, and its reports. What the item's rewrites took out of it answers nowhere in this
+  reading, nor in any other the queue tools give: they are a row of their own, read at `GET
+  /items/{itemId}/rewrites` by whoever examines how an item came to say what it says. An
   item a long job wrote on gathers hundreds of those three, so the reading answers them from the newest back, each
   whole, until four thousand characters of notes, two thousand of questions and two thousand of reports are spent.
   **What the characters do not reach is folded away:** each section says how many it folded and names which, by the
@@ -47,14 +51,24 @@
   `BMO_GATE_URL` and its token file in `BMO_GATE_TOKEN_FILE`.
 - **A title with no translation kept is shown as written with `[not translated]` after it,** and so is every
   title of a reading whose gate is named nowhere, cannot be reached, refuses, or has not answered within five
-  seconds: the reading is never held for a translation. The brief, the notes, the questions and the reports
-  stand as written, since what is written for a worker is English at its source.
+  seconds: the reading is never held for a translation. The item's three texts, its brief where it has one, the
+  notes, the questions and the reports stand as written, in the language each was written in: the readings of the
+  queue keep every text as its writer wrote it, and whoever hands an item's words to a worker renders them in the
+  worker's language.
 - **The chat agent's readings show every title as written,** in the language a person filed it in.
-- **`bmo/todo_add`** files a row through `POST /items`: its title, its brief from what is to be done and what
-  was concluded, the room it came from as its scope, its requester and, where named, its model. A session that
-  acts for an account, a person's own supervisor's, files the row under it as its `account` label, so the row is
-  that account's to read and work in the console. A row filed this way is a draft until an approver approves it.
-- **`bmo/todo_append`** adds words to an item as a note, so a running job reads them before it reports.
+- **`bmo/todo_add`** files a row through `POST /items`: its title, its `goal` (what the row is to reach) and,
+  where there is more to know than the goal carries, its `background`, the room it came from as its scope, its
+  requester and, where named, its model. It files no brief and glues no parts into one text: the two fields go to
+  the service as the two fields they are. A row with nothing in its `goal` is refused before anything is filed,
+  its next step naming the one thing the row asks for. A session that acts for an account, a person's own
+  supervisor's, files the row under it as its `account` label, so the row is that account's to read and work in
+  the console. A row filed this way is a draft until an approver approves it.
+- **`bmo/todo_append`** adds words to an item as a note, so a running job reads them before it reports. Its answer
+  says what the note does and what it does not: the words reach the job as what their writer added, they widen no
+  step of the plan the job runs in and move no text of the item, and where they make the stage under way wrong the
+  orderer takes it down the stop's own road (`bmo/job_reassign`) or leaves the stage to its end and writes the
+  plan behind it. Words that change what the work is are a rewrite of the item, which files the words in its
+  conversation and the new goal in its goal.
 - **`bmo/todo_wait`** keeps why its orderer lets an item wait rather than launch it: one line set as the item's
   `waiting-why` label and said in a note, which agency's queue standing shows for the item in place of its own
   reason; a call naming no reason takes the label off.
@@ -98,7 +112,9 @@
 ## Items, work orders and tasks
 
 - **`bmo/todo_set` changes one item beyond its labels:** `state` to `open` (its release), `draft` (its approval
-  withdrawn, as `bmo/todo_approve` with `unapprove` does), `held` with `reason`, `dropped`, or `merged` with `mergedInto`, a `mergedInto` alone moving it to `merged`; `title` and `brief`;
+  withdrawn, as `bmo/todo_approve` with `unapprove` does), `held` with `reason`, `dropped`, or `merged` with `mergedInto`, a `mergedInto` alone moving it to `merged`; `title`, and `brief` where
+  an item raised before the three texts carries one (its `background`, `goal` and `conversation` are a rewrite's,
+  never a change's, and the entry says so when asked for them);
   `place`, `top` or `bottom`, first or last among the unfinished items of its queue and priority, read from the
   queue as it stands, or `position`; `priority`; and `noticesOff`, the reason notices of it are switched off, or
   `noticesOn` to switch them on. A move to `done` is refused: an item closes by its final report and whoever ordered

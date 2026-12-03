@@ -201,7 +201,7 @@ async fn a_tool_calls_its_route_and_a_refusal_is_a_tool_error() {
   let created = server
     .call(
       "job_item_create",
-      json!({ "title": "parser", "brief": "write it", "queueName": "build" }),
+      json!({ "title": "parser", "goal": "write it", "queueName": "build" }),
     )
     .await;
   let item_id = created["structuredContent"]["id"].as_i64().expect("the item's key");
@@ -332,6 +332,7 @@ async fn an_approval_through_the_tool_is_the_callers_recommendation_whatever_nam
     .client()
     .create_item(&bmo_job_client::NewItem {
       title: "recommended".to_owned(),
+      goal: "the recommended work".to_owned(),
       queue_name: "build".to_owned(),
       ..bmo_job_client::NewItem::default()
     })
@@ -362,6 +363,9 @@ async fn recorder() -> (String, mpsc::UnboundedReceiver<Value>, tokio::task::Joi
           id: 7,
           title: "recorded".to_owned(),
           brief: String::new(),
+          background: None,
+          goal: Some("the recorded work".to_owned()),
+          conversation: Vec::new(),
           state: ItemState::Draft,
           queue_name: "build".to_owned(),
           position: 1,
@@ -439,7 +443,7 @@ async fn a_tool_left_out_at_the_start_is_neither_listed_nor_called() {
       "jsonrpc": "2.0",
       "id": id,
       "method": "tools/call",
-      "params": { "name": "job_item_create", "arguments": { "title": "t", "brief": "b", "queueName": "build" } },
+      "params": { "name": "job_item_create", "arguments": { "title": "t", "goal": "b", "queueName": "build" } },
     }))
     .await;
 

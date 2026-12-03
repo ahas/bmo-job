@@ -291,9 +291,9 @@ pub struct NextArgs {
   pub after: Option<TaskAfter>,
 }
 
-/// The title of the work under way, the first step of the work order made where the item has none
-/// (docs/cli.md, 「`bmo-job todo`」).
-pub const STANDING_STEP: &str = "The work of the brief that waits on nothing";
+/// The title of the work under way, the first step of the work order made where the item has none: the item's own
+/// words, whatever field they stand in (docs/cli.md, 「`bmo-job todo`」).
+pub const STANDING_STEP: &str = "The work under way when its plan was written";
 
 /// The step added behind the item's plan, waiting on the other item's work where one is named, so the run leaves
 /// what is left for a later stage instead of waiting on that work itself. Its task is printed as its JSON.
@@ -323,11 +323,15 @@ pub async fn next(client: &JobClient, args: &NextArgs) -> Result<String, String>
   Ok(serde_json::to_string(&task).unwrap_or_default())
 }
 
-/// A row a job raises out of its own work.
+/// A row a job raises out of its own work: its own goal, and the background where the goal does not carry what is
+/// going on.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct AddArgs {
   pub title: String,
-  pub judgement: String,
+  /// What the row is to reach: its own goal.
+  pub goal: String,
+  /// What stands around the work; left out, the row carries no background.
+  pub background: Option<String>,
   pub raised_by: Option<i64>,
   /// The repositories the row's work is in, the first its assignee; the raising item's where none is named.
   pub repositories: Vec<String>,
@@ -351,9 +355,11 @@ pub async fn add(client: &JobClient, args: &AddArgs) -> Result<String, String> {
     return Err("--add takes --title '<title>'".to_owned());
   }
 
-  if args.judgement.trim().is_empty() {
+  if args.goal.trim().is_empty() {
     return Err(
-      "--add takes --judgement '<what the work is, why it was left and what to do about it>'".to_owned(),
+      "--add takes --goal '<what the row is to reach>' (--judgement is the same field), and --background '<what \
+       stands around the work>' where the goal alone leaves whoever reads the row guessing"
+        .to_owned(),
     );
   }
 
@@ -399,7 +405,13 @@ pub async fn add(client: &JobClient, args: &AddArgs) -> Result<String, String> {
   let raised = client
     .create_item(&NewItem {
       title: args.title.trim().to_owned(),
-      brief: args.judgement.trim().to_owned(),
+      goal: args.goal.trim().to_owned(),
+      background: args
+        .background
+        .as_deref()
+        .map(str::trim)
+        .filter(|words| !words.is_empty())
+        .map(str::to_owned),
       queue_name: from.queue_name,
       assignee_name: assignee,
       requester_name: (!by.is_empty()).then(|| by.to_owned()),

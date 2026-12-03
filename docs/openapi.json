@@ -169,6 +169,72 @@
         ],
         "type": "object"
       },
+      "ConversationEntry": {
+        "description": "One message of an item's conversation, as the item answers it.",
+        "properties": {
+          "at": {
+            "description": "Epoch milliseconds, the time of the write where the filer named none.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "messageId": {
+            "default": null,
+            "description": "The number the conversation gives the message, as its filer read it; null where the filer named none. The\nservice keeps it as its filer's data and applies none.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "speakerName": {
+            "description": "Who wrote it.",
+            "type": "string"
+          },
+          "text": {
+            "description": "The words, as they were said.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "messageId",
+          "speakerName",
+          "at",
+          "text"
+        ],
+        "type": "object"
+      },
+      "ConversationPiece": {
+        "additionalProperties": false,
+        "description": "One message added to an item's conversation, as a caller gives it: the entry with its time left to the write.",
+        "properties": {
+          "at": {
+            "description": "Epoch milliseconds; the time of the write where left out.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "messageId": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "speakerName": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "speakerName",
+          "text"
+        ],
+        "type": "object"
+      },
       "Error": {
         "description": "A refusal or failure: a code for a machine, one English sentence for a person, and where there is one to say,\nwho may do what was refused and the step the caller takes instead.",
         "properties": {
@@ -366,7 +432,16 @@
               "null"
             ]
           },
+          "background": {
+            "default": null,
+            "description": "What stands around the work, in the language the asker used; null where the item has none (docs/api.md,\nItems, \"Its three texts\").",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "brief": {
+            "description": "What the work is, as the caller wrote it. The one text of an item raised before the three below were\nfields, kept and answered as it was written; empty on an item raised after.",
             "type": "string"
           },
           "changedAt": {
@@ -381,6 +456,14 @@
             },
             "type": "array"
           },
+          "conversation": {
+            "default": [],
+            "description": "The words the item was asked in, copied as they were said, each with who wrote it and when, in the order\nthey were given.",
+            "items": {
+              "$ref": "#/components/schemas/ConversationEntry"
+            },
+            "type": "array"
+          },
           "createdAt": {
             "description": "Epoch milliseconds.",
             "format": "int64",
@@ -391,6 +474,14 @@
             "format": "int64",
             "type": [
               "integer",
+              "null"
+            ]
+          },
+          "goal": {
+            "default": null,
+            "description": "What the work is to reach; null only on an item raised before the three were fields, whose text is its\n`brief`. The work to do stands in the item's plan, never here.",
+            "type": [
+              "string",
               "null"
             ]
           },
@@ -502,6 +593,9 @@
           "id",
           "title",
           "brief",
+          "background",
+          "goal",
+          "conversation",
           "state",
           "queueName",
           "position",
@@ -544,6 +638,7 @@
             ]
           },
           "brief": {
+            "description": "An older item's one text (docs/api.md, Items, \"Its three texts\"), which a change still mends.",
             "type": [
               "string",
               "null"
@@ -727,6 +822,66 @@
           "itemId",
           "code",
           "error"
+        ],
+        "type": "object"
+      },
+      "ItemRewrite": {
+        "additionalProperties": false,
+        "description": "A rewrite of an item: its new texts, the conversation pieces this instruction adds, and the plan ahead of the\nwork, all written in one act. At least one of `background`, `goal` and `conversation` is required, since steps\nalone are written by the plan's own routes.",
+        "properties": {
+          "actorName": {
+            "description": "Who writes it, kept on the rewrite the words go into.",
+            "type": "string"
+          },
+          "background": {
+            "description": "The item's background as it now stands; left out, the one that stood stands.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "conversation": {
+            "description": "The pieces added behind the conversation that stood, in the order they were said.",
+            "items": {
+              "$ref": "#/components/schemas/ConversationPiece"
+            },
+            "type": "array"
+          },
+          "goal": {
+            "description": "The item's goal as it now stands; left out, the one that stood stands.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "liveStage": {
+            "description": "The first stage that works on the live system: left out it stands, set to null it is cleared.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "open": {
+            "description": "Whether steps are still to be written behind the plan's last one; left out, the mark stands.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "steps": {
+            "description": "The plan whole, as a save of the work order takes it: every step the work has reached stands where it stands.",
+            "items": {
+              "$ref": "#/components/schemas/GivenStep"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "actorName"
         ],
         "type": "object"
       },
@@ -1076,7 +1231,7 @@
       },
       "NewItem": {
         "additionalProperties": false,
-        "description": "An item raised.",
+        "description": "An item raised. Its own words are three: `conversation`, `background` and `goal`; only the goal is required,\nand a raise naming a `brief` is refused, since nothing writes one any more (docs/api.md, Items,\n\"Its three texts\").",
         "properties": {
           "assigneeName": {
             "type": [
@@ -1084,7 +1239,22 @@
               "null"
             ]
           },
-          "brief": {
+          "background": {
+            "description": "What stands around the work; left out, the item has no background.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "conversation": {
+            "description": "The words the item was asked in, in the order they were said.",
+            "items": {
+              "$ref": "#/components/schemas/ConversationPiece"
+            },
+            "type": "array"
+          },
+          "goal": {
+            "description": "What the work is to reach, in the language the asker used.",
             "type": "string"
           },
           "labels": {
@@ -1130,7 +1300,7 @@
         },
         "required": [
           "title",
-          "brief",
+          "goal",
           "queueName"
         ],
         "type": "object"
@@ -2230,6 +2400,62 @@
         ],
         "type": "object"
       },
+      "Rewrite": {
+        "description": "The words a rewrite took out of an item: the background and goal as they stood, and who superseded them. A\nrewrite answers them at their own route and on no read a job is launched from.",
+        "properties": {
+          "actorName": {
+            "description": "Who wrote the rewrite that superseded them.",
+            "type": "string"
+          },
+          "at": {
+            "description": "Epoch milliseconds.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "background": {
+            "type": "string"
+          },
+          "goal": {
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "itemId": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "itemId",
+          "background",
+          "goal",
+          "actorName",
+          "at"
+        ],
+        "type": "object"
+      },
+      "RewritePage": {
+        "description": "One page of a list, and whether anything stands past its last member.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Rewrite"
+            },
+            "type": "array"
+          },
+          "more": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items",
+          "more"
+        ],
+        "type": "object"
+      },
       "RunningWork": {
         "description": "The branch a change takes for the work running under it: the work finishes as it started and the change\nholds from the next run; the work cannot go on and is taken up again from where it stood; or the work is\nstopped, on an explicit word or for safety.",
         "enum": [
@@ -3091,7 +3317,7 @@
             }
           },
           {
-            "description": "Words found in the title or the brief, in any case.",
+            "description": "Words found in the title, the brief or the goal, in any case.",
             "in": "query",
             "name": "q",
             "required": false,
@@ -3222,7 +3448,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "summary": "Raise an item: a draft, or open where it carries an unattended label.",
+        "summary": "Raise an item: its goal required, its background and conversation where there is more to say, a draft, or open where it carries an unattended label. A raise naming a brief is refused: nothing writes one.",
         "tags": [
           "items"
         ],
@@ -3263,7 +3489,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "summary": "One item: brief, state, approvals, queue place.",
+        "summary": "One item: its conversation, background and goal, or the brief of one raised before them, its state, approvals and queue place. Its rewrites answer at their own route, never here.",
         "tags": [
           "items"
         ],
@@ -3804,6 +4030,126 @@
           "unauthorized",
           "bad-request",
           "not-found"
+        ]
+      }
+    },
+    "/items/{itemId}/rewrites": {
+      "get": {
+        "operationId": "listItemsRewritesByItemId",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "itemId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "The key of the last member read; the page continues past it.",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "How many members at most, 50 where left out and at most 500.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "How long to hold the answer open where nothing stands past the cursor, at most 60000.",
+            "in": "query",
+            "name": "waitMs",
+            "required": false,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RewritePage"
+                }
+              }
+            },
+            "description": "A page of rewrites."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "The words each rewrite of the item took out of it, oldest first, each with who superseded them and when; waitMs holds the answer open until one is written. No job is launched from this read.",
+        "tags": [
+          "items"
+        ],
+        "x-codes": [
+          "unauthorized",
+          "bad-request",
+          "not-found"
+        ]
+      },
+      "post": {
+        "operationId": "createItemsRewritesByItemId",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "itemId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ItemRewrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Item"
+                }
+              }
+            },
+            "description": "The item as it now stands."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Rewrite an item's own words in one act: its new background and goal, the conversation pieces an instruction adds, and the plan ahead of the work, written together. The words it supersedes become one rewrite row; the item is answered as it now stands, and the work its lease stands for runs on to its end.",
+        "tags": [
+          "items"
+        ],
+        "x-codes": [
+          "unauthorized",
+          "bad-request",
+          "not-found",
+          "conflict",
+          "steps-supervisor"
         ]
       }
     },
@@ -5551,7 +5897,7 @@
     "subscription.deleted"
   ],
   "x-harness": {
-    "entry": "A harness subscribes with job_subscribe to the queues it serves (or names them when it starts the server), and is told of each item opened there by an MCP notification; it takes that item, or the next of a queue, with job_lease_next, reads its brief, notes and work order, hears words appended while it works by the same subscription or job_notes, reports with job_report and closes the item. The server renews the leases and subscriptions it took while its harness runs, and lets them go when it stops.",
+    "entry": "A harness subscribes with job_subscribe to the queues it serves (or names them when it starts the server), and is told of each item opened there by an MCP notification; it takes that item, or the next of a queue, with job_lease_next, reads its conversation, background and goal, its notes and work order, hears words appended while it works by the same subscription or job_notes, reports with job_report and closes the item. The server renews the leases and subscriptions it took while its harness runs, and lets them go when it stops.",
     "mcp": "bmo-job mcp",
     "notifications": "The MCP server reads its subscriptions in the stream form and sends each event as an MCP notification: notifications/resources/updated on the resource job://items/{itemId} or job://queues/{queueName} the event names, and, where it was started with a channel, the event itself as notifications/<channel> carrying content and meta, for a harness that takes messages pushed into its session.",
     "plugin": "bmo-job"
@@ -5607,7 +5953,7 @@
             ]
           },
           "q": {
-            "description": "Words found in the title or the brief, in any case.",
+            "description": "Words found in the title, the brief or the goal, in any case.",
             "type": [
               "string",
               "null"
@@ -5650,10 +5996,10 @@
       "route": "GET /items"
     },
     {
-      "description": "Raise an item: a draft, or open where it carries an unattended label.",
+      "description": "Raise an item: its goal required, its background and conversation where there is more to say, a draft, or open where it carries an unattended label. A raise naming a brief is refused: nothing writes one.",
       "input": {
         "additionalProperties": false,
-        "description": "An item raised.",
+        "description": "An item raised. Its own words are three: `conversation`, `background` and `goal`; only the goal is required,\nand a raise naming a `brief` is refused, since nothing writes one any more (docs/api.md, Items,\n\"Its three texts\").",
         "properties": {
           "assigneeName": {
             "type": [
@@ -5661,7 +6007,22 @@
               "null"
             ]
           },
-          "brief": {
+          "background": {
+            "description": "What stands around the work; left out, the item has no background.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "conversation": {
+            "description": "The words the item was asked in, in the order they were said.",
+            "items": {
+              "$ref": "#/components/schemas/ConversationPiece"
+            },
+            "type": "array"
+          },
+          "goal": {
+            "description": "What the work is to reach, in the language the asker used.",
             "type": "string"
           },
           "labels": {
@@ -5707,7 +6068,7 @@
         },
         "required": [
           "title",
-          "brief",
+          "goal",
           "queueName"
         ],
         "type": "object"
@@ -5719,7 +6080,7 @@
       "route": "POST /items"
     },
     {
-      "description": "One item: brief, state, approvals, queue place.",
+      "description": "One item: its conversation, background and goal, or the brief of one raised before them, its state, approvals and queue place.",
       "input": {
         "description": "An item named by its key.",
         "properties": {
@@ -5761,6 +6122,7 @@
             ]
           },
           "brief": {
+            "description": "An older item's one text (docs/api.md, Items, \"Its three texts\"), which a change still mends.",
             "type": [
               "string",
               "null"

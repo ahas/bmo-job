@@ -190,13 +190,15 @@ pub fn tools() -> Vec<JobTool> {
     ),
     tool::<NewItem, Item, _, _>(
       "job_item_create",
-      "Raise an item: a draft, or open where it carries an unattended label.",
+      "Raise an item: its goal required, its background and conversation where there is more to say, a draft, or \
+       open where it carries an unattended label. A raise naming a brief is refused: nothing writes one.",
       "POST /items",
       |harness, item| async move { harness.client.create_item(&item).await },
     ),
     tool::<ItemKey, Item, _, _>(
       "job_item",
-      "One item: brief, state, approvals, queue place.",
+      "One item: its conversation, background and goal, or the brief of one raised before them, its state, \
+       approvals and queue place.",
       "GET /items/{itemId}",
       |harness, key| async move { harness.client.item(key.item_id).await },
     ),

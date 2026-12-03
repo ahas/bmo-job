@@ -24,7 +24,7 @@ fn labels(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
 fn raised(title: &str, pairs: &[(&str, &str)]) -> NewItem {
   NewItem {
     title: title.to_owned(),
-    brief: String::new(),
+    goal: "the labelled work".to_owned(),
     queue_name: "build".to_owned(),
     labels: labels(pairs),
     ..NewItem::default()

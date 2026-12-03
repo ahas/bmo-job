@@ -18,6 +18,7 @@ async fn a_scope_is_counted_previewed_and_let_go() {
   let item = client
     .create_item(&NewItem {
       title: "scoped".into(),
+      goal: "the scoped work".into(),
       queue_name: "build".into(),
       scope: Some("project-7".into()),
       ..NewItem::default()

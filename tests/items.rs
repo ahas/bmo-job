@@ -15,7 +15,7 @@ use support::{APPROVER, CALLER, CALLER_TOKEN, START, Service};
 fn raised(queue: &str, title: &str) -> NewItem {
   NewItem {
     title: title.to_owned(),
-    brief: format!("the brief of {title}"),
+    goal: format!("the goal of {title}"),
     queue_name: queue.to_owned(),
     ..NewItem::default()
   }
@@ -78,6 +78,169 @@ async fn an_item_is_raised_as_a_draft_and_opened_by_an_approval() {
 
   let again = service.approver().change_item(item.id, &approval).await.expect("approved again");
   assert_eq!((again.state, again.approvals.len()), (ItemState::Open, 2));
+}
+
+/// An item is raised with its own three texts, answered whole, and no brief: the conversation stands in the
+/// order its pieces were given, each timed as it said or at the raise, and an item raised with none carries an
+/// empty one (docs/api.md, Items, 「Its three texts」).
+#[tokio::test]
+async fn an_item_is_raised_with_its_conversation_background_and_goal() {
+  let service = Service::start().await;
+  let client = service.client();
+  let new = NewItem {
+    title: "let the queue read held items".to_owned(),
+    goal: "The board lists held items under held: true.".to_owned(),
+    background: Some("The owner found two rows missing from the filter.".to_owned()),
+    conversation: vec![
+      support::piece(Some(11), "owner", Some(START + 40), "the first lot, said earlier"),
+      support::piece(None, "owner", None, "and one more just now"),
+    ],
+    queue_name: "build".to_owned(),
+    ..NewItem::default()
+  };
+  let item = client.create_item(&new).await.expect("raised");
+
+  assert_eq!(item.brief, "", "a raised item writes no brief");
+  assert_eq!(item.goal.as_deref(), Some("The board lists held items under held: true."));
+  assert_eq!(item.background.as_deref(), Some("The owner found two rows missing from the filter."));
+  assert_eq!(
+    item.conversation,
+    [
+      support::entry(Some(11), "owner", START + 40, "the first lot, said earlier"),
+      support::entry(None, "owner", START, "and one more just now"),
+    ]
+  );
+
+  let plain = service
+    .raw(reqwest::Method::GET, &format!("/items/{}", item.id))
+    .send()
+    .await
+    .expect("asked")
+    .json::<serde_json::Value>()
+    .await
+    .expect("an item");
+
+  assert_eq!(plain["goal"], "The board lists held items under held: true.");
+  assert_eq!(plain["conversation"].as_array().expect("a list").len(), 2);
+  assert!(
+    plain.get("rewrites").is_none(),
+    "the words a rewrite took out ride on no read of the item"
+  );
+}
+
+/// A raise naming a `brief` is refused with the goal's name, and nothing is filed: an item's own words are three
+/// and nothing writes a fourth (docs/api.md, Items, 「Its three texts」).
+#[tokio::test]
+async fn a_raise_naming_a_brief_is_refused_with_the_goal_named() {
+  let service = Service::start().await;
+  let before = service.client().items(&ItemQuery::default()).await.expect("read").items.len();
+  let answer = service
+    .raw(reqwest::Method::POST, "/items")
+    .json(&serde_json::json!({
+      "title": "one long text",
+      "brief": "what the work is, why it stands and what to do, glued into one",
+      "queueName": "build"
+    }))
+    .send()
+    .await
+    .expect("asked");
+
+  assert_eq!(answer.status(), 400);
+  let refused: serde_json::Value = answer.json().await.expect("a refusal");
+
+  assert_eq!(refused["code"], "bad-request");
+  assert!(
+    refused["error"].as_str().is_some_and(|error| error.contains("goal")),
+    "the refusal names the field the words belong in: {refused}"
+  );
+
+  // A caller that has taken the goal and still sends the old field is told the same, with the step to take.
+  let both = service
+    .raw(reqwest::Method::POST, "/items")
+    .json(&serde_json::json!({
+      "title": "one long text",
+      "goal": "what the work is to reach",
+      "brief": "what the work is, why it stands and what to do, glued into one",
+      "queueName": "build"
+    }))
+    .send()
+    .await
+    .expect("asked");
+
+  assert_eq!(both.status(), 400);
+  let refused: serde_json::Value = both.json().await.expect("a refusal");
+
+  assert_eq!(refused["code"], "bad-request");
+  assert!(
+    refused["next"].as_str().is_some_and(|next| next.contains("goal")),
+    "the refusal says where the words go: {refused}"
+  );
+
+  let after = service.client().items(&ItemQuery::default()).await.expect("read").items;
+
+  assert_eq!(after.len(), before, "nothing is filed");
+}
+
+/// A raise with an empty goal is refused: the goal is the one text every item must carry.
+#[tokio::test]
+async fn a_raise_without_a_goal_is_refused() {
+  let service = Service::start().await;
+  let refused = service
+    .client()
+    .create_item(&NewItem {
+      title: "no words to work to".to_owned(),
+      goal: "   ".to_owned(),
+      queue_name: "build".to_owned(),
+      ..NewItem::default()
+    })
+    .await
+    .expect_err("an empty goal files nothing");
+
+  assert_eq!((refused.status(), refused.code()), (Some(400), Some("bad-request")));
+  let answer = refused.refusal().expect("a refusal");
+
+  assert!(answer.error.contains("goal"), "the refusal names the field: {}", answer.error);
+}
+
+/// `q` finds an item by words of its goal, which is where an item raised now keeps its own words.
+#[tokio::test]
+async fn words_find_an_item_by_its_goal() {
+  let service = Service::start().await;
+  let client = service.client();
+  client
+    .create_item(&NewItem {
+      title: "one row".to_owned(),
+      goal: "The board shows the held lane plainly.".to_owned(),
+      queue_name: "build".to_owned(),
+      ..NewItem::default()
+    })
+    .await
+    .expect("raised");
+  let other = client.create_item(&raised("build", "another row")).await.expect("raised");
+
+  let found = client
+    .items(&ItemQuery {
+      q: Some("plainly".to_owned()),
+      ..ItemQuery::default()
+    })
+    .await
+    .expect("read")
+    .items;
+
+  assert_eq!(found.len(), 1, "the goal is searched: {found:?}");
+  assert_eq!(found[0].title, "one row");
+  assert_eq!(other.title, "another row", "the other row holds no such word");
+
+  let bybrief = service
+    .raw(reqwest::Method::GET, "/items?q=brief")
+    .send()
+    .await
+    .expect("asked")
+    .json::<serde_json::Value>()
+    .await
+    .expect("a page");
+
+  assert_eq!(bybrief["items"].as_array().expect("a list").len(), 0, "no item here holds a brief");
 }
 
 #[tokio::test]

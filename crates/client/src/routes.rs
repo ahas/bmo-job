@@ -17,6 +17,7 @@ use crate::questions::{NewQuestion, NewReply, Question, QuestionChange, Question
 use crate::queues::{NewHold, Queue, QueueChange, QueueQuery};
 use crate::reports::{NewReport, Report};
 use crate::reviews::{NewReview, Review, ReviewQuery};
+use crate::rewrites::{ItemRewrite, Rewrite};
 use crate::scopes::{ScopeDeletion, ScopeHolding};
 use crate::subscriptions::{NewSubscription, Subscription, SubscriptionChange, SubscriptionQuery};
 use crate::work_orders::{NewStep, Task, TaskChange, TaskQuery, WorkOrder, WorkOrderBody, WorkOrderChange};
@@ -207,7 +208,15 @@ pub fn routes() -> Vec<Route> {
       "Items by state, queue, assignee, scope, label, ids, the item they were raised from or words, in queue order.",
     )
     .with(Some(object::<ItemQuery>), None, vec![json::<Page<Item>>(200, "A page of items.")], &[BadRequest]),
-    route(Post, "/items", "createItems", "items", "Raise an item: a draft, or open where it carries an unattended label.").with(
+    route(
+      Post,
+      "/items",
+      "createItems",
+      "items",
+      "Raise an item: its goal required, its background and conversation where there is more to say, a draft, or \
+       open where it carries an unattended label. A raise naming a brief is refused: nothing writes one.",
+    )
+    .with(
       None,
       Some(referred::<NewItem>),
       vec![json::<Item>(201, "The item raised.")],
@@ -228,8 +237,15 @@ pub fn routes() -> Vec<Route> {
       vec![json::<ItemsRelabeled>(200, "The items changed, and each refused with why.")],
       &[BadRequest],
     ),
-    route(Get, "/items/{itemId}", "readItemsByItemId", "items", "One item: brief, state, approvals, queue place.")
-      .with(None, None, vec![json::<Item>(200, "The item.")], &[NotFound]),
+    route(
+      Get,
+      "/items/{itemId}",
+      "readItemsByItemId",
+      "items",
+      "One item: its conversation, background and goal, or the brief of one raised before them, its state, \
+       approvals and queue place. Its rewrites answer at their own route, never here.",
+    )
+    .with(None, None, vec![json::<Item>(200, "The item.")], &[NotFound]),
     route(
       Patch,
       "/items/{itemId}",
@@ -256,6 +272,35 @@ pub fn routes() -> Vec<Route> {
         UnknownItem,
         LabelValueUnknown,
       ],
+    ),
+    route(
+      Post,
+      "/items/{itemId}/rewrites",
+      "createItemsRewritesByItemId",
+      "items",
+      "Rewrite an item's own words in one act: its new background and goal, the conversation pieces an instruction \
+       adds, and the plan ahead of the work, written together. The words it supersedes become one rewrite row; the \
+       item is answered as it now stands, and the work its lease stands for runs on to its end.",
+    )
+    .with(
+      None,
+      Some(referred::<ItemRewrite>),
+      vec![json::<Item>(200, "The item as it now stands.")],
+      &[BadRequest, NotFound, Conflict, StepsSupervisor],
+    ),
+    route(
+      Get,
+      "/items/{itemId}/rewrites",
+      "listItemsRewritesByItemId",
+      "items",
+      "The words each rewrite of the item took out of it, oldest first, each with who superseded them and when; \
+       waitMs holds the answer open until one is written. No job is launched from this read.",
+    )
+    .with(
+      Some(object::<WaitQuery>),
+      None,
+      vec![json::<Page<Rewrite>>(200, "A page of rewrites.")],
+      &[BadRequest, NotFound],
     ),
     route(
       Get,

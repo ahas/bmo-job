@@ -389,6 +389,54 @@ async fn make_task(
   Ok(made)
 }
 
+/// What the directive of an order made for `item` says: the item's own goal, or the brief of an item raised
+/// before the goal was a field of its own (docs/api.md, Items, "Its three texts").
+fn order_directive(item: &Item) -> String {
+  item.goal.clone().unwrap_or_else(|| item.brief.clone())
+}
+
+/// Saves the plan a rewrite of an item carries, inside `tx`, with every judgement a save of the work order makes
+/// and none of its own: the order is made where the item has none, its purpose the item's title and its directive
+/// the item's own words, and its state stands where it stands. Answers the order as it now stands.
+pub(crate) async fn save_plan_in(
+  tx: &mut Tx,
+  item: &Item,
+  caller: &Caller,
+  steps: Vec<GivenStep>,
+  open: Option<bool>,
+  live_stage: Option<Option<i64>>,
+  now: i64,
+) -> Result<WorkOrder, Refusal> {
+  let steps = steps_taken(steps)?;
+  // The plan as it stands, whole, which is what a leased item's caller is asked to leave alone.
+  let standing = steps_whole(tx, item.id).await?;
+  let titles: Vec<String> = steps.iter().map(|step| step.title.clone()).collect();
+  let order = match find_work_order(tx, item.id).await? {
+    Some(order) => WorkOrder {
+      steps: titles,
+      open: open.unwrap_or(order.open),
+      live_stage: live_stage.unwrap_or(order.live_stage),
+      changed_at: now,
+      ..order
+    },
+    None => WorkOrder {
+      item_id: item.id,
+      purpose: item.title.clone(),
+      directive: order_directive(item),
+      steps: titles,
+      open: open.unwrap_or(false),
+      live_stage: live_stage.flatten(),
+      state: WorkOrderState::Draft,
+      changed_at: now,
+    },
+  };
+  refuse_the_plan_as_saved(&steps, order.live_stage)?;
+  save_work_order(tx, &order, &steps).await?;
+  rebuild_tasks(tx, item, caller, &steps, &standing, now).await?;
+  emit(tx, now, EventKind::WorkOrderChanged.as_str(), &order, &item_keys(item)).await?;
+  Ok(order)
+}
+
 /// Writes the order whole with the plan whole: the answer's `steps` are the titles, while the column keeps what
 /// each step carries.
 async fn save_work_order(tx: &mut Tx, order: &WorkOrder, steps: &[Step]) -> Result<(), Refusal> {
@@ -569,7 +617,7 @@ impl Store {
         let order = WorkOrder {
           item_id,
           purpose: item.title.clone(),
-          directive: item.brief.clone(),
+          directive: order_directive(&item),
           steps: vec![standing.clone()],
           open: false,
           live_stage: None,

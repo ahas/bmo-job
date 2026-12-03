@@ -13,15 +13,17 @@ use super::label_values::refuse_unknown_label_values;
 use super::leases::{end_standing_lease, held_lease_item, leased_withdrawal, refuse_frozen_change};
 use super::queues::ensure_queue;
 use super::reports::write_report;
+use super::rewrites::{pieces_into, refuse_brief, refuse_text_change};
 use super::{
   OWN_NAME, Store, Tx, filled, from_json, listed, page_limit, paged, queue_name, stored, to_json,
 };
 use crate::access::Caller;
 use crate::refusal::Refusal;
 
-const ITEM_COLUMNS: &str = "id, title, brief, state, queue_name, position, priority, assignee_name, requester_name, \
-  scope, labels, approvals, close_record, merged_into, raised_by, lease_id, created_at, changed_at, ended_at, \
-  hold_reason, hold_caller_name, hold_at, notices_off_reason, notices_off_caller_name, notices_off_at, \
+const ITEM_COLUMNS: &str = "id, title, brief, background, goal, conversation, state, queue_name, position, \
+  priority, assignee_name, requester_name, scope, labels, approvals, close_record, merged_into, raised_by, \
+  lease_id, created_at, changed_at, ended_at, hold_reason, hold_caller_name, hold_at, notices_off_reason, \
+  notices_off_caller_name, notices_off_at, \
   (SELECT COUNT(*) FROM reviews WHERE reviews.item_id = items.id AND reviews.kind = 'rejection') AS rejections";
 
 /// An approval as the store holds it. One held with no kind, such as one imported, reads as an approval of no
@@ -83,6 +85,9 @@ fn item_from(row: &SqliteRow) -> Result<Item, Refusal> {
     id: row.try_get("id")?,
     title: row.try_get("title")?,
     brief: row.try_get("brief")?,
+    background: row.try_get("background")?,
+    goal: row.try_get("goal")?,
+    conversation: from_json(row.try_get::<&str, _>("conversation")?)?,
     state: stored(row.try_get("state")?, ItemState::parse)?,
     queue_name: row.try_get("queue_name")?,
     position: row.try_get("position")?,
@@ -125,14 +130,18 @@ pub(crate) async fn item_at(tx: &mut Tx, id: i64) -> Result<Item, Refusal> {
 /// Writes every field of `item` back.
 pub(crate) async fn save_item(tx: &mut Tx, item: &Item) -> Result<(), Refusal> {
   sqlx::query(
-    "UPDATE items SET title = $1, brief = $2, state = $3, queue_name = $4, position = $5, priority = $6, \
-     assignee_name = $7, requester_name = $8, scope = $9, labels = $10, approvals = $11, \
-     merged_into = $12, lease_id = $13, changed_at = $14, ended_at = $15, hold_reason = $16, \
-     hold_caller_name = $17, hold_at = $18, notices_off_reason = $19, notices_off_caller_name = $20, \
-     notices_off_at = $21, close_record = $22 WHERE id = $23",
+    "UPDATE items SET title = $1, brief = $2, background = $3, goal = $4, conversation = $5, state = $6, \
+     queue_name = $7, position = $8, priority = $9, \
+     assignee_name = $10, requester_name = $11, scope = $12, labels = $13, approvals = $14, \
+     merged_into = $15, lease_id = $16, changed_at = $17, ended_at = $18, hold_reason = $19, \
+     hold_caller_name = $20, hold_at = $21, notices_off_reason = $22, notices_off_caller_name = $23, \
+     notices_off_at = $24, close_record = $25 WHERE id = $26",
   )
   .bind(&item.title)
   .bind(&item.brief)
+  .bind(&item.background)
+  .bind(&item.goal)
+  .bind(to_json(&item.conversation))
   .bind(item.state.as_str())
   .bind(&item.queue_name)
   .bind(item.position)
@@ -237,6 +246,11 @@ impl Store {
     caller: &Caller,
   ) -> Result<Item, Refusal> {
     filled("title", &new.title)?;
+    filled("goal", &new.goal)?;
+    if let Some(background) = new.background.as_deref() {
+      filled("background", background)?;
+    }
+    refuse_brief(new.brief.is_some())?;
     queue_name(&new.queue_name)?;
     let now = self.now();
     let mut tx = self.begin().await?;
@@ -249,12 +263,15 @@ impl Store {
         .fetch_one(&mut *tx)
         .await?;
     let id: i64 = sqlx::query_scalar(
-      "INSERT INTO items (title, brief, state, queue_name, position, priority, assignee_name, requester_name, scope, \
+      "INSERT INTO items (title, brief, background, goal, conversation, state, queue_name, position, priority, \
+       assignee_name, requester_name, scope, \
        labels, approvals, raised_by, created_at, changed_at) \
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, '[]', $11, $12, $12) RETURNING id",
+       VALUES ($1, '', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, '[]', $13, $14, $14) RETURNING id",
     )
     .bind(&new.title)
-    .bind(&new.brief)
+    .bind(&new.background)
+    .bind(&new.goal)
+    .bind(to_json(&pieces_into(new.conversation, now)))
     .bind(if unattended.is_some() { ItemState::Open } else { ItemState::Draft }.as_str())
     .bind(&new.queue_name)
     .bind(position)
@@ -357,6 +374,8 @@ impl Store {
           .push(" AND (instr(lower(title), ")
           .push_bind(word.clone())
           .push(") > 0 OR instr(lower(brief), ")
+          .push_bind(word.clone())
+          .push(") > 0 OR instr(lower(goal), ")
           .push_bind(word)
           .push(") > 0)");
       }
@@ -476,8 +495,12 @@ impl Store {
     Ok(answered)
   }
 
-  /// Changes an item as a merge patch, its state by the moves allowed; an approval it carries is `caller`'s.
+  /// Changes an item as a merge patch, its state by the moves allowed; an approval it carries is `caller`'s. Its
+  /// own three texts are not changed here: they move only with a rewrite (docs/api.md, Items, 「Its three texts」).
   pub async fn change_item(&self, id: i64, change: ItemChange, caller: &Caller) -> Result<Item, Refusal> {
+    refuse_text_change(
+      change.background.is_some() || change.goal.is_some() || change.conversation.is_some(),
+    )?;
     let now = self.now();
     let mut tx = self.begin().await?;
     let mut item = item_at(&mut tx, id).await?;

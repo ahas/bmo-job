@@ -1,23 +1,19 @@
 {
   "type": "object",
   "additionalProperties": false,
-  "required": ["title"],
+  "required": ["title", "goal"],
   "properties": {
     "title": {
       "type": "string",
       "description": "The row's title."
     },
-    "what": {
-      "type": ["string", "null"],
-      "description": "What the work is."
+    "goal": {
+      "type": "string",
+      "description": "What the row is to reach, in the words the work is to answer to: the item's own goal. Say the\noutcome, not the procedure — the steps its work runs in are written by whoever orders it, never here."
     },
-    "do": {
+    "background": {
       "type": ["string", "null"],
-      "description": "What has to be done."
-    },
-    "conclusion": {
-      "type": ["string", "null"],
-      "description": "What was concluded."
+      "description": "What stands around the work: what is going on and what was concluded, where the goal alone\nwould leave whoever reads the row guessing. Left out, the row carries no background."
     },
     "chat": {
       "type": ["integer", "null"],

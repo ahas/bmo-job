@@ -55,7 +55,7 @@ fn an_option_that_is_a_bare_label_or_a_step_number_is_refused() {
 }
 
 /// A question is a choice between ways the work can go, never whether to do the thing at all: the doing is what
-/// the item's brief settles. Yes and no in any dress are refused, as is a question opened on whether the job may
+/// the item's goal settles. Yes and no in any dress are refused, as is a question opened on whether the job may
 /// act — until it names another way in the same breath, which makes it a choice again.
 #[test]
 fn a_question_of_whether_to_do_the_thing_is_refused() {

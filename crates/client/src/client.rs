@@ -21,6 +21,7 @@ use crate::questions::{NewQuestion, NewReply, Question, QuestionChange, Question
 use crate::queues::{NewHold, Queue, QueueChange, QueueQuery};
 use crate::reports::{NewReport, Report};
 use crate::reviews::{NewReview, Review, ReviewQuery};
+use crate::rewrites::{ItemRewrite, Rewrite};
 use crate::scopes::{ScopeDeletion, ScopeHolding};
 use crate::subscriptions::{NewSubscription, Subscription, SubscriptionChange, SubscriptionQuery};
 use crate::work_orders::{NewStep, Task, TaskChange, TaskQuery, WorkOrder, WorkOrderBody, WorkOrderChange};
@@ -256,6 +257,16 @@ impl JobClient {
   /// Removes a label key's list of values.
   pub async fn delete_label_values(&self, key: &str) -> Result<(), ClientFailure> {
     nothing(self.delete(&["label-values", key])).await
+  }
+
+  /// The words each rewrite of an item took out of it, past a cursor, waiting for one where `waitMs` asks.
+  pub async fn rewrites(&self, item_id: i64, query: &WaitQuery) -> Result<Page<Rewrite>, ClientFailure> {
+    answer(self.get(&["items", &item_id.to_string(), "rewrites"]).query(query)).await
+  }
+
+  /// Rewrites an item's own words, its plan ahead of the work written with them. Answers the item as it stands.
+  pub async fn rewrite_item(&self, item_id: i64, rewrite: &ItemRewrite) -> Result<Item, ClientFailure> {
+    answer(self.post(&["items", &item_id.to_string(), "rewrites"]).json(rewrite)).await
   }
 
   /// An item's notes past a cursor, waiting for one where `waitMs` asks.

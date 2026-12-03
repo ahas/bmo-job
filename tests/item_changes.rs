@@ -1,21 +1,23 @@
-//! What an item's events say of a change, and the item an item was raised from, through the real server
-//! (docs/api.md, "Events" and "Raised from an item").
+//! What an item's events say of a change, the item an item was raised from, and the one act that rewrites an
+//! item's own words, through the real server (docs/api.md, "Events", "Raised from an item" and Items,
+//! "Its three texts").
 
 use crate::support;
 
 use bmo_job_client::{
-  ApprovalGiven, EventQuery, ItemChange, ItemEvent, ItemQuery, ItemState, JobClient, LeaseAsk, LeaseWait,
-  NewItem, NewReport, ReportKind,
+  ApprovalGiven, EventQuery, GivenStep, Item, ItemChange, ItemEvent, ItemQuery, ItemRewrite, ItemState,
+  JobClient, LeaseAsk, LeaseWait, NewItem, NewReport, ReportKind, RunningWork, TaskChange, TaskQuery,
+  TaskState, WaitQuery, WorkOrderBody,
 };
 
-use support::{APPROVER, CALLER, CALLER_TOKEN, Service};
+use support::{APPROVER, CALLER, CALLER_TOKEN, START, Service};
 
 const AT_ONCE: LeaseWait = LeaseWait { wait_ms: None };
 
 fn raised(queue: &str, title: &str) -> NewItem {
   NewItem {
     title: title.to_owned(),
-    brief: format!("the brief of {title}"),
+    goal: format!("the goal of {title}"),
     queue_name: queue.to_owned(),
     ..NewItem::default()
   }
@@ -251,4 +253,370 @@ async fn a_raise_with_no_raised_by_takes_the_item_of_the_callers_one_lease() {
   leased(&caller, "build", second.id, 60_000).await;
   let two = caller.create_item(&raised("build", "with two leases")).await.expect("raised");
   assert_eq!(two.raised_by, None, "a caller holding two leases");
+}
+
+/// An item the tests raise with its own background and conversation, so a rewrite has standing words to take out.
+fn filed(queue: &str, title: &str) -> NewItem {
+  NewItem {
+    background: Some("the grounds as first read".to_owned()),
+    conversation: vec![support::piece(Some(1), "owner", None, "asked at the start")],
+    ..raised(queue, title)
+  }
+}
+
+/// The plan a work order is saved with: steps by their words alone, which change no repository.
+fn plan(steps: &[&str]) -> WorkOrderBody {
+  WorkOrderBody {
+    purpose: "the work".to_owned(),
+    directive: "the standing directive".to_owned(),
+    steps: steps.iter().map(|step| GivenStep::from(*step)).collect(),
+    open: false,
+    live_stage: None,
+    state: None,
+  }
+}
+
+/// The item raised, opened and leased, with the task of `stage` stood at `state`.
+async fn working(service: &Service, client: &JobClient, title: &str, steps: &[&str], stage: i64) -> Item {
+  let item = client.create_item(&filed("build", title)).await.expect("raised");
+  let opened = service.approver().change_item(item.id, &approval()).await.expect("opened");
+  client.put_work_order(opened.id, &plan(steps)).await.expect("saved");
+  leased(client, "build", opened.id, 60_000).await;
+  let tasks = client.tasks(opened.id, &TaskQuery::default()).await.expect("read").items;
+  let task = tasks.iter().find(|task| task.stage == stage).expect("the stage");
+
+  client
+    .change_task(
+      opened.id,
+      task.id,
+      &TaskChange {
+        state: Some(TaskState::Current),
+        ..TaskChange::default()
+      },
+    )
+    .await
+    .expect("moved");
+
+  client.item(opened.id).await.expect("read")
+}
+
+/// A rewrite writes the item's new own words, adds the conversation an instruction brought, and keeps the
+/// background and goal it took out as one row no job is launched from (docs/api.md, Items, 「Its three texts」).
+#[tokio::test]
+async fn a_rewrite_writes_the_new_words_and_keeps_the_old_as_one_row() {
+  let service = Service::start().await;
+  let client = service.client();
+  let item = client.create_item(&filed("build", "the row")).await.expect("raised");
+
+  service.clock.advance(7);
+  let rewritten = service
+    .client_with(CALLER_TOKEN)
+    .rewrite_item(
+      item.id,
+      &ItemRewrite {
+        actor_name: "chat-agent".to_owned(),
+        background: Some("the grounds as they now stand".to_owned()),
+        goal: Some("the goal the instruction rewrote".to_owned()),
+        conversation: vec![support::piece(Some(2), "owner", Some(START + 20), "one more condition")],
+        ..ItemRewrite::default()
+      },
+    )
+    .await
+    .expect("rewritten");
+
+  assert_eq!(rewritten.goal.as_deref(), Some("the goal the instruction rewrote"));
+  assert_eq!(rewritten.background.as_deref(), Some("the grounds as they now stand"));
+  assert_eq!(rewritten.brief, "", "a rewrite writes no brief");
+  assert_eq!(rewritten.changed_at, START + 7);
+  assert_eq!(
+    rewritten.conversation,
+    [
+      support::entry(Some(1), "owner", START, "asked at the start"),
+      support::entry(Some(2), "owner", START + 20, "one more condition"),
+    ],
+    "the pieces an instruction brought stand behind those that stood"
+  );
+  assert_eq!(rewritten.running_work, None, "an unleased item tells nothing of running work");
+
+  let stood = client.rewrites(item.id, &WaitQuery::default()).await.expect("read").items;
+
+  assert_eq!(stood.len(), 1, "one lot of words superseded: {stood:?}");
+  assert_eq!(
+    (
+      stood[0].item_id,
+      stood[0].background.as_str(),
+      stood[0].goal.as_str(),
+      stood[0].actor_name.as_str()
+    ),
+    (item.id, "the grounds as first read", "the goal of the row", "chat-agent")
+  );
+  assert_eq!(stood[0].at, START + 7);
+
+  let told = changes(&service, item.id).await;
+
+  assert_eq!(told.len(), 1, "a rewrite tells one item.changed");
+  assert_eq!(told[0], (None, ItemState::Draft, Some(CALLER.to_owned())));
+}
+
+/// A rewrite that adds conversation pieces alone, or writes the same words again, supersedes nothing and leaves
+/// no row behind: the rows are the words that went out of the item, not every write to it.
+#[tokio::test]
+async fn a_rewrite_that_supersedes_nothing_writes_no_row() {
+  let service = Service::start().await;
+  let client = service.client();
+  let item = client.create_item(&filed("build", "the row")).await.expect("raised");
+
+  client
+    .rewrite_item(
+      item.id,
+      &ItemRewrite {
+        actor_name: "chat-agent".to_owned(),
+        conversation: vec![support::piece(None, "owner", None, "and again, later")],
+        ..ItemRewrite::default()
+      },
+    )
+    .await
+    .expect("pieces added");
+  let same = client
+    .rewrite_item(
+      item.id,
+      &ItemRewrite {
+        actor_name: "chat-agent".to_owned(),
+        goal: Some("the goal of the row".to_owned()),
+        background: Some("the grounds as first read".to_owned()),
+        ..ItemRewrite::default()
+      },
+    )
+    .await
+    .expect("the same words written again");
+
+  assert_eq!(same.conversation.len(), 2, "the pieces stood behind the first");
+  assert_eq!(same.goal.as_deref(), Some("the goal of the row"), "the goal says what it said");
+  assert!(client.rewrites(item.id, &WaitQuery::default()).await.expect("read").items.is_empty());
+}
+
+/// A rewrite saves the plan ahead of the work in the same act as its words, and a plan refused leaves the words
+/// it carried unwritten too: no reader sees a goal rewritten over a plan that was not.
+#[tokio::test]
+async fn a_rewrite_writes_its_words_and_the_plan_ahead_of_the_work_in_one_act() {
+  let service = Service::start().await;
+  let client = service.client();
+  let item = working(&service, &client, "a stage under way", &["investigate", "implement"], 1).await;
+
+  let rewritten = service
+    .supervisor()
+    .rewrite_item(
+      item.id,
+      &ItemRewrite {
+        actor_name: "lead".to_owned(),
+        goal: Some("the goal as the instruction left it".to_owned()),
+        steps: Some(
+          ["investigate", "implement", "check the live screen"]
+            .iter()
+            .map(|step| GivenStep::from(*step))
+            .collect(),
+        ),
+        open: Some(true),
+        ..ItemRewrite::default()
+      },
+    )
+    .await
+    .expect("rewritten");
+
+  assert_eq!(rewritten.goal.as_deref(), Some("the goal as the instruction left it"));
+  assert_eq!(
+    rewritten.running_work,
+    Some(RunningWork::RunToEnd),
+    "the words reach the item, and the stage under way runs to its end"
+  );
+  let order = client.work_order(item.id).await.expect("read");
+  assert_eq!(order.steps, ["investigate", "implement", "check the live screen"]);
+  assert!(order.open, "the mark goes in the same save");
+
+  // The step the work reached stands where it stands, and the words this rewrite carried with it do not go in.
+  let refused = service
+    .supervisor()
+    .rewrite_item(
+      item.id,
+      &ItemRewrite {
+        actor_name: "lead".to_owned(),
+        goal: Some("a goal no plan went with".to_owned()),
+        steps: Some(
+          ["investigate again", "implement", "check the live screen"]
+            .iter()
+            .map(|step| GivenStep::from(*step))
+            .collect(),
+        ),
+        ..ItemRewrite::default()
+      },
+    )
+    .await
+    .expect_err("step 1 is reached");
+
+  assert_eq!((refused.status(), refused.code()), (Some(409), Some("conflict")));
+  assert_eq!(
+    client.item(item.id).await.expect("read").goal.as_deref(),
+    Some("the goal as the instruction left it"),
+    "a refused rewrite writes nothing of itself"
+  );
+
+  // A caller that does not supervise the work writes no plan of a leased item, and its words go with the refusal.
+  let not_mine = client
+    .rewrite_item(
+      item.id,
+      &ItemRewrite {
+        actor_name: "tester".to_owned(),
+        goal: Some("a goal a plain caller filed".to_owned()),
+        steps: Some(vec![GivenStep::from("investigate")]),
+        ..ItemRewrite::default()
+      },
+    )
+    .await
+    .expect_err("the plan is the supervisor's");
+
+  assert_eq!((not_mine.status(), not_mine.code()), (Some(403), Some("steps-supervisor")));
+  assert_eq!(
+    client.item(item.id).await.expect("read").goal.as_deref(),
+    Some("the goal as the instruction left it"),
+    "nothing of a refused rewrite stands"
+  );
+}
+
+/// A rewrite needs a word of the item's own: steps alone are written by the plan's own routes.
+#[tokio::test]
+async fn a_rewrite_without_its_own_words_is_refused() {
+  let service = Service::start().await;
+  let client = service.client();
+  let item = client.create_item(&raised("build", "the row")).await.expect("raised");
+  let refused = client
+    .rewrite_item(
+      item.id,
+      &ItemRewrite {
+        actor_name: "chat-agent".to_owned(),
+        steps: Some(vec![GivenStep::from("do the work")]),
+        ..ItemRewrite::default()
+      },
+    )
+    .await
+    .expect_err("a rewrite writes the item's words");
+
+  assert_eq!((refused.status(), refused.code()), (Some(400), Some("bad-request")));
+  let answer = refused.refusal().expect("a refusal");
+
+  assert!(
+    answer.next.as_deref().is_some_and(|next| next.contains("work order")),
+    "the next step names the plan's road: {}",
+    answer.error
+  );
+  assert!(client.work_order(item.id).await.expect_err("no plan was written").code() == Some("not-found"));
+}
+
+/// An ended item says what it says: no rewrite reaches it.
+#[tokio::test]
+async fn a_rewrite_of_an_ended_item_is_refused() {
+  let service = Service::start().await;
+  let client = service.client();
+  let item = client.create_item(&raised("build", "the row")).await.expect("raised");
+
+  client
+    .change_item(
+      item.id,
+      &ItemChange {
+        state: Some(ItemState::Dropped),
+        ..ItemChange::default()
+      },
+    )
+    .await
+    .expect("dropped");
+
+  let refused = client
+    .rewrite_item(
+      item.id,
+      &ItemRewrite {
+        actor_name: "chat-agent".to_owned(),
+        goal: Some("words after the end".to_owned()),
+        ..ItemRewrite::default()
+      },
+    )
+    .await
+    .expect_err("an ended item is not rewritten");
+
+  assert_eq!((refused.status(), refused.code()), (Some(409), Some("conflict")));
+  assert_eq!(client.item(item.id).await.expect("read").goal.as_deref(), Some("the goal of the row"));
+}
+
+/// A change of an item names none of its own texts: they move only with a rewrite, whose refusal says so and
+/// changes nothing.
+#[tokio::test]
+async fn a_change_of_an_item_names_no_text_of_its_own() {
+  let service = Service::start().await;
+  let client = service.client();
+  let item = client.create_item(&filed("build", "the row")).await.expect("raised");
+
+  for field in ["goal", "background", "conversation"] {
+    let words = if field == "conversation" {
+      serde_json::json!([{ "speakerName": "owner", "text": "one more condition" }])
+    } else {
+      serde_json::json!("new words")
+    };
+    let answer = service
+      .raw(reqwest::Method::PATCH, &format!("/items/{}", item.id))
+      .json(&serde_json::json!({ field: words }))
+      .send()
+      .await
+      .expect("asked");
+
+    assert_eq!(answer.status(), 400, "{field} is a rewrite's");
+    let refused: serde_json::Value = answer.json().await.expect("a refusal");
+
+    assert_eq!(refused["code"], "bad-request");
+    assert!(
+      refused["next"].as_str().is_some_and(|next| next.contains("rewrites")),
+      "the refusal names the rewrite: {refused}"
+    );
+  }
+
+  let stood = client.item(item.id).await.expect("read");
+
+  assert_eq!(stood.goal.as_deref(), Some("the goal of the row"));
+  assert_eq!(stood.background.as_deref(), Some("the grounds as first read"));
+  assert_eq!(stood.conversation.len(), 1);
+  assert!(client.rewrites(item.id, &WaitQuery::default()).await.expect("read").items.is_empty());
+}
+
+/// No lease holds an item's own words fixed: a lease naming one of them is refused, and a rewrite of a leased
+/// item goes in on the lease that stands.
+#[tokio::test]
+async fn no_lease_holds_an_item_s_own_words_fixed() {
+  let service = Service::start().await;
+  let item = service.open_item("build", "the row").await;
+  let asked = |field: &str| {
+    serde_json::json!({
+      "queueName": "build",
+      "holderName": "taker",
+      "itemId": item.id,
+      "ttlMs": 60_000,
+      "frozen": { "fields": [field], "labels": [], "reason": "what the run read" }
+    })
+  };
+
+  for field in ["goal", "background", "conversation"] {
+    let answer = service
+      .raw(reqwest::Method::POST, "/leases")
+      .json(&asked(field))
+      .send()
+      .await
+      .expect("asked");
+
+    assert_eq!(answer.status(), 400, "a lease holds no {field}");
+  }
+
+  let stood = service
+    .raw(reqwest::Method::POST, "/leases")
+    .json(&asked("title"))
+    .send()
+    .await
+    .expect("asked");
+
+  assert_eq!(stood.status(), 201, "an ordinary field is still freezable");
 }

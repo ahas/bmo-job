@@ -186,6 +186,7 @@ async fn the_service_serves_by_its_settings_and_stops_on_a_signal() {
   let item = client
     .create_item(&NewItem {
       title: "served".to_owned(),
+      goal: "the served work".to_owned(),
       queue_name: "build".to_owned(),
       ..NewItem::default()
     })
@@ -214,6 +215,7 @@ async fn the_service_serves_by_its_settings_and_stops_on_a_signal() {
   let chat_item = client
     .create_item(&NewItem {
       title: "chat's".to_owned(),
+      goal: "the work asked in a chat".to_owned(),
       queue_name: "build".to_owned(),
       ..NewItem::default()
     })

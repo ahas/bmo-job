@@ -16,7 +16,7 @@ async fn item(service: &Service, title: &str) -> i64 {
     .client()
     .create_item(&NewItem {
       title: title.to_owned(),
-      brief: "the brief".to_owned(),
+      goal: "the goal".to_owned(),
       queue_name: "todo".to_owned(),
       ..NewItem::default()
     })

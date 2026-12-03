@@ -16,6 +16,7 @@ async fn events_are_narrowed_by_kind_and_scope() {
   let scoped = client
     .create_item(&NewItem {
       title: "scoped".into(),
+      goal: "the scoped work".into(),
       queue_name: "build".into(),
       scope: Some("project-7".into()),
       ..NewItem::default()

@@ -78,12 +78,11 @@ pub struct ShowArgs {
 #[derive(Debug, Deserialize)]
 pub struct AddArgs {
   pub title: String,
+  /// What the row is to reach: its own goal, the one text every item must carry.
+  pub goal: String,
+  /// What stands around the work, where the goal does not carry it all.
   #[serde(default)]
-  pub what: Option<String>,
-  #[serde(default)]
-  pub r#do: Option<String>,
-  #[serde(default)]
-  pub conclusion: Option<String>,
+  pub background: Option<String>,
   #[serde(default)]
   pub chat: Option<i64>,
   #[serde(default)]
@@ -177,16 +176,6 @@ pub fn item_line(item: &Value, titles: &dyn Titles) -> String {
 /// title and, where none is, the first row of it.
 pub async fn resolve(service: &Service, said: &str) -> Result<Value, String> {
   Ok(tool_call::item_named(service, said).await?)
-}
-
-fn joined(parts: &[Option<String>]) -> String {
-  parts
-    .iter()
-    .flatten()
-    .map(|part| part.trim())
-    .filter(|part| !part.is_empty())
-    .collect::<Vec<_>>()
-    .join("\n\n")
 }
 
 /// The two readings, the filing, the words added and the approval.
@@ -306,14 +295,12 @@ async fn show(service: &Service, arguments: &Value, handed: &Handed, reader: Rea
   if !facts.is_empty() {
     lines.push(facts.join(" · "));
   }
-  if let Some(brief) = text(&item, "brief") {
-    lines.push(String::new());
-    lines.push(brief);
-  }
+  // The item's own words come first, whole, before anything it gathered.
+  lines.extend(texts_lines(&item));
 
   // What the item gathered is answered from the newest back, whole, until the list's characters are spent; what the
-  // budget does not reach is folded away and named there. The item's brief is answered whole above, and what the
-  // reading folds never touches a final report or a question still waiting on its answer.
+  // budget does not reach is folded away and named there. The item's own three texts are answered whole above, and
+  // what the reading folds never touches a final report or a question still waiting on its answer.
   let mut folded = 0;
 
   let notes = every(service, &format!("/items/{id}/notes")).await;
@@ -389,6 +376,44 @@ async fn show(service: &Service, arguments: &Value, handed: &Handed, reader: Rea
 
 /// One note as a reading shows it: its writer, its number, the one `bmo/todo_note_remove` names it by, and its
 /// words, whole where the reading folds anything and cut as `cut` cuts them where it answers everything.
+/// The item's own words, in their order and whole: the conversation it was asked in, piece by piece with who said
+/// each and when, then what stands around the work, then what the work is to reach. An item raised before these
+/// were fields answers its brief, which is the one text it has; what its rewrites took out of it answers nowhere,
+/// for an item says what it says now (docs/tools.md, 「The todo tool」).
+pub fn texts_lines(item: &Value) -> Vec<String> {
+  let mut lines = Vec::new();
+  let conversation = item.get("conversation").and_then(Value::as_array).cloned().unwrap_or_default();
+
+  if !conversation.is_empty() {
+    lines.push(String::new());
+    lines.push("Conversation".to_owned());
+
+    for entry in &conversation {
+      let said = entry.get("at").and_then(Value::as_i64).unwrap_or_default();
+      let message = entry
+        .get("messageId")
+        .and_then(Value::as_i64)
+        .map(|id| format!("#{id} "))
+        .unwrap_or_default();
+      lines.push(format!(
+        "- {message}{} {said}: {}",
+        text(entry, "speakerName").unwrap_or_default(),
+        text(entry, "text").unwrap_or_default().replace('\n', " ")
+      ));
+    }
+  }
+
+  for (heading, key) in [("Background", "background"), ("Goal", "goal"), ("Brief", "brief")] {
+    if let Some(words) = text(item, key) {
+      lines.push(String::new());
+      lines.push(heading.to_owned());
+      lines.push(words);
+    }
+  }
+
+  lines
+}
+
 pub fn note_line(note: &Value, whole: bool) -> String {
   let words = text(note, "text").unwrap_or_default();
 
@@ -602,18 +627,31 @@ async fn add(service: &Service, arguments: &Value, handed: &Handed) -> Answer {
     Ok(args) => args,
     Err(why) => return Answer::refusal(format!("todo_add: {why}")),
   };
-  let brief = joined(&[args.what, args.r#do, args.conclusion]);
+  let goal = args.goal.trim();
+
+  if goal.is_empty() {
+    return Answer::refusal(
+      "todo_add: a row's goal is the one thing it asks for. Name it as `goal`, in the words the work is to reach, \
+       and what stands around the work as `background`.",
+    );
+  }
+
+  let background = args.background.map(|part| part.trim().to_owned()).filter(|part| !part.is_empty());
   let scope = args.chat.or_else(|| turn_room(&handed.session)).map(|chat| chat.to_string());
   let requester = args.requester.or_else(|| turn_agent(&handed.session));
   let labels = filed_labels(args.model, &handed.session);
-  let body = json!({
+  let mut body = json!({
     "title": args.title,
-    "brief": brief,
+    "goal": goal,
     "queueName": queue_name(&handed.session),
     "requesterName": requester,
     "scope": scope,
     "labels": labels,
   });
+
+  if let Some(background) = background {
+    body["background"] = json!(background);
+  }
 
   match tool_call::post(service, "/items", &body).await {
     Ok(item) => {
@@ -642,7 +680,14 @@ async fn append(service: &Service, arguments: &Value, handed: &Handed) -> Answer
   let body = json!({ "text": args.text, "actorName": actor });
 
   match tool_call::post(service, &format!("/items/{id}/notes"), &body).await {
-    Ok(_) => Answer::text(format!("Added the words to item #{id}.")),
+    Ok(_) => Answer::text(format!(
+      "Added the words to item #{id} as a note: they reach the job running on it as what you added, and they \
+       change nothing else. A note widens no step of the plan the job runs in, writes no text of the item and \
+       stops no work, so the stage under way runs on to its end. Where the words make that stage wrong, taking \
+       it down is the stop's own road (`bmo/job_reassign`); where they change what the work is, rewrite the item \
+       (`POST /items/{id}/rewrites`) so the words stand in its conversation and the new words in its goal, and \
+       write the steps behind the work again."
+    )),
     Err(why) => Answer::refusal(why),
   }
 }

@@ -2,9 +2,19 @@
 
 use crate::support;
 
-use bmo_job_client::{NewNote, NewReport, PageQuery, ReportKind, WaitQuery};
+use bmo_job_client::{EventQuery, NewItem, NewNote, NewReport, PageQuery, ReportKind, WaitQuery};
 
 use support::Service;
+
+/// An item raised with the one text every item must carry.
+fn raised(queue: &str, title: &str) -> NewItem {
+  NewItem {
+    title: title.to_owned(),
+    goal: format!("the goal of {title}"),
+    queue_name: queue.to_owned(),
+    ..NewItem::default()
+  }
+}
 
 fn note(text: &str) -> NewNote {
   NewNote {
@@ -12,6 +22,51 @@ fn note(text: &str) -> NewNote {
     actor_name: "asker".to_owned(),
     ..NewNote::default()
   }
+}
+
+/// A note is words beside the item: appending one tells `note.created` and nothing else, writes no text of the
+/// item, its three among them, and leaves no rewrite behind (docs/api.md, "Notes").
+#[tokio::test]
+async fn a_note_writes_no_text_of_the_item_and_leaves_no_rewrite() {
+  let service = Service::start().await;
+  let client = service.client();
+  let item = client
+    .create_item(&NewItem {
+      background: Some("the grounds".to_owned()),
+      conversation: vec![support::piece(Some(3), "owner", None, "asked in the room")],
+      ..raised("build", "the row")
+    })
+    .await
+    .expect("raised");
+
+  client
+    .add_note(item.id, &note("one more condition, said an hour in"))
+    .await
+    .expect("appended");
+
+  let stood = client.item(item.id).await.expect("read");
+
+  assert_eq!(stood.goal.as_deref(), Some("the goal of the row"), "the goal says what it said");
+  assert_eq!(stood.background.as_deref(), Some("the grounds"));
+  assert_eq!(stood.conversation.len(), 1, "a note adds no conversation piece");
+  assert_eq!(stood.changed_at, item.changed_at, "a note changes no field of the item");
+  assert!(client.rewrites(item.id, &WaitQuery::default()).await.expect("read").items.is_empty());
+
+  let told = service
+    .client()
+    .events_page(&EventQuery {
+      kinds: Some("item.changed".to_owned()),
+      limit: Some(500),
+      ..EventQuery::default()
+    })
+    .await
+    .expect("read")
+    .items
+    .into_iter()
+    .filter(|event| event.item_id() == Some(item.id))
+    .count();
+
+  assert_eq!(told, 0, "the note is told as note.created, never as a change of the item");
 }
 
 #[tokio::test]

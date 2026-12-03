@@ -443,7 +443,7 @@ async fn a_label_more_waiting_items_carry_than_one_change_takes_is_refused_with_
     let raised = client
       .create_item(&NewItem {
         title: format!("wide work {number}"),
-        brief: "one of many".to_owned(),
+        goal: "one of many".to_owned(),
         queue_name: "todo".to_owned(),
         labels: BTreeMap::from([("lane".to_owned(), "wide".to_owned())]),
         ..NewItem::default()

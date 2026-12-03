@@ -27,6 +27,7 @@ use crate::access::Caller;
 use crate::refusal::Refusal;
 use crate::store::{Store, wait_span};
 use bmo_job_client::Code;
+use bmo_job_client::ItemRewrite;
 
 type Answer = Result<Response, Refusal>;
 
@@ -59,6 +60,7 @@ pub(super) fn routes() -> Router<App> {
     .route("/question", post(port::settle))
     .route("/question-talk", post(port::talk))
     .route("/queue/moved", post(port::queue_moved))
+    .route("/items/{itemId}/rewrites", get(rewrites).post(rewrite_item))
     .route("/items/{itemId}/notes", get(notes).post(add_note))
     .route("/items/{itemId}/notes/{noteId}", delete(delete_note))
     .route("/items/{itemId}/reports", get(reports).post(add_report))
@@ -227,6 +229,25 @@ async fn keep_event(InPath(event_id): InPath<i64>) -> Refusal {
   )
   .who_may("nobody")
   .next("Make the change itself; the event its own write makes tells it.")
+}
+
+async fn rewrites(
+  State(app): State<App>,
+  InPath(item_id): InPath<i64>,
+  InQuery(query): InQuery<WaitQuery>,
+) -> Answer {
+  let wait = wait_span(query.wait_ms)?;
+  let store = &app.store;
+  ok(waited(store, wait, || store.rewrites(item_id, query.after, query.limit)).await?)
+}
+
+async fn rewrite_item(
+  State(app): State<App>,
+  Extension(caller): Extension<Caller>,
+  InPath(item_id): InPath<i64>,
+  InBody(rewrite): InBody<ItemRewrite>,
+) -> Answer {
+  ok(app.store.rewrite_item(item_id, rewrite, &caller).await?)
 }
 
 async fn notes(

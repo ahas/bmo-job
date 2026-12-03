@@ -6,8 +6,18 @@ use bmo_job::{Clock, Store};
 
 const SCHEMA: &str = include_str!("../src/store/schema.sql");
 
-/// The steps from the baseline, version 9, to the current version, 14.
+/// The steps from the baseline, version 9, to the current version, 15.
 const STEPS: &str = concat!(
+  include_str!("../src/store/migrate_v9.sql"),
+  include_str!("../src/store/migrate_v10.sql"),
+  include_str!("../src/store/migrate_v11.sql"),
+  include_str!("../src/store/migrate_v12.sql"),
+  include_str!("../src/store/migrate_v13.sql"),
+  include_str!("../src/store/migrate_v14.sql")
+);
+
+/// The steps as far as version 14, which is where an install stands whose items hold no texts of their own.
+const THROUGH_V14: &str = concat!(
   include_str!("../src/store/migrate_v9.sql"),
   include_str!("../src/store/migrate_v10.sql"),
   include_str!("../src/store/migrate_v11.sql"),
@@ -70,13 +80,57 @@ async fn a_database_with_no_tables_takes_the_baseline_whole_and_every_step() {
   let laid_directory = tempfile::tempdir().expect("a directory");
   let laid_url = format!("sqlite://{}?mode=rwc", laid_directory.path().join("job.db").display());
   let laid = sqlx::SqlitePool::connect(&laid_url).await.expect("the store");
-  sqlx::raw_sql(&format!("{SCHEMA} {STEPS} PRAGMA user_version = 14;"))
+  sqlx::raw_sql(&format!("{SCHEMA} {STEPS} PRAGMA user_version = 15;"))
     .execute(&laid)
     .await
     .expect("the schema");
 
   assert_eq!(shape(&opened).await, shape(&laid).await);
-  assert_eq!(shape(&opened).await.0, 14);
+  assert_eq!(shape(&opened).await.0, 15);
+}
+
+/// An install at version 14, whose items hold their words in one brief, takes the step for the three texts and
+/// keeps every row as it stands: an old item is answered as it was written, with no background, no goal, an empty
+/// conversation and no rewrite (docs/schema.md).
+#[tokio::test]
+async fn an_install_at_version_14_takes_the_three_texts_and_keeps_its_briefs() {
+  let directory = tempfile::tempdir().expect("a directory");
+  let path = directory.path().join("job.db");
+  let url = format!("sqlite://{}?mode=rwc", path.display());
+  let pool = sqlx::SqlitePool::connect(&url).await.expect("the store");
+  sqlx::raw_sql(&format!(
+    r#"{SCHEMA} {THROUGH_V14}
+     INSERT INTO items (title, brief, state, queue_name, position, priority, labels, approvals, created_at,
+                        changed_at)
+       VALUES ('Written before', 'One long text', 'open', 'todo', 1, 0, '{{}}', '[]', 1, 1);
+     PRAGMA user_version = 14;"#
+  ))
+  .execute(&pool)
+  .await
+  .expect("the install");
+  pool.close().await;
+
+  drop(Store::open(&url, Clock::manual(0)).await.expect("the store opens"));
+  let pool = sqlx::SqlitePool::connect(&url).await.expect("the store");
+
+  assert_eq!(shape(&pool).await.0, 15, "the step is taken");
+  let stood: (String, Option<String>, Option<String>, String) = sqlx::query_as(
+    "SELECT brief, background, goal, conversation FROM items WHERE title = 'Written before'",
+  )
+  .fetch_one(&pool)
+  .await
+  .expect("the item");
+
+  assert_eq!(
+    stood,
+    ("One long text".to_owned(), None, None, "[]".to_owned()),
+    "an old item keeps its brief and takes no invented texts"
+  );
+  let rewrites: i64 = sqlx::query_scalar("SELECT count(*) FROM rewrites")
+    .fetch_one(&pool)
+    .await
+    .expect("the table");
+  assert_eq!(rewrites, 0, "a step writes no history");
 }
 
 #[tokio::test]

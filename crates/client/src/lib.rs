@@ -60,6 +60,7 @@ mod questions;
 mod queues;
 mod reports;
 mod reviews;
+mod rewrites;
 mod routes;
 mod running_work;
 mod scopes;
@@ -88,6 +89,7 @@ pub use questions::{
 pub use queues::{Hold, NewHold, Queue, QueueChange, QueueQuery, QueueState, ReplacedHold};
 pub use reports::{NewReport, Report, ReportKind};
 pub use reviews::{NewReview, Review, ReviewKind, ReviewQuery};
+pub use rewrites::{ConversationEntry, ConversationPiece, ItemRewrite, Rewrite};
 pub use routes::{Method, Route, routes};
 pub use running_work::RunningWork;
 pub use scopes::{ScopeCounts, ScopeDeletion, ScopeHolding};

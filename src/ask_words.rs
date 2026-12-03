@@ -3,7 +3,7 @@
 //! a long unbroken token — an encoded payload, a hash, a long address — is no such words and is refused, as is a
 //! question too long to read at a glance, and an option that is a bare label or a step number, which says nothing to
 //! a person who has not read the rest. A question is never whether to do a thing at all — that is what the item's
-//! brief settles — and its recommendation is never the option that does nothing.
+//! goal settles — and its recommendation is never the option that does nothing.
 
 /// The sign of an option or a question that asks whether to do the thing: its words lowered, its apostrophes and
 /// its end punctuation taken off.
@@ -153,7 +153,7 @@ fn bare_label(option: &str) -> bool {
 }
 
 /// The refusal of a choice that is not a choice: a question that asks whether to do a thing at all, or one whose
-/// recommendation is the option that does nothing. What the item's brief settles, the job does; a recommendation
+/// recommendation is the option that does nothing. What the item's goal settles, the job does; a recommendation
 /// is the way forward the job itself would take, since a question nobody answers settles on it (docs/cli.md,
 /// 「`bmo-job job ask`」).
 pub fn direction_refusal(question: &str, options: &[String], recommended: Option<&str>) -> Option<String> {
@@ -168,7 +168,7 @@ pub fn direction_refusal(question: &str, options: &[String], recommended: Option
   if yes_no_pair || opened_as_do_or_not {
     return Some(
       "a question chooses between ways the work can go, never whether to do a thing at all: what the item's \
-       brief settles, do it. A step only the supervisor's reach grants is handed over as a request naming the \
+       goal settles, do it. A step only the supervisor's reach grants is handed over as a request naming the \
        command to run and what to report, and the work's way on without it stands as the other option."
         .to_owned(),
     );

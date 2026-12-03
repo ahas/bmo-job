@@ -1106,7 +1106,7 @@ async fn the_close_writes_its_standing_through_a_job_service_restart_and_ends_at
   let item = client
     .create_item(&NewItem {
       title: "closed through a restart".to_owned(),
-      brief: "close".to_owned(),
+      goal: "close".to_owned(),
       queue_name: "todo".to_owned(),
       ..NewItem::default()
     })

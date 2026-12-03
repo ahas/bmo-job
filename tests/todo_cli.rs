@@ -10,8 +10,8 @@ use bmo_job::todo_cli::{
   AddArgs, NextArgs, STANDING_STEP, StopHereArgs, TodoArgs, add, close, next, stop_here,
 };
 use bmo_job_client::{
-  Close, ClosePhase, GivenStep, ItemChange, ItemState, LeaseAsk, LeaseWait, NewItem, NewReview, PageQuery,
-  ReportKind, ReviewKind, Task, TaskAfter, TaskQuery, TaskState, WorkOrderBody,
+  Close, ClosePhase, GivenStep, ItemChange, ItemQuery, ItemState, LeaseAsk, LeaseWait, NewItem, NewReview,
+  PageQuery, ReportKind, ReviewKind, Task, TaskAfter, TaskQuery, TaskState, WorkOrderBody,
 };
 
 use support::Service;
@@ -32,7 +32,7 @@ async fn a_closing_leaves_its_reports_and_moves_no_state() {
   let item = client
     .create_item(&NewItem {
       title: "a closing item".to_owned(),
-      brief: "close it".to_owned(),
+      goal: "close it".to_owned(),
       queue_name: "todo".to_owned(),
       labels: BTreeMap::from([("lane".to_owned(), "todo".to_owned())]),
       ..NewItem::default()
@@ -103,7 +103,7 @@ async fn each_repository_s_close_is_written_on_the_item_and_a_closing_names_ever
   let item = client
     .create_item(&NewItem {
       title: "a waiting item".to_owned(),
-      brief: "close it once it is live".to_owned(),
+      goal: "close it once it is live".to_owned(),
       queue_name: "todo".to_owned(),
       labels: BTreeMap::from([("lane".to_owned(), "todo".to_owned())]),
       ..NewItem::default()
@@ -231,7 +231,7 @@ async fn the_command_leaves_the_account_with_the_address_and_token_the_run_names
   let item = client
     .create_item(&NewItem {
       title: "a command's item".to_owned(),
-      brief: "close it".to_owned(),
+      goal: "close it".to_owned(),
       queue_name: "todo".to_owned(),
       labels: BTreeMap::from([("lane".to_owned(), "todo".to_owned())]),
       ..NewItem::default()
@@ -288,7 +288,7 @@ async fn leased(service: &Service, title: &str) -> i64 {
   let item = client
     .create_item(&NewItem {
       title: title.to_owned(),
-      brief: "the work".to_owned(),
+      goal: "the work".to_owned(),
       queue_name: "todo".to_owned(),
       scope: Some("56".to_owned()),
       labels: BTreeMap::from([("lane".to_owned(), "todo".to_owned())]),
@@ -404,7 +404,8 @@ async fn a_row_raised_by_a_job_stands_a_draft_in_its_items_queue_and_scope() {
     &client,
     &AddArgs {
       title: "what is left".to_owned(),
-      judgement: "It was left because the source closed first.".to_owned(),
+      goal: "Close the parser's open file before the run ends.".to_owned(),
+      background: Some("  It was left because the source closed first.  ".to_owned()),
       raised_by: Some(item),
       repositories: Vec::new(),
       from_todo: Some("12:2".to_owned()),
@@ -418,6 +419,10 @@ async fn a_row_raised_by_a_job_stands_a_draft_in_its_items_queue_and_scope() {
 
   assert_eq!(row.state, ItemState::Draft);
   assert_eq!(row.queue_name, "todo");
+  // The verb files the two fields as they are: the goal trimmed, the background trimmed too, and no brief.
+  assert_eq!(row.goal.as_deref(), Some("Close the parser's open file before the run ends."));
+  assert_eq!(row.background.as_deref(), Some("It was left because the source closed first."));
+  assert_eq!(row.brief, "", "a row raised now holds no brief");
   assert_eq!(row.scope.as_deref(), Some("56"));
   assert_eq!(row.raised_by, Some(item));
   assert_eq!(row.labels["from-todo"], "12:2");
@@ -430,7 +435,7 @@ async fn a_row_raised_by_a_job_stands_a_draft_in_its_items_queue_and_scope() {
     &client,
     &AddArgs {
       title: "work in another repository".to_owned(),
-      judgement: "The source's run found it in a repository of its own.".to_owned(),
+      goal: "The source's run found it in a repository of its own.".to_owned(),
       raised_by: Some(item),
       repositories: vec!["another-repository".to_owned()],
       by: "helper".to_owned(),
@@ -453,7 +458,7 @@ async fn a_row_raised_by_a_job_stands_a_draft_in_its_items_queue_and_scope() {
     &client,
     &AddArgs {
       title: "work across repositories".to_owned(),
-      judgement: "The source's run found it spans a base library and its consumers.".to_owned(),
+      goal: "The source's run found it spans a base library and its consumers.".to_owned(),
       raised_by: Some(item),
       repositories: vec![
         "the-base".to_owned(),
@@ -476,7 +481,33 @@ async fn a_row_raised_by_a_job_stands_a_draft_in_its_items_queue_and_scope() {
 
   add(&client, &AddArgs::default())
     .await
-    .expect_err("a row names its title, judgement and source");
+    .expect_err("a row names its title, goal and source");
+
+  let no_goal = add(
+    &client,
+    &AddArgs {
+      title: "a row with no goal".to_owned(),
+      raised_by: Some(item),
+      background: Some("grounds, but nothing asked for".to_owned()),
+      ..AddArgs::default()
+    },
+  )
+  .await
+  .expect_err("the goal is the one text a row must carry");
+
+  assert!(no_goal.contains("goal"), "the refusal says what is missing: {no_goal}");
+  assert_eq!(
+    client
+      .items(&ItemQuery::default())
+      .await
+      .expect("read")
+      .items
+      .iter()
+      .filter(|item| item.title == "a row with no goal")
+      .count(),
+    0,
+    "a refused row is not filed"
+  );
 }
 
 /// A row raised out of an item carries that item's orderer, so a question about the row is told by the supervisor
@@ -488,7 +519,7 @@ async fn a_row_raised_out_of_an_item_carries_its_orderer() {
   let ordered = client
     .create_item(&NewItem {
       title: "an item a supervisor filed".to_owned(),
-      brief: "the source of the row".to_owned(),
+      goal: "the source of the row".to_owned(),
       queue_name: "todo".to_owned(),
       scope: Some("56".to_owned()),
       labels: BTreeMap::from([("ordered-by".to_owned(), "chat-agent".to_owned())]),
@@ -501,7 +532,7 @@ async fn a_row_raised_out_of_an_item_carries_its_orderer() {
     &client,
     &AddArgs {
       title: "what the run left".to_owned(),
-      judgement: "It was left for a later stage of the same work.".to_owned(),
+      goal: "It was left for a later stage of the same work.".to_owned(),
       raised_by: Some(ordered.id),
       repositories: Vec::new(),
       by: "job-7".to_owned(),
@@ -521,12 +552,12 @@ async fn a_row_raised_out_of_an_item_carries_its_orderer() {
     &client,
     &AddArgs {
       title: "a row out of an unlabelled item".to_owned(),
-      judgement: "The source names no supervisor.".to_owned(),
+      goal: "The source names no supervisor.".to_owned(),
       raised_by: Some(
         client
           .create_item(&NewItem {
             title: "an item of no orderer".to_owned(),
-            brief: "no label".to_owned(),
+            goal: "no label".to_owned(),
             queue_name: "todo".to_owned(),
             ..NewItem::default()
           })
@@ -553,7 +584,7 @@ async fn a_leased_item_s_steps_stand_fixed() {
   let item = client
     .create_item(&NewItem {
       title: "ordered work".to_owned(),
-      brief: "build the parser".to_owned(),
+      goal: "build the parser".to_owned(),
       queue_name: "todo".to_owned(),
       labels: BTreeMap::from([("lane".to_owned(), "todo".to_owned())]),
       ..NewItem::default()
@@ -676,7 +707,12 @@ async fn a_next_step_is_left_behind_the_item_s_plan_and_waits_on_the_work_it_nam
   let order = client.work_order(item).await.unwrap();
 
   assert_eq!(order.steps, [STANDING_STEP, "Wire the parser in"]);
-  assert_eq!(STANDING_STEP, "The work of the brief that waits on nothing");
+  assert_eq!(STANDING_STEP, "The work under way when its plan was written");
+  // The order made for an item takes its directive from the item's own goal, which is where a raised item keeps
+  // its words (docs/api.md, Items, 「Its three texts」).
+  let stood = client.item(item).await.expect("read");
+
+  assert_eq!(order.directive, stood.goal.expect("the item's own goal"));
 
   let after = TaskAfter {
     item_id: other,

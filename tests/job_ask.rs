@@ -129,7 +129,7 @@ async fn item(client: &JobClient) -> i64 {
   client
     .create_item(&NewItem {
       title: "an item asked about".to_owned(),
-      brief: "ask".to_owned(),
+      goal: "ask".to_owned(),
       queue_name: "todo".to_owned(),
       ..NewItem::default()
     })
@@ -1259,7 +1259,7 @@ async fn a_question_is_told_in_the_voice_of_the_supervisor_that_ordered_its_item
   let ordered = client
     .create_item(&NewItem {
       title: "an item a supervisor filed".to_owned(),
-      brief: "ask".to_owned(),
+      goal: "ask".to_owned(),
       queue_name: "todo".to_owned(),
       scope: Some(ROOM.to_string()),
       labels: [("ordered-by".to_owned(), "chat-agent".to_owned())].into(),
@@ -1271,7 +1271,7 @@ async fn a_question_is_told_in_the_voice_of_the_supervisor_that_ordered_its_item
   let plain = client
     .create_item(&NewItem {
       title: "an item of no orderer".to_owned(),
-      brief: "ask".to_owned(),
+      goal: "ask".to_owned(),
       queue_name: "todo".to_owned(),
       scope: Some(ROOM.to_string()),
       ..NewItem::default()
@@ -1642,7 +1642,7 @@ async fn the_question_goes_to_the_items_own_room_else_to_the_room_of_the_item_it
   let (address, heard) = receiver(false).await;
   let raise = |title: &str, scope: &str, raised_by: Option<i64>| NewItem {
     title: title.to_owned(),
-    brief: "ask".to_owned(),
+    goal: "ask".to_owned(),
     queue_name: "todo".to_owned(),
     scope: Some(scope.to_owned()),
     raised_by,

@@ -19,10 +19,21 @@ most 200 rows, one line each: `#<id> [<state>] <title> · <assignee> · merged i
 - `chat`: one room's items, by chat id; default: this turn's room, or the whole queue outside a turn.
 
 `worker/todo_show` and `bmo/todo_show` read one item: `#<id> <title> [<state>]`, a line of `queueName`,
-`requesterName`, `assigneeName` and `scope`, the brief, then `Notes`, `Questions` and `Reports`. A note line is
-`- <writer> (note <id>): <text>`. A question line is `#<id> [<state>] <text>`, with `→ <answer>` once answered.
+`requesterName`, `assigneeName` and `scope`, then the item's own three texts, then `Notes`, `Questions` and
+`Reports`. The three are the whole of what the item is told in its own words:
 
-The brief is answered whole. Of the three lists the entries are answered from the newest back, each whole, until the
+- `Conversation`: the words it was asked in, one line each `- [#<message>] <who> <when in epoch milliseconds>: <text>`,
+  in the order they were said. Where the item carries none, the section is not there.
+- `Background`: what stands around the work, where it has one.
+- `Goal`: what the work is to reach. An item raised before these were fields answers `Brief` in its place.
+
+A note line is `- <writer> (note <id>): <text>`. A question line is `#<id> [<state>] <text>`, with `→ <answer>`
+once answered.
+
+What each rewrite of the item took out of it answers nowhere in this reading: an item says what it says now. Those
+words stand in its rewrites, which the job service answers at its own route.
+
+The three texts are answered whole. Of the three lists the entries are answered from the newest back, each whole, until the
 characters run out: 4,000 of notes, 2,000 of questions and 2,000 of reports. What is not reached is folded away, each
 section naming how many it folded and which entries, and a last line counts everything folded. The newest entry of a
 section is answered whatever its length. The job's final report and every question still waiting on its answer are
@@ -47,14 +58,19 @@ Files a row through the job service. It is a draft until an approver approves it
 its labels unattended.
 
 - `title` (required): the row's title.
-- `what`, `do`, `conclusion`: what the work is, what has to be done, what was concluded. They are joined, in that
-  order, into the brief.
+- `goal` (required): what the row is to reach, in the words the work is to answer to. Say the outcome, not the
+  procedure: the steps its work runs in are written by whoever orders the row, never in a goal.
+- `background`: what stands around the work, what is going on and what was concluded, where the goal alone would
+  leave whoever reads the row guessing. Left out, the row carries no background.
 - `chat`: the room it came from, by chat id; default: this turn's room.
 - `requester`: who asked; default: this session's agent.
 - `model`: the job model, kept as the `model` label.
 
+A row files no brief and joins no parts into one text: `goal` and `background` go to the service as the two fields
+they are. A `goal` with nothing in it is refused before anything is filed.
+
 ```
-bmo use bmo/todo_add --json '{"title": "Fix the held filter", "what": "The list skips held items.", "do": "Read held items under held: true."}'
+bmo use bmo/todo_add --json '{"title": "Fix the held filter", "goal": "The list shows held items under held: true.", "background": "The owner found the filter skipping them."}'
 ```
 
 The answer is `id` and `state`.
@@ -66,7 +82,13 @@ Adds words to an item as a note; a running job reads them before it reports.
 - `item` (required), `text` (required).
 - `by`: whose words; default: this session's agent.
 
-The answer is `Added the words to item #<id>.`
+A note is words beside the item: it widens no step of the plan the job runs in, writes no text of the item and
+stops no work, so the stage under way runs on to its end. Where the words make that stage wrong, taking it down is
+the stop's own road (`bmo/job_reassign`); where they change what the work is, rewrite the item so the words stand
+in its conversation and the new outcome in its goal, and write the steps behind the work again.
+
+The answer says the same, so the words you added are read for what they do:
+`Added the words to item #<id> as a note: ...`.
 
 ## bmo/todo_wait
 

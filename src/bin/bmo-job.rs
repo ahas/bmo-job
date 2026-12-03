@@ -92,9 +92,12 @@ enum Verb {
     /// The new row's title.
     #[arg(long, value_name = "words", allow_hyphen_values = true)]
     title: Option<String>,
-    /// What the work is, why it was left and what to do about it: the new row's brief.
+    /// What the new row is to reach: its own goal. `--judgement` is the same field.
+    #[arg(long, alias = "judgement", value_name = "words", allow_hyphen_values = true)]
+    goal: Option<String>,
+    /// What stands around the new row's work: its background, where the goal alone does not carry it.
     #[arg(long, value_name = "words", allow_hyphen_values = true)]
-    judgement: Option<String>,
+    background: Option<String>,
     /// The strands of notes the new row takes up, as `<id>:<strand>[,<id>:<strand>]`.
     #[arg(long = "from-todo", value_name = "strands")]
     from_todo: Option<String>,
@@ -1013,7 +1016,8 @@ async fn main() -> ExitCode {
       report,
       unfinished,
       title,
-      judgement,
+      goal,
+      background,
       from_todo,
       raised_by,
       repositories,
@@ -1031,7 +1035,8 @@ async fn main() -> ExitCode {
           };
           let args = AddArgs {
             title: title.unwrap_or_default(),
-            judgement: judgement.unwrap_or_default(),
+            goal: goal.unwrap_or_default(),
+            background,
             raised_by,
             repositories,
             from_todo,

@@ -45,7 +45,8 @@ Never make the same call unchanged.
   Example: `job_items` with `{"state": "draft,open", "label": "series=release"}`.
 - The order is `priority` from highest, then `position` from lowest, then `id`. An item filed with no priority
   takes 0.
-- `job_item` with `{"itemId": <itemId>}`: one item whole: title, brief, `requesterName`, `labels`, state, lease, approvals.
+- `job_item` with `{"itemId": <itemId>}`: one item whole: title, its `conversation`, `background` and `goal` (or
+  the `brief` of an item raised before those were fields), `requesterName`, `labels`, state, lease, approvals.
 - `job_work_order` with `{"itemId": <itemId>}`: its purpose, directive and steps; `not-found` means it has none.
   `job_tasks` with `{"itemId": <itemId>, "current": true}`: the tasks of the stage under way.
 - `job_queues`: every queue, whether it is paused or held, and how many items are open and leased in it.
@@ -79,7 +80,10 @@ the item keeps.
 - Switch the item's standing notices off with a reason: `job_item_update` with `{"itemId": <itemId>, "noticesOff":
   {"reason": "waits for the card upgrade"}}`; on again with `"noticesOff": null`. A switch-off without a reason is refused
   `reason_required`.
-- Change title, brief, `assigneeName`, `requesterName`, `queueName` or `scope` the same way.
+- Change title, brief (an item raised before the three texts), `assigneeName`, `requesterName`, `queueName` or
+  `scope` the same way. A change naming `background`, `goal` or `conversation` is refused: those are a rewrite's,
+  which keeps the words it takes out of the item. There is no tool for a rewrite: a harness reads an item, it does
+  not rewrite one.
 - Set or take off a few labels on one or many items without sending the rest: `job_items_relabel` with `{"ids":
   [<itemId>, <otherItemId>], "labels": {"model": "<model>", "follows": null}}`. A key given null is taken off; every other key
   stays. An item a lease holds fixed comes back under `refused` with why.
@@ -87,7 +91,8 @@ the item keeps.
 ## Notes and reports
 
 - `job_note_add` with `{"itemId": <itemId>, "text": "...", "actorName": "<your name>"}`: one more condition or a
-  record on an item; `text` and `actorName` are required. `job_notes` with `{"itemId": <itemId>}` reads
+  record on an item; `text` and `actorName` are required. A note is words beside the item: it widens no step of the
+  plan the job runs in and writes no text of the item. `job_notes` with `{"itemId": <itemId>}` reads
   them; pass the last note's `id` as `after` and a `waitMs`
   to wait for the next.
 - `job_report` with `{"itemId": <itemId>, "kind": "progress", "body": "...", "actorName": "<your name>"}`: how far
