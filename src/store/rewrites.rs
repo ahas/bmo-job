@@ -1,6 +1,6 @@
 //! An item's own three texts and the one act that writes them (docs/api.md, Items, 「Its three texts」): the
-//! rewrite, which sets the background and goal, adds the conversation pieces an instruction brought, saves the
-//! plan ahead of the work beside them, and keeps the words it superseded as one row no job is ever launched from.
+//! rewrite, which sets the background and goal, adds the conversation pieces an instruction brought, and keeps the
+//! words it superseded as one row no job is ever launched from.
 
 use bmo_job_client::{
   ConversationEntry, ConversationPiece, Item, ItemRewrite, ItemState, Page, Rewrite, RunningWork,
@@ -9,7 +9,6 @@ use sqlx::Row;
 use sqlx::sqlite::SqliteRow;
 
 use super::items::{item_at, save_item, told_changed};
-use super::work_orders::save_plan_in;
 use super::{Store, Tx, filled, page_limit, paged};
 use crate::access::Caller;
 use crate::refusal::Refusal;
@@ -103,17 +102,13 @@ impl Store {
       background,
       goal,
       conversation,
-      steps,
-      open,
-      live_stage,
     } = rewrite;
     filled("actorName", &actor_name)?;
 
     if background.is_none() && goal.is_none() && conversation.is_empty() {
       return Err(Refusal::bad_request(
         "A rewrite writes the item's own words: name a background, a goal or the conversation pieces to add.",
-      )
-      .next("To write the plan alone, where no text moves with it, use the work order's own routes."));
+      ));
     }
 
     if let Some(background) = background.as_deref() {
@@ -164,13 +159,9 @@ impl Store {
     save_item(&mut tx, &item).await?;
     told_changed(&mut tx, now, &item, previous, caller.name.as_deref()).await?;
 
-    if let Some(steps) = steps {
-      save_plan_in(&mut tx, &item, caller, steps, open, live_stage, now).await?;
-    }
-
     self.commit(tx).await?;
 
-    // A rewrite never stops the work under way: the words reach the item and the plan ahead of it, and the stage
+    // A rewrite never stops the work under way: the words reach the item, and the stage
     // runs to its end (docs/api.md, Items, 「Its three texts」).
     if previous == ItemState::Leased {
       item.running_work = Some(RunningWork::RunToEnd);

@@ -20,7 +20,6 @@ use crate::reviews::{NewReview, Review, ReviewQuery};
 use crate::rewrites::{ItemRewrite, Rewrite};
 use crate::scopes::{ScopeDeletion, ScopeHolding};
 use crate::subscriptions::{NewSubscription, Subscription, SubscriptionChange, SubscriptionQuery};
-use crate::work_orders::{NewStep, Task, TaskChange, TaskQuery, WorkOrder, WorkOrderBody, WorkOrderChange};
 
 /// A schema the generator makes, its nested types referred to where the generator keeps its definitions.
 pub type SchemaOf = fn(&mut SchemaGenerator) -> Schema;
@@ -278,15 +277,15 @@ pub fn routes() -> Vec<Route> {
       "/items/{itemId}/rewrites",
       "createItemsRewritesByItemId",
       "items",
-      "Rewrite an item's own words in one act: its new background and goal, the conversation pieces an instruction \
-       adds, and the plan ahead of the work, written together. The words it supersedes become one rewrite row; the \
-       item is answered as it now stands, and the work its lease stands for runs on to its end.",
+      "Rewrite an item's own words in one act: its new background and goal and the conversation pieces an \
+       instruction adds, written together. The words it supersedes become one rewrite row; the item is answered as \
+       it now stands, and the work its lease stands for runs on to its end.",
     )
     .with(
       None,
       Some(referred::<ItemRewrite>),
       vec![json::<Item>(200, "The item as it now stands.")],
-      &[BadRequest, NotFound, Conflict, StepsSupervisor],
+      &[BadRequest, NotFound, Conflict],
     ),
     route(
       Get,
@@ -379,84 +378,6 @@ pub fn routes() -> Vec<Route> {
       Some(referred::<ClosesMove>),
       vec![json::<Vec<Close>>(200, "The record as it now stands.")],
       &[BadRequest, NotFound, Conflict, CloseOrdered, CloseSupervisor],
-    ),
-    route(Get, "/items/{itemId}/work-order", "listItemsWorkOrderByItemId", "items", "An item's work order.").with(
-      None,
-      None,
-      vec![json::<WorkOrder>(200, "The work order.")],
-      &[NotFound],
-    ),
-    route(Put, "/items/{itemId}/work-order", "putItemsWorkOrderByItemId", "items", "Save an item's work order whole.")
-      .with(
-        None,
-        Some(referred::<WorkOrderBody>),
-        vec![
-          json::<WorkOrder>(200, "The work order replaced."),
-          json::<WorkOrder>(201, "The work order made."),
-        ],
-        &[BadRequest, NotFound, Conflict, StepsSupervisor],
-      ),
-    route(
-      Patch,
-      "/items/{itemId}/work-order",
-      "changeItemsWorkOrderByItemId",
-      "items",
-      "Edit, resume or reopen a work order.",
-    )
-    .with(
-      None,
-      Some(referred::<WorkOrderChange>),
-      vec![json::<WorkOrder>(200, "The work order changed.")],
-      &[BadRequest, NotFound, Conflict, StepsSupervisor],
-    ),
-    route(
-      Post,
-      "/items/{itemId}/work-order/steps",
-      "createItemsWorkOrderStepsByItemId",
-      "items",
-      "Add one step behind a work order's plan, a leased item's included, optionally waiting on another item's \
-       work; where the item has no work order, standing names the work under way and the order is made.",
-    )
-    .with(
-      None,
-      Some(referred::<NewStep>),
-      vec![json::<Task>(201, "The step's task.")],
-      &[BadRequest, NotFound, Conflict, UnknownItem, StandingRequired],
-    ),
-    route(
-      Get,
-      "/items/{itemId}/work-order/tasks",
-      "listItemsWorkOrderTasksByItemId",
-      "items",
-      "A work order's tasks; current=true for the stage under way.",
-    )
-    .with(
-      Some(object::<TaskQuery>),
-      None,
-      vec![json::<Page<Task>>(200, "A page of tasks.")],
-      &[BadRequest, NotFound],
-    ),
-    route(
-      Get,
-      "/items/{itemId}/work-order/tasks/{taskId}",
-      "readItemsWorkOrderTasksByItemIdTaskId",
-      "items",
-      "One task.",
-    )
-    .with(None, None, vec![json::<Task>(200, "The task.")], &[NotFound]),
-    route(
-      Patch,
-      "/items/{itemId}/work-order/tasks/{taskId}",
-      "changeItemsWorkOrderTasksByItemIdTaskId",
-      "items",
-      "Move a task: current, done, skipped, waiting again, or to another stage; set or clear the item's work it \
-       waits on.",
-    )
-    .with(
-      None,
-      Some(referred::<TaskChange>),
-      vec![json::<Task>(200, "The task moved.")],
-      &[BadRequest, NotFound, Conflict, UnknownItem],
     ),
     route(Get, "/label-values", "listLabelValues", "label-values", "Every label key's list of values, in key order.")
       .with(

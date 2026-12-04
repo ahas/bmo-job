@@ -28,7 +28,7 @@ pub fn openapi() -> Value {
       "mcp": "bmo-job mcp",
       "entry": "A harness subscribes with job_subscribe to the queues it serves (or names them when it starts the \
         server), and is told of each item opened there by an MCP notification; it takes that item, or the next of a \
-        queue, with job_lease_next, reads its conversation, background and goal, its notes and work order, hears \
+        queue, with job_lease_next, reads its conversation, background and goal, its notes, hears \
         words appended while it works by \
         the same subscription or job_notes, reports with job_report and closes the item. The server renews the \
         leases and subscriptions it took while its harness runs, and lets them go when it stops.",

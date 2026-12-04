@@ -3,8 +3,8 @@
 use crate::support;
 
 use bmo_job_client::{
-  EventQuery, GivenStep, LeaseAsk, LeaseWait, NewItem, NewNote, NewQuestion, NewSubscription, ScopeCounts,
-  ScopeDeletion, WorkOrderBody,
+  EventQuery, LeaseAsk, LeaseWait, NewItem, NewNote, NewQuestion, NewSubscription, ScopeCounts,
+  ScopeDeletion,
 };
 
 use support::Service;
@@ -41,20 +41,6 @@ async fn a_scope_is_counted_previewed_and_let_go() {
     )
     .await
     .expect("noted");
-  client
-    .put_work_order(
-      item.id,
-      &WorkOrderBody {
-        purpose: "p".into(),
-        directive: "d".into(),
-        steps: vec![GivenStep::from("one")],
-        open: false,
-        live_stage: None,
-        state: None,
-      },
-    )
-    .await
-    .expect("ordered");
   client
     .take_lease(
       &LeaseAsk {
@@ -93,8 +79,8 @@ async fn a_scope_is_counted_previewed_and_let_go() {
     notes: 1,
     reports: 0,
     reviews: 0,
-    work_orders: 1,
-    tasks: 1,
+    work_orders: 0,
+    tasks: 0,
     leases: 1,
     questions: 1,
     replies: 0,

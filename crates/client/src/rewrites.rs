@@ -5,9 +5,6 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::fields::present;
-use crate::work_orders::GivenStep;
-
 /// One message of an item's conversation, as the item answers it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -64,9 +61,8 @@ pub struct Rewrite {
   pub at: i64,
 }
 
-/// A rewrite of an item: its new texts, the conversation pieces this instruction adds, and the plan ahead of the
-/// work, all written in one act. At least one of `background`, `goal` and `conversation` is required, since steps
-/// alone are written by the plan's own routes.
+/// A rewrite of an item: its new texts and the conversation pieces this instruction adds, written in one act. At
+/// least one of `background`, `goal` and `conversation` is required.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ItemRewrite {
@@ -81,13 +77,4 @@ pub struct ItemRewrite {
   /// The pieces added behind the conversation that stood, in the order they were said.
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   pub conversation: Vec<ConversationPiece>,
-  /// The plan whole, as a save of the work order takes it: every step the work has reached stands where it stands.
-  #[serde(default, skip_serializing_if = "Option::is_none")]
-  pub steps: Option<Vec<GivenStep>>,
-  /// Whether steps are still to be written behind the plan's last one; left out, the mark stands.
-  #[serde(default, skip_serializing_if = "Option::is_none")]
-  pub open: Option<bool>,
-  /// The first stage that works on the live system: left out it stands, set to null it is cleared.
-  #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
-  pub live_stage: Option<Option<i64>>,
 }

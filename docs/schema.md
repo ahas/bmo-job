@@ -39,8 +39,8 @@ before 1.0.0 brings it up first. One of a later version than the current is refu
 | `rewrites` | One background and goal a rewrite of an item took out of it, with who superseded them and when. A rewrite answers them and nothing else, and no read a job is launched from does |
 | `reports` | A report on an item |
 | `reviews` | An entry of an item's review: the run it examines, its stage and round, its kind, words and labels |
-| `work_orders` | An item's work order, keyed by the item: its purpose and directive, its steps, the first stage that works on the live system where one does, and its state |
-| `tasks` | A task of a work order: its stage, title, state and assignee, and the item and repository its step waits on, both null where it waits on none |
+| `work_orders` | An item's work order from when items carried a plan of steps, keyed by the item; kept as history, and nothing writes it now |
+| `tasks` | A task of such a work order; kept as history, and nothing writes it now |
 | `queues` | A queue by its name: its state, its holds, each under its key, and the last key it gave a hold |
 | `leases` | A lease, standing or ended, the caller whose token took it, and what of its item it holds fixed; an ended one is kept so its key is answered `gone` |
 | `questions` | A question: its words and choices, the recommendation it carries and why, who it is put to, its state, the wait its due time is counted with (the supervisor's question wait, the ask's, or the move's once it is put to a person), its due time, the time its clock had left when paused, whether its due time was told, whether its asker tells of it itself, the last reply its asker was handed, and who put it to a person in the supervisor's place, or `due time` where the service did, and when, and the asker's reference to the notice it told it with |

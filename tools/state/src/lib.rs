@@ -1,17 +1,14 @@
 //! The chat agent's state readings for the tool host (the chat agent's `bmo` namespace): what runs and what
-//! waits on this machine, a room's job runs, one item's work order and a room's archived messages. The
-//! running jobs and the room's runs are the agency's, the work order is the job service's, and the archive is
-//! the receiver's, each read over its own documented API.
+//! waits on this machine, a room's job runs and a room's archived messages. The running jobs and the room's runs
+//! are the agency's and the archive is the receiver's, each read over its own documented API.
 
 use serde::Deserialize;
 use serde_json::Value;
 
-use tool_call::{
-  Answer, Handed, entry_name, job_service, read_handed, receiver_service, turn_room, write_answer,
-};
+use tool_call::{Answer, Handed, entry_name, read_handed, receiver_service, turn_room, write_answer};
 
 /// The entries this executable answers, as its manifest declares them.
-pub const ENTRIES: [&str; 4] = ["running", "jobs", "work_order", "archive_scan"];
+pub const ENTRIES: [&str; 3] = ["running", "jobs", "archive_scan"];
 
 /// What the two run readings take.
 #[derive(Debug, Default, Deserialize)]
@@ -23,12 +20,6 @@ pub struct RunsArgs {
   /// A job's report whole.
   #[serde(default)]
   pub full: bool,
-}
-
-/// One work order asked for.
-#[derive(Debug, Deserialize)]
-pub struct WorkOrderArgs {
-  pub item: i64,
 }
 
 /// A room's archive read.
@@ -86,33 +77,6 @@ pub fn run_line(job: &Value, full: bool) -> String {
   one
 }
 
-/// One work order's task as one line: its stage, its state, its title and its assignee, and where the step
-/// waits on another item's work, the item it waits on and the repository that work must stand on.
-pub fn task_line(task: &Value) -> String {
-  let assignee = text(task, "assigneeName").map(|name| format!(" ({name})")).unwrap_or_default();
-  let waits = task
-    .get("after")
-    .filter(|after| after.is_object())
-    .map(|after| {
-      format!(
-        " · waits on item #{} in {}",
-        number(after, "itemId").unwrap_or(0),
-        text(after, "repository").unwrap_or_default()
-      )
-    })
-    .unwrap_or_default();
-
-  format!(
-    "  {}. [{}] {}{}{} · task {}",
-    number(task, "stage").unwrap_or(0),
-    text(task, "state").unwrap_or_default(),
-    text(task, "title").unwrap_or_default(),
-    assignee,
-    waits,
-    number(task, "id").unwrap_or(0)
-  )
-}
-
 /// The room a call reads: the one it names or the turn's own, or why it names none.
 fn room(args: &RunsArgs, handed: &Handed) -> Result<i64, Answer> {
   args.chat.or_else(|| turn_room(&handed.session)).ok_or_else(|| {
@@ -122,7 +86,7 @@ fn room(args: &RunsArgs, handed: &Handed) -> Result<i64, Answer> {
   })
 }
 
-/// The entries: the two run readings, one work order and the room's archive.
+/// The entries: the two run readings and the room's archive.
 pub async fn answer(handed: &Handed) -> Answer {
   let name = entry_name(&handed.entry);
   if !ENTRIES.contains(&name) {
@@ -132,7 +96,6 @@ pub async fn answer(handed: &Handed) -> Answer {
   match name {
     "running" => running(handed).await,
     "jobs" => jobs(handed).await,
-    "work_order" => work_order(handed).await,
     "archive_scan" => archive_scan(handed).await,
     other => Answer::refusal(format!("this executable holds no entry {other}")),
   }
@@ -201,46 +164,6 @@ async fn jobs(handed: &Handed) -> Answer {
     }
     Err(why) => Answer::refusal(why),
   }
-}
-
-async fn work_order(handed: &Handed) -> Answer {
-  let args: WorkOrderArgs = match serde_json::from_value(handed.arguments.clone()) {
-    Ok(args) => args,
-    Err(why) => return Answer::refusal(format!("work_order: {why}")),
-  };
-  let service = match job_service(&handed.session) {
-    Ok(service) => service,
-    Err(why) => return Answer::refusal(why),
-  };
-  let order = match tool_call::get(&service, &format!("/items/{}/work-order", args.item), &[]).await {
-    Ok(order) => order,
-    Err(why) => return Answer::refusal(why),
-  };
-  let tasks = tool_call::get(
-    &service,
-    &format!("/items/{}/work-order/tasks", args.item),
-    &[("limit", "500".to_owned())],
-  )
-  .await;
-  let mut lines = vec![format!("item #{} — {}", args.item, text(&order, "state").unwrap_or_default())];
-
-  if let Some(purpose) = text(&order, "purpose") {
-    lines.push(format!("purpose: {purpose}"));
-  }
-  if let Some(directive) = text(&order, "directive") {
-    lines.push(format!("directive: {directive}"));
-  }
-  if let Ok(page) = tasks
-    && let Some(tasks) = page.get("items").and_then(Value::as_array)
-    && !tasks.is_empty()
-  {
-    lines.push("tasks".to_owned());
-    for task in tasks {
-      lines.push(task_line(task));
-    }
-  }
-
-  Answer::lines(lines)
 }
 
 async fn archive_scan(handed: &Handed) -> Answer {

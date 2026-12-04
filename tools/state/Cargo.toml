@@ -1,6 +1,6 @@
 [package]
 name = "state-tool"
-description = "The chat agent's state readings for the tool host: what runs, a room's job runs, a work order and a room's archive."
+description = "The chat agent's state readings for the tool host: what runs, a room's job runs and a room's archive."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

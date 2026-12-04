@@ -161,21 +161,6 @@ stopped and its run goes on to its end.
 
 Takes one note of an item back: `item` and `note`, the number `todo_show` shows as `(note <id>)`. Only the operator.
 
-## bmo/work_order_set
-
-Changes an item's work order, naming only what changes: `state`, `purpose`, `directive`. `state` is `draft`,
-`saved`, `running` or `done`, or `save` (saved), `resume` (running), `reopen` (running, from done), `close` (done).
-The job service judges which move its state allows. Read it first with `bmo/work_order`. Only the operator.
-
-```
-bmo use bmo/work_order_set --json '{"item": "<id>", "state": "resume"}'
-```
-
-## bmo/work_order_task_set
-
-Moves one task: `item`, `task` (the `task <id>` of `bmo/work_order`'s line) and `state`: `skip` (skipped), `rerun`
-or `restore` (waiting), `current`, `done`. Only the operator.
-
 ## bmo/queue_list and bmo/queue_show
 
 `queue_list`: every queue, `<name> [<state>] · <n> open · <n> leased · <n> holds`. `queue_show` with `queue`: that
@@ -205,7 +190,7 @@ it: its item is open again for the next lease, and the holder's run is not stopp
 
 ## Who may operate the queue
 
-A state, place, title, brief or notices change, a note taken back, a work order or task moved, a queue paused or
+A state, place, title, brief or notices change, a note taken back, a queue paused or
 held, and a lease broken are the operator's: the platform's administrator, whose supervisors' sessions hold the
 grant `node.admin`, or a person who may change the console's live screen. Another session is refused before
 anything changes: the host answers `the session holds no grant for node.admin`, and `todo_set`'s own refusal says who

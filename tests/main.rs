@@ -30,4 +30,3 @@ mod scopes;
 mod serve;
 mod subscriptions;
 mod todo_cli;
-mod work_orders;

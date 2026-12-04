@@ -33,7 +33,7 @@ recorded under that name (docs/api.md, "Approvals").
 |---|---|
 | `token_file` | The file holding the caller's bearer token, read as `[server] token_file` is; a token that is the shared one or another caller's is refused |
 | `approves` | Whether the caller's approval opens a draft: `true` makes it an approver, whose approval is of the kind `approval`; left out it is `false`, and the caller's approval is a recommendation |
-| `supervises` | Whether the caller supervises the work: `true` lets it settle a question put to the supervisor, ask a person, put such a question to a person instead and take one back, and bars it from settling a question put to a person (docs/api.md, 「The addressee」), lets it permit a merge and make a close of its own (docs/api.md, 「Where its closes stand」), and lets it change the steps of a leased item's plan, ahead of the work the job has reached (docs/api.md, 「Work orders and tasks」); left out it is `false`, the caller answers for a person, and a close it makes merges only a commit somebody permitted |
+| `supervises` | Whether the caller supervises the work: `true` lets it settle a question put to the supervisor, ask a person, put such a question to a person instead and take one back, and bars it from settling a question put to a person (docs/api.md, 「The addressee」), lets it permit a merge and make a close of its own (docs/api.md, 「Where its closes stand」); left out it is `false`, the caller answers for a person, and a close it makes merges only a commit somebody permitted |
 
 A deployment marks as an approver the caller whose word alone puts work into a queue, and gives its token only to
 what acts on that word. A deployment that marks none opens no draft by an approval. Where a deployment marks the

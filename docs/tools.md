@@ -4,9 +4,9 @@
 
 - **The service provides three tools to the tool host,** each a folder under `tools/` with its `tool.toml`,
   the executable it runs and the schemas its entries name: `todo`, the queue's readings, its filing, the words
-  added to a row, its labels and its approval, and the operator's changes of items, work orders, queues, holds and
-  leases; `state`, the chat agent's readings of what runs, a room's job runs,
-  one item's work order and a room's archived messages; and `launch`, a research sent out and an item's work moved
+  added to a row, its labels and its approval, and the operator's changes of items, queues, holds and
+  leases; `state`, the chat agent's readings of what runs, a room's job runs
+  and a room's archived messages; and `launch`, a research sent out and an item's work moved
   to another agent or model.
 - **Each is declared in the tool host's manifest format,** protocol 1, and placed and registered by this
   repository's deployment (docs/deploy.md). The host reads every manifest alike and knows no entry by name.
@@ -81,7 +81,7 @@
   and its labels as they now stand, or why it was refused with the next step. An item a running job's lease holds
   fixed is refused, since what a job was launched with changes only once it has stopped: moving its work is
   `bmo/job_reassign`. Beyond its labels it changes one item, named by `item`, through `PATCH /items/{itemId}`, as
-  「Items, work orders and tasks」 says.
+  「Items」 says.
 - **`bmo/todo_approve`** gives the chat caller's approval through `PATCH /items/{itemId}`, and with `unapprove`
   withdraws it through the same route with `state: "draft"` (docs/api.md, "Approvals"): an item `open` or `held`
   goes back to awaiting approval, its approvals taken off. An item a lease stands on is refused with the lease, its
@@ -91,7 +91,7 @@
 
 - **The console lets the platform's administrator operate the queue, and a person who may change its live
   screen;** the agent road judges the first alone. Operating the queue is moving an item's state, its place, its
-  title, brief or notices, taking a note back, moving a work order or a task, pausing or opening a queue, adding or
+  title, brief or notices, taking a note back, pausing or opening a queue, adding or
   releasing a hold, and breaking a lease.
 - **A hosted entry judges it by the session's record.** Each entry that operates the queue declares the grant
   `node.admin`, the resource the issuer writes into the record of the platform's operator alone, a supervisor of no
@@ -109,7 +109,7 @@
   lease broken leave the holder's run going on to its end; each answer says so where the service says the item or
   the queue stood leased.
 
-## Items, work orders and tasks
+## Items
 
 - **`bmo/todo_set` changes one item beyond its labels:** `state` to `open` (its release), `draft` (its approval
   withdrawn, as `bmo/todo_approve` with `unapprove` does), `held` with `reason`, `dropped`, or `merged` with `mergedInto`, a `mergedInto` alone moving it to `merged`; `title`, and `brief` where
@@ -121,14 +121,6 @@
   the work takes it. Approving stays `bmo/todo_approve`. Labels named in the same call are merged after the change,
   as above.
 - **`bmo/todo_note_remove`** takes one note of an item back, by the item and the note's number.
-- **`bmo/work_order_set`** changes an item's work order as a merge, naming only what changes: `state`, `purpose`
-  and `directive`. The state is named as the work order's own, `draft`, `saved`, `running` or `done`, or by the
-  console's words for the same moves: `save` is `saved`, `resume` and `reopen` are `running`, `close` is `done`. The
-  service judges which move the work order's state allows (docs/api.md, "Work orders and tasks"). Its steps are
-  added one at a time with `bmo-job todo --next`, never replaced whole from here.
-- **`bmo/work_order_task_set`** moves one task: `waiting`, `current`, `done` or `skipped`, or `skip` for
-  `skipped` and `rerun` or `restore` for `waiting`.
-- **The state tool's `work_order`** reads the work order and its tasks, each with the number this entry names it by.
 
 ## The queue, its holds and its leases
 
@@ -151,9 +143,6 @@
   runs are the `jobs` reading.
 - **`jobs`** is the agency's jobs for the room the call names or the turn's own, newest first, each with its
   state, its item, its worker, its role and its room, and its report where `full` asks for it.
-- **`work_order`** is the job service's work order of one item: its state, its purpose, its directive and its
-  tasks in stage order, each task with its number, and with the item whose work its step waits on and the
-  repository that work must stand on, where it waits on any.
 - **`archive_scan`** is the receiver's messages of one room, newest first: one message by its id, or a page
   narrowed by the text it holds, the message it carries on before and its sender.
 

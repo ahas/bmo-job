@@ -1,5 +1,5 @@
 # The queue's entries for the tool host: the worker's two readings and the chat agent's readings, filing, words,
-# labels and approval, and the operator's changes of items, work orders, queues, holds and leases, each answered out
+# labels and approval, and the operator's changes of items, queues, holds and leases, each answered out
 # of the job service's own routes (docs/tools.md).
 
 [tool]
@@ -194,27 +194,5 @@ input = "todo_note_remove.json"
 manual = "manual.md"
 output = "reading.json"
 hints = { destructive = true }
-capabilities = ["room.tools"]
-grant = "node.admin"
-
-[[entry]]
-namespace = "bmo"
-name = "work_order_set"
-description = "Move an item's work order (save, resume, close, reopen) or change its purpose or directive."
-input = "work_order_set.json"
-manual = "manual.md"
-output = "reading.json"
-hints = { idempotent = true }
-capabilities = ["room.tools"]
-grant = "node.admin"
-
-[[entry]]
-namespace = "bmo"
-name = "work_order_task_set"
-description = "Move one task of an item's work order: skip it, run it again or restore it."
-input = "work_order_task_set.json"
-manual = "manual.md"
-output = "reading.json"
-hints = { idempotent = true }
 capabilities = ["room.tools"]
 grant = "node.admin"

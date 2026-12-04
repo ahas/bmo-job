@@ -45,8 +45,6 @@ async fn every_change_is_refused_to_a_record_without_the_operator_s_grant() {
     ("queue_hold_remove", json!({ "queue": "todo", "hold": 1 })),
     ("lease_remove", json!({ "lease": 1 })),
     ("todo_note_remove", json!({ "item": "1", "note": 1 })),
-    ("work_order_set", json!({ "item": "1", "state": "resume" })),
-    ("work_order_task_set", json!({ "item": "1", "task": 1, "state": "skip" })),
   ];
 
   for (entry, arguments) in calls {

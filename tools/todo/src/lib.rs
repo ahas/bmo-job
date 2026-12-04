@@ -19,7 +19,7 @@ use tool_call::{
 use crate::titles::{AsWritten, Kept, Titles};
 
 /// The entries this executable answers, as its manifest declares them.
-pub const ENTRIES: [&str; 20] = [
+pub const ENTRIES: [&str; 18] = [
   "todo_list",
   "todo_show",
   "bmo_todo_list",
@@ -38,8 +38,6 @@ pub const ENTRIES: [&str; 20] = [
   "lease_show",
   "lease_remove",
   "todo_note_remove",
-  "work_order_set",
-  "work_order_task_set",
 ];
 
 /// The label an item carries why its orderer lets it wait (docs/tools.md, `todo_wait`), which agency's queue

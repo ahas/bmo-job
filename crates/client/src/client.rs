@@ -24,7 +24,6 @@ use crate::reviews::{NewReview, Review, ReviewQuery};
 use crate::rewrites::{ItemRewrite, Rewrite};
 use crate::scopes::{ScopeDeletion, ScopeHolding};
 use crate::subscriptions::{NewSubscription, Subscription, SubscriptionChange, SubscriptionQuery};
-use crate::work_orders::{NewStep, Task, TaskChange, TaskQuery, WorkOrder, WorkOrderBody, WorkOrderChange};
 
 /// How often a quiet connection to the service is probed, so a service gone is told from one still answering.
 const KEEP_ALIVE: Duration = Duration::from_secs(30);
@@ -303,56 +302,6 @@ impl JobClient {
   /// Appends an entry to an item's review.
   pub async fn add_review(&self, item_id: i64, review: &NewReview) -> Result<Review, ClientFailure> {
     answer(self.post(&["items", &item_id.to_string(), "reviews"]).json(review)).await
-  }
-
-  /// An item's work order.
-  pub async fn work_order(&self, item_id: i64) -> Result<WorkOrder, ClientFailure> {
-    answer(self.get(&["items", &item_id.to_string(), "work-order"])).await
-  }
-
-  /// Saves an item's work order whole.
-  pub async fn put_work_order(
-    &self,
-    item_id: i64,
-    body: &WorkOrderBody,
-  ) -> Result<WorkOrder, ClientFailure> {
-    let segments = ["items", &item_id.to_string(), "work-order"];
-    answer(self.request(reqwest::Method::PUT, &segments).json(body)).await
-  }
-
-  /// Changes an item's work order.
-  pub async fn change_work_order(
-    &self,
-    item_id: i64,
-    change: &WorkOrderChange,
-  ) -> Result<WorkOrder, ClientFailure> {
-    answer(self.patch(&["items", &item_id.to_string(), "work-order"]).json(change)).await
-  }
-
-  /// Adds one step behind an item's plan; answers the step's task.
-  pub async fn add_step(&self, item_id: i64, step: &NewStep) -> Result<Task, ClientFailure> {
-    answer(self.post(&["items", &item_id.to_string(), "work-order", "steps"]).json(step)).await
-  }
-
-  /// A work order's tasks.
-  pub async fn tasks(&self, item_id: i64, query: &TaskQuery) -> Result<Page<Task>, ClientFailure> {
-    answer(self.get(&["items", &item_id.to_string(), "work-order", "tasks"]).query(query)).await
-  }
-
-  /// One task.
-  pub async fn task(&self, item_id: i64, task_id: i64) -> Result<Task, ClientFailure> {
-    answer(self.get(&["items", &item_id.to_string(), "work-order", "tasks", &task_id.to_string()])).await
-  }
-
-  /// Moves a task.
-  pub async fn change_task(
-    &self,
-    item_id: i64,
-    task_id: i64,
-    change: &TaskChange,
-  ) -> Result<Task, ClientFailure> {
-    let segments = ["items", &item_id.to_string(), "work-order", "tasks", &task_id.to_string()];
-    answer(self.patch(&segments).json(change)).await
   }
 
   /// Every queue.

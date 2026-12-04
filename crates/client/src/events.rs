@@ -14,8 +14,6 @@ wire_enum! {
     NoteDeleted = "note.deleted",
     ReportCreated = "report.created",
     ReviewCreated = "review.created",
-    WorkOrderChanged = "work-order.changed",
-    TaskChanged = "task.changed",
     QueueChanged = "queue.changed",
     LeaseCreated = "lease.created",
     LeaseExpired = "lease.expired",

@@ -12,9 +12,8 @@ use axum::routing::{delete, get, patch, post};
 use bmo_job_client::{
   ClosesMove, Health, ItemChange, ItemsRelabel, LabelValuesBody, LabelValuesQuery, LeaseAsk, LeaseQuery,
   LeaseRenewal, LeaseWait, NewEvent, NewHold, NewItem, NewNote, NewQuestion, NewReply, NewReport,
-  NewReview, NewStep, NewSubscription, Page, PageQuery, QuestionChange, QuestionQuery, QueueChange,
-  QueueQuery, ReviewQuery, ScopeDeletion, SubscriptionChange, SubscriptionQuery, TaskChange, TaskQuery,
-  WaitQuery, WorkOrderBody, WorkOrderChange,
+  NewReview, NewSubscription, Page, PageQuery, QuestionChange, QuestionQuery, QueueChange, QueueQuery,
+  ReviewQuery, ScopeDeletion, SubscriptionChange, SubscriptionQuery, WaitQuery,
 };
 use serde::Serialize;
 use tokio::time::Instant;
@@ -73,13 +72,6 @@ pub(super) fn routes() -> Router<App> {
       "/items/{itemId}/reviews/{reviewId}",
       patch(keep_review).put(keep_review).delete(keep_review),
     )
-    .route(
-      "/items/{itemId}/work-order",
-      get(work_order).put(put_work_order).patch(change_work_order),
-    )
-    .route("/items/{itemId}/work-order/steps", post(add_step))
-    .route("/items/{itemId}/work-order/tasks", get(tasks))
-    .route("/items/{itemId}/work-order/tasks/{taskId}", get(task).patch(change_task))
     .route("/label-values", get(label_values_list))
     .route(
       "/label-values/{key}",
@@ -303,59 +295,6 @@ async fn add_review(
   InBody(review): InBody<NewReview>,
 ) -> Answer {
   created(app.store.add_review(item_id, review).await?)
-}
-
-async fn work_order(State(app): State<App>, InPath(item_id): InPath<i64>) -> Answer {
-  ok(app.store.work_order(item_id).await?)
-}
-
-async fn put_work_order(
-  State(app): State<App>,
-  Extension(caller): Extension<Caller>,
-  InPath(item_id): InPath<i64>,
-  InBody(body): InBody<WorkOrderBody>,
-) -> Answer {
-  match app.store.put_work_order(item_id, body, &caller).await? {
-    (order, true) => created(order),
-    (order, false) => ok(order),
-  }
-}
-
-async fn change_work_order(
-  State(app): State<App>,
-  Extension(caller): Extension<Caller>,
-  InPath(item_id): InPath<i64>,
-  InBody(change): InBody<WorkOrderChange>,
-) -> Answer {
-  ok(app.store.change_work_order(item_id, change, &caller).await?)
-}
-
-async fn add_step(
-  State(app): State<App>,
-  InPath(item_id): InPath<i64>,
-  InBody(step): InBody<NewStep>,
-) -> Answer {
-  created(app.store.add_step(item_id, step).await?)
-}
-
-async fn tasks(
-  State(app): State<App>,
-  InPath(item_id): InPath<i64>,
-  InQuery(query): InQuery<TaskQuery>,
-) -> Answer {
-  ok(app.store.tasks(item_id, &query).await?)
-}
-
-async fn task(State(app): State<App>, InPath((item_id, task_id)): InPath<(i64, i64)>) -> Answer {
-  ok(app.store.task(item_id, task_id).await?)
-}
-
-async fn change_task(
-  State(app): State<App>,
-  InPath((item_id, task_id)): InPath<(i64, i64)>,
-  InBody(change): InBody<TaskChange>,
-) -> Answer {
-  ok(app.store.change_task(item_id, task_id, change).await?)
 }
 
 async fn label_values_list(State(app): State<App>, InQuery(query): InQuery<LabelValuesQuery>) -> Answer {

@@ -21,7 +21,7 @@ use crate::tools::{JobTool, ToolFailure, tools};
 /// What the server tells a harness of itself when it starts.
 const INSTRUCTIONS: &str = "Keeps work as items in queues, and hands it out by leases. Subscribe to the queues you \
   serve with job_subscribe and you are told of each item opened there; take it, or the next of a queue, with \
-  job_lease_next. Read the item, its notes and its work order with job_item, job_notes and job_work_order, report \
+  job_lease_next. Read the item and its notes with job_item and job_notes, report \
   with job_report, ask with job_question_ask and wait for the answer with job_replies, and close the item with \
   job_item_update setting its state to done. The server renews the leases and subscriptions you took while this \
   session lasts. A refusal comes back as a tool error carrying the service's status, code and sentence.";

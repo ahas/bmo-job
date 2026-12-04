@@ -1,5 +1,5 @@
 # The chat agent's state readings for the tool host: what runs and what waits on this machine, a room's job
-# runs, one item's work order and a room's archived messages, each answered as lines (docs/tools.md).
+# runs and a room's archived messages, each answered as lines (docs/tools.md).
 
 [tool]
 name = "state"
@@ -25,16 +25,6 @@ namespace = "bmo"
 name = "jobs"
 description = "A room's job runs, newest first."
 input = "jobs.json"
-manual = "manual.md"
-output = "reading.json"
-hints = { read_only = true }
-capabilities = ["room.tools"]
-
-[[entry]]
-namespace = "bmo"
-name = "work_order"
-description = "One item's work order: its state, its purpose and each task by stage."
-input = "work_order.json"
 manual = "manual.md"
 output = "reading.json"
 hints = { read_only = true }

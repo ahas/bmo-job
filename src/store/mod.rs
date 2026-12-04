@@ -16,7 +16,6 @@ mod rewrites;
 mod scopes;
 mod subscriptions;
 mod sweep;
-mod work_orders;
 
 use std::str::FromStr;
 use std::time::Duration;

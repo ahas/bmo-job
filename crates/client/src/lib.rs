@@ -66,7 +66,6 @@ mod running_work;
 mod scopes;
 mod signature;
 mod subscriptions;
-mod work_orders;
 
 pub use client::{ClientFailure, JobClient};
 pub use codes::{Code, ErrorBody};
@@ -96,8 +95,4 @@ pub use scopes::{ScopeCounts, ScopeDeletion, ScopeHolding};
 pub use signature::{SIGNATURE_HEADER, SUBSCRIPTION_HEADER, signature, signed_by};
 pub use subscriptions::{
   NewSubscription, Subscription, SubscriptionChange, SubscriptionQuery, SubscriptionState,
-};
-pub use work_orders::{
-  GivenStep, NewStep, Step, Task, TaskAfter, TaskChange, TaskQuery, TaskState, WorkOrder, WorkOrderBody,
-  WorkOrderChange, WorkOrderState,
 };

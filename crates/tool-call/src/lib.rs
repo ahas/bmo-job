@@ -21,7 +21,6 @@ pub mod leases;
 pub mod operator;
 pub mod queues;
 pub mod reassign;
-pub mod work_orders;
 
 /// The protocol version every manifest and every handed object names.
 pub const PROTOCOL: u32 = 1;

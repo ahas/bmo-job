@@ -8,7 +8,6 @@ use std::process::ExitCode;
 use clap::Subcommand;
 use serde_json::Value;
 use tool_call::item_changes::{self, Change, Place};
-use tool_call::work_orders::{self, OrderChange};
 use tool_call::{Refused, Service, leases, operator, queues};
 
 use crate::todo_cli;
@@ -85,43 +84,6 @@ pub enum LeaseVerb {
   Remove {
     #[arg(value_name = "lease")]
     lease: i64,
-  },
-}
-
-/// `bmo-job work-order`.
-#[derive(Debug, Subcommand)]
-pub enum WorkOrderVerb {
-  /// Moves an item's work order, or changes its purpose or directive.
-  Set {
-    /// The item, by its number, with or without a leading `#`.
-    #[arg(value_name = "item")]
-    item: String,
-    /// `draft`, `saved` (`save`), `running` (`resume`, `reopen`) or `done` (`close`).
-    #[arg(long, value_name = "state")]
-    state: Option<String>,
-    #[arg(long, value_name = "words", allow_hyphen_values = true)]
-    purpose: Option<String>,
-    #[arg(long, value_name = "words", allow_hyphen_values = true)]
-    directive: Option<String>,
-  },
-  /// One task of an item's work order.
-  Task {
-    #[command(subcommand)]
-    verb: TaskVerb,
-  },
-}
-
-/// `bmo-job work-order task`.
-#[derive(Debug, Subcommand)]
-pub enum TaskVerb {
-  /// Moves one task: `skipped` (`skip`), `waiting` (`rerun`, `restore`), `current` or `done`.
-  Set {
-    #[arg(value_name = "item")]
-    item: String,
-    #[arg(value_name = "task")]
-    task: i64,
-    #[arg(long, value_name = "state")]
-    state: String,
   },
 }
 
@@ -303,41 +265,6 @@ async fn lease_show(lease: i64) -> Result<Vec<String>, Refused> {
 async fn lease_remove(lease: i64) -> Result<Vec<String>, Refused> {
   operator::shell_may("lease_remove")?;
   leases::remove(&service()?, lease).await
-}
-
-/// `bmo-job work-order`.
-pub async fn work_order(verb: WorkOrderVerb) -> ExitCode {
-  match verb {
-    WorkOrderVerb::Set {
-      item,
-      state,
-      purpose,
-      directive,
-    } => {
-      let change = OrderChange {
-        state,
-        purpose,
-        directive,
-      };
-
-      ended("work-order set", order_set(&item, &change).await)
-    }
-    WorkOrderVerb::Task {
-      verb: TaskVerb::Set { item, task, state },
-    } => ended("work-order task set", task_set(&item, task, &state).await),
-  }
-}
-
-async fn order_set(item: &str, change: &OrderChange) -> Result<Vec<String>, Refused> {
-  let item = item_number(item)?;
-  operator::shell_may("work_order_set")?;
-  work_orders::set_order(&service()?, item, change).await
-}
-
-async fn task_set(item: &str, task: i64, state: &str) -> Result<Vec<String>, Refused> {
-  let item = item_number(item)?;
-  operator::shell_may("work_order_task_set")?;
-  work_orders::set_task(&service()?, item, task, state).await
 }
 
 /// `bmo-job todo note`.

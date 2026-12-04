@@ -6,7 +6,7 @@ and the error table are the bmo conventions bmo-chat keeps; this document states
 serves on them, and repeats none of it.
 
 The service is a todo kept as middleware, in the way Redis is one: it stores items, their notes, reports,
-reviews and work orders, the queues the items wait in, leases on items, questions and their replies,
+reviews, the queues the items wait in, leases on items, questions and their replies,
 subscriptions, and the values a label key may take, and serves them through this API and nothing else. It never
 executes: it launches no process or run, calls no other unit and registers nothing anywhere. The one call it
 makes is a delivery to the address a subscriber registered. Who a member belongs to is opaque to it: `scope`,
@@ -48,8 +48,8 @@ notices off (Items, "Held, and why" and "Notices switched off"), and who holds a
 - **A list is a page,** `{"items": [...], "more": boolean}`, read with `after` and `limit`.
 - **`limit`** is 50 where it is left out and at most 500; a larger one is taken as 500.
 - **`after`** is the key of the last member the caller read, and the page continues past it in the list's own
-  order. Items are in queue order, tasks by stage and then key, queues by name (their `after` is a name), label
-  values by key (their `after` is a key), and every other list in key order, oldest first. An item or task key
+  order. Items are in queue order, queues by name (their `after` is a name), label
+  values by key (their `after` is a key), and every other list in key order, oldest first. An item key
   that names nothing in its list is answered 400 `bad-request`.
 - **A filter taking several values** takes them comma-separated (`state=open,leased`).
 
@@ -147,9 +147,7 @@ asked for it and who is to take it, the caller's scope and labels, its approvals
 ### Its three texts
 
 - **An item's own words are three.** Its `conversation` is the words it was asked in, copied as they were said;
-  its `background` is what stands around the work; its `goal` is what the work is to reach. The work to do stands
-  in the item's plan (Work orders and tasks): a step, a repository it changes or a file it touches is never
-  written into a goal.
+  its `background` is what stands around the work; its `goal` is what the work is to reach.
 - **A conversation entry is one message said:** `messageId`, the number the room gives it, or null where the filer
   names none; `speakerName`, who wrote it; `at`, when it was said, the time of the write where the filer names
   none; and `text`, the words. The entries stand in the order they were given. The service keeps a `messageId` as
@@ -158,15 +156,11 @@ asked for it and who is to take it, the caller's scope and labels, its approvals
   by nobody for their words. Whoever hands them to a worker renders them in the worker's language, and whoever
   shows them to a person shows them as they stand.
 - **Only a rewrite changes them, and it is one act.** `POST /items/{itemId}/rewrites` takes `actorName` and any of
-  `background`, `goal`, `conversation` (the pieces this instruction adds, each an entry, in the order they were
-  said) and `steps` with `open` and `liveStage`, exactly as a save of the work order takes them:
+  `background`, `goal` and `conversation` (the pieces this instruction adds, each an entry, in the order they
+  were said):
   - a background or a goal given stands as the item's, and may not be blank; one left out stands where it stood,
     and neither is ever cleared.
   - the pieces given stand behind the conversation that stood.
-  - `steps`, where given, save the plan whole, with every refusal a save of the work order gives: a step the work
-    has reached stands where it stands, and while the item is leased the plan is a supervising caller's to
-    rewrite (Work orders and tasks). The plan, the texts and the conversation go in this one transaction, so no
-    reader sees a goal rewritten over a plan that was not.
   - where a background or a goal stood and this rewrite writes other words, those words, as they stood, become
     one row of the item's rewrites with `actorName` and the time. A rewrite that adds conversation pieces alone,
     or writes the same words again, supersedes nothing and writes no row.
@@ -332,7 +326,7 @@ dots, underscores and hyphens.
 ### Closed, never deleted
 
 - **An item is never deleted.** It is closed, `dropped`, `done` or `merged` (above), and every read answers it from
-  then on, with its notes, reports, review and work order. `DELETE /items/{itemId}` is answered 422 `record-kept`,
+  then on, with its notes, reports and review. `DELETE /items/{itemId}` is answered 422 `record-kept`,
   `whoMay` `nobody`, its `next` saying that whoever ordered the item closes it with a move to `dropped` instead.
 - **A record its writer cannot take back stays as written.** A report (Reports), a review entry (Reviews) and an
   event (Events) are written once, by the one doing the work, by whoever examines it or by the service itself, and
@@ -411,7 +405,7 @@ reason the item waits.
 
 A review is the record of how the work done on an item was examined before it was taken, one entry for each move
 of it, in the order they were made. An entry is `id`, `itemId`, `ref` (the caller's reference of the run whose
-work is examined, or null), `stage` (the stage of the item's work order the entry is about, or null for the work
+work is examined, or null), `stage` (the stage of the item's work the entry is about, or null for the work
 whole), `round` (1 upward: the turn of the examination it belongs to), `kind`, `body`, `actorName`, `labels` and
 `createdAt`.
 
@@ -441,102 +435,6 @@ whole), `round` (1 upward: the turn of the examination it belongs to), `kind`, `
 |---|---|
 | `GET /items/{itemId}/reviews` | The item's review, oldest first, past `after`; `ref` narrows it to one run's |
 | `POST /items/{itemId}/reviews` | Appends an entry: `kind`, `body` and `actorName` required, `ref`, `stage`, `round` and `labels` optional. Answers 201 |
-
-## Work orders and tasks
-
-An item has at most one work order: `itemId`, `purpose`, `directive`, `steps` (the plan's titles, in order),
-`liveStage`, `open`, `state` and `changedAt`. Its `purpose` and `directive` are the order's own words, which
-whoever ordered the work writes and mends: an order made for an item is seeded with the item's title and its goal,
-or the brief of an item raised before the goal was a field, and a rewrite of the item's goal never rewrites the
-order's directive with it. Neither text follows the other, and no reader is told which of the two to work to. A step is given as its words or as an object of `title`,
-`repository` and `examined`, and what a step carries of those stands on its task: each step is a task of `id`,
-`itemId`, `stage`, `title`, `repository`, `examined`, `state` (`waiting`, `current`, `done` or `skipped`),
-`assigneeName`, `after` and `changedAt`.
-
-- **`liveStage` is the stage that first works on the live system,** or null where no stage of the plan does: the
-  stage of the first step that can only be worked once the item's own change is deployed. Whoever runs the
-  stages holds every stage from it back until the item has nothing left waiting to go live, and starts it
-  itself once they do; the service keeps the mark and judges nothing by it. It is a mark of the plan, not one of
-  its words, so it stands outside the steps the lease holds fixed: it is given as the order is saved, changed by
-  a `PATCH` at any time — a leased item's included, which is how a plan written without it takes one — and set
-  back to null the same way. A stage number that names no step of the plan is answered 400 `bad-request`, and a
-  mark standing at a stage whose tasks are all passed is taken as it stands: whoever runs the stages has
-  nothing left to hold.
-
-- **A step says more than its words.** A step given as a plain line changes no repository of its own and is
-  examined as it ends. Given as an object it names `title`, may name `repository` — the one repository its work
-  changes, or null where it changes none — and may say `examined`, whether the supervisor examines the work as
-  the step ends, true where left out. A `repository` naming several is answered 400 `bad-request` saying to
-  split the step: one step changes one repository or none, which is what lets an examination of a bundle of
-  steps say what it covers. The two fields are answered on the task, where whoever runs the stages reads them;
-  `steps` on the work order answers the titles, as it does for a plan written in lines alone.
-- **`open` says whether the plan is finished with.** True stands that steps are still to be written after the
-  last one, so a plan that holds its investigation alone says so; false, which is what a save naming none
-  leaves, stands that the plan holds all of its steps. A `PUT` gives it whole; a `PATCH` naming none leaves the
-  mark standing. The service keeps the mark and judges nothing by it: whoever runs the stages holds the end of
-  an open plan until its steps are written.
-- **A plan ends where its work is examined.** A step that is not examined runs on by itself, so a plan whose
-  last step is not examined is answered 400 `bad-request` naming that step, and so is one whose step before
-  `liveStage` is not examined, since that is where the change is looked at whole before it goes live. A plan of
-  no steps is judged by none.
-- **No step of a plan closes the change.** A step works on the change; when the change reaches a main branch is
-  the examination's decision, and a close asked before it has permitted the commit is refused (above, 「Where
-  its closes stand」). The order therefore holds itself where a change could break it, and nothing here reads the
-  words a step is written in: a plan is written, read and mended by the model that files it, which is told the
-  shape it must keep (`docs/job-review.md` of the service that examines the stages). The service keeps as data
-  the judgements that need no reading of those words: that a mark names a stage the plan holds, that a step
-  changes at most one repository, and that a plan ends where its work is examined.
-
-- **Steps make the tasks.** When a work order is saved with steps, the step at place *n* is the task of stage
-  *n* titled by the step. A step that repeats a title already in the list is taken once, at its first place,
-  so a list written twice makes its tasks once. A task whose title stands among the new steps keeps its key,
-  state, assignee and `after` and takes the new step's stage, `repository` and `examined`; a step with no such
-  task makes a new `waiting` one; a task whose title is gone is removed.
-- **The plan changes ahead of the work while the item is leased.** The work has reached a step once its task is
-  `done`, `skipped` or `current`, and every step up to the last one the work has reached is the plan the job runs
-  in: it keeps its place, its words, its `repository` and its `examined`. A `PUT` or a `PATCH` of the steps that
-  would give a step the work has reached another place or another field, take one out, or end the plan before it,
-  is answered 409 `conflict` naming that step, nothing written. Every step after the last one reached is not
-  begun: it may be changed, moved, added to or taken out, with `open` and `liveStage` written in the same save,
-  which is how a plan is cut into smaller pieces or its later stages rethought while its work runs. Steps written
-  again as they stand change nothing and are taken, as is every other field.
-- **A leased item's plan is the supervisor's to change.** Only a caller the settings mark as supervising the work
-  (Access) writes the steps of a `leased` item. The holder works in the plan it was given and does not rewrite
-  it, so a plan written otherwise than as it stands, from a caller that does not supervise, is answered 403
-  `steps-supervisor`, `next` saying to add one step behind the plan instead. A caller that does not supervise
-  writes a leased item's plan exactly as it stands, and every other field of it as it likes.
-- **A step is added behind the plan at any time, a leased item's included.** `POST
-  /items/{itemId}/work-order/steps` puts one step after the last: `title` required, `repository`, `examined` and
-  `after` optional, each as any other step carries it. The plan
-  already standing is left as it is, so the holder of the item can say what is left for a later stage without
-  changing the stage it works in. A title already among the steps is answered 409 `conflict`, as is a step
-  added to a work order that is `done`. Where the item has no work order, the request also carries `standing`,
-  the title of the work already under way: the work order is made a `draft`, with the item's title as its
-  purpose, its goal as its directive where it has one and its brief otherwise, and the two steps, `standing`
-  first; a request without it is answered 422
-  `standing_required`, its `next` saying to send the step again with `standing`. Where a work order stands, `standing` is not read. The new step's task is `waiting`, at
-  the stage of its place.
-- **A step may wait on another item's work.** A task's `after` is null, or `itemId` and `repository`: the
-  step is not to be started before that item's commit stands on the main branch of that repository, or that
-  item has ended. The service keeps it and judges nothing by it: whoever runs the stages reads it and holds
-  the stage back. It is given as the step is added or by a move of the task, where null clears it. An
-  `after` naming no item is answered 422 `unknown-item`, one naming the task's own item 409 `conflict`, and a
-  `repository` that is blank 400 `bad-request`.
-- **The stage under way** is the lowest stage holding a task that is `waiting` or `current`.
-- **A work order's moves:** `draft` to `saved` and back, `saved` to `running` and back, `running` to `done`,
-  and `done` to `running` when it is reopened. Any other is answered 409 `conflict`. A task's move is any
-  state to any other, and to any stage, except while its work order is `done`, which is answered 409
-  `conflict`.
-
-| Method and path | Does |
-|---|---|
-| `GET /items/{itemId}/work-order` | The work order |
-| `PUT /items/{itemId}/work-order` | Saves the work order whole: `purpose`, `directive` and `steps` required, `state`, `liveStage` and `open` optional (the standing state, or `draft` for a new one; the stage that first works on the live system, or the mark that stood where none is named — a `PATCH` is what clears one; whether the plan is finished with, or finished where none is named). A step is a line or an object of `title`, `repository` and `examined`. On a `leased` item its steps are a supervising caller's to change, and only ahead of the work: 403 `steps-supervisor` from a caller that does not supervise, 409 `conflict` naming a step the work has reached. Answers 201 when it is new, 200 when it replaces one |
-| `PATCH /items/{itemId}/work-order` | Changes it as a merge patch: `state`, `purpose`, `directive`, `steps`, `open`, `liveStage` (a null clears the mark; the mark moves while the item is leased, and so do `steps`, from a supervising caller and only ahead of the work, the same refusals as a `PUT`) |
-| `POST /items/{itemId}/work-order/steps` | Adds one step behind the plan: `title`, and optionally `repository`, `examined`, `after` and `standing` (above). Answers 201 and the step's task |
-| `GET /items/{itemId}/work-order/tasks` | Its tasks, by stage and then key; `current=true` for the stage under way alone |
-| `GET /items/{itemId}/work-order/tasks/{taskId}` | One task |
-| `PATCH /items/{itemId}/work-order/tasks/{taskId}` | Moves a task: `state`, `stage`, `assigneeName`, `after` |
 
 ## Queues
 
@@ -764,7 +662,7 @@ with the events still to come; a page asked with none starts at the oldest the w
   sweep made the change.
 - **A rewrite of an item tells as its parts, and its superseded words tell nowhere.** A rewrite is one change of
   the item, so it is told once as `item.changed`, carrying the item as it now stands, with `changedBy` the caller
-  it was asked by; where it saved a plan, `work-order.changed` and the `task.changed` of that save go with it. The
+  it was asked by. The
   words it took out of the item are told by no kind and ride on no event's data: they answer at
   `GET /items/{itemId}/rewrites` (Items, 「Its three texts」), which no job is launched from.
 - **Every write of an item's state is told so:** a move of the state table (Items, "States and moves"), an
@@ -777,8 +675,6 @@ with the events still to come; a page asked with none starts at the oldest the w
 | `note.created`, `note.deleted` | A note appended or taken back |
 | `report.created` | A report appended, or written by a move to `held` |
 | `review.created` | An entry appended to an item's review |
-| `work-order.changed` | A work order saved or changed |
-| `task.changed` | A task moved, made or removed by a save (a removed task is told with its key alone) |
 | `queue.changed` | A queue paused, opened or its holds changed, by a change or by a hold running out |
 | `lease.created`, `lease.expired`, `lease.deleted` | A lease taken, run out, or given back or ended by its item's move |
 | `question.created`, `question.changed`, `question.due`, `question.deleted` | A question asked, moved, past its due time while open with no recommendation, or let go with its scope |
@@ -786,7 +682,7 @@ with the events still to come; a page asked with none starts at the oldest the w
 | `subscription.created`, `subscription.changed`, `subscription.deleted` | A subscription made, changed, moved to `failing` or back to `active`, or deleted or run out |
 
 - **Narrowing:** `kinds` (comma-separated), `scope`, and `subscriptionId` for the events a subscription
-  matches. An event of an item, its notes, reports, review, work order, tasks and leases carries the item's queue and
+  matches. An event of an item, its notes, reports, review and leases carries the item's queue and
   scope; a question's carries its scope and item.
 - **The window** is seven days: events older are dropped, and a resume from before the window is answered 410
   `gone`.
@@ -949,8 +845,6 @@ output the route's answer. A route's refusal comes back as a tool error carrying
 | `job_note_add` | `POST /items/{itemId}/notes` |
 | `job_report` | `POST /items/{itemId}/reports` |
 | `job_reviews` | `GET /items/{itemId}/reviews` |
-| `job_work_order` | `GET /items/{itemId}/work-order` |
-| `job_tasks` | `GET /items/{itemId}/work-order/tasks` |
 | `job_queues` | `GET /queues` |
 | `job_lease_next` | `POST /leases`; nothing waiting is the output `{"lease": null}` |
 | `job_lease_renew` | `PATCH /leases/{leaseId}` |

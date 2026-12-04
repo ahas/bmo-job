@@ -5,9 +5,8 @@
 use crate::support;
 
 use bmo_job_client::{
-  ApprovalGiven, EventQuery, GivenStep, Item, ItemChange, ItemEvent, ItemQuery, ItemRewrite, ItemState,
-  JobClient, LeaseAsk, LeaseWait, NewItem, NewReport, ReportKind, RunningWork, TaskChange, TaskQuery,
-  TaskState, WaitQuery, WorkOrderBody,
+  ApprovalGiven, EventQuery, Item, ItemChange, ItemEvent, ItemQuery, ItemRewrite, ItemState, JobClient,
+  LeaseAsk, LeaseWait, NewItem, NewReport, ReportKind, RunningWork, WaitQuery,
 };
 
 use support::{APPROVER, CALLER, CALLER_TOKEN, START, Service};
@@ -264,38 +263,11 @@ fn filed(queue: &str, title: &str) -> NewItem {
   }
 }
 
-/// The plan a work order is saved with: steps by their words alone, which change no repository.
-fn plan(steps: &[&str]) -> WorkOrderBody {
-  WorkOrderBody {
-    purpose: "the work".to_owned(),
-    directive: "the standing directive".to_owned(),
-    steps: steps.iter().map(|step| GivenStep::from(*step)).collect(),
-    open: false,
-    live_stage: None,
-    state: None,
-  }
-}
-
-/// The item raised, opened and leased, with the task of `stage` stood at `state`.
-async fn working(service: &Service, client: &JobClient, title: &str, steps: &[&str], stage: i64) -> Item {
+/// The item raised, opened and leased.
+async fn working(service: &Service, client: &JobClient, title: &str) -> Item {
   let item = client.create_item(&filed("build", title)).await.expect("raised");
   let opened = service.approver().change_item(item.id, &approval()).await.expect("opened");
-  client.put_work_order(opened.id, &plan(steps)).await.expect("saved");
   leased(client, "build", opened.id, 60_000).await;
-  let tasks = client.tasks(opened.id, &TaskQuery::default()).await.expect("read").items;
-  let task = tasks.iter().find(|task| task.stage == stage).expect("the stage");
-
-  client
-    .change_task(
-      opened.id,
-      task.id,
-      &TaskChange {
-        state: Some(TaskState::Current),
-        ..TaskChange::default()
-      },
-    )
-    .await
-    .expect("moved");
 
   client.item(opened.id).await.expect("read")
 }
@@ -318,7 +290,6 @@ async fn a_rewrite_writes_the_new_words_and_keeps_the_old_as_one_row() {
         background: Some("the grounds as they now stand".to_owned()),
         goal: Some("the goal the instruction rewrote".to_owned()),
         conversation: vec![support::piece(Some(2), "owner", Some(START + 20), "one more condition")],
-        ..ItemRewrite::default()
       },
     )
     .await
@@ -395,13 +366,12 @@ async fn a_rewrite_that_supersedes_nothing_writes_no_row() {
   assert!(client.rewrites(item.id, &WaitQuery::default()).await.expect("read").items.is_empty());
 }
 
-/// A rewrite saves the plan ahead of the work in the same act as its words, and a plan refused leaves the words
-/// it carried unwritten too: no reader sees a goal rewritten over a plan that was not.
+/// A rewrite of an item under way writes its words and stops nothing: the stage under way runs to its end.
 #[tokio::test]
-async fn a_rewrite_writes_its_words_and_the_plan_ahead_of_the_work_in_one_act() {
+async fn a_rewrite_of_an_item_under_way_writes_its_words_and_stops_nothing() {
   let service = Service::start().await;
   let client = service.client();
-  let item = working(&service, &client, "a stage under way", &["investigate", "implement"], 1).await;
+  let item = working(&service, &client, "a stage under way").await;
 
   let rewritten = service
     .supervisor()
@@ -410,13 +380,6 @@ async fn a_rewrite_writes_its_words_and_the_plan_ahead_of_the_work_in_one_act() 
       &ItemRewrite {
         actor_name: "lead".to_owned(),
         goal: Some("the goal as the instruction left it".to_owned()),
-        steps: Some(
-          ["investigate", "implement", "check the live screen"]
-            .iter()
-            .map(|step| GivenStep::from(*step))
-            .collect(),
-        ),
-        open: Some(true),
         ..ItemRewrite::default()
       },
     )
@@ -429,60 +392,9 @@ async fn a_rewrite_writes_its_words_and_the_plan_ahead_of_the_work_in_one_act() 
     Some(RunningWork::RunToEnd),
     "the words reach the item, and the stage under way runs to its end"
   );
-  let order = client.work_order(item.id).await.expect("read");
-  assert_eq!(order.steps, ["investigate", "implement", "check the live screen"]);
-  assert!(order.open, "the mark goes in the same save");
-
-  // The step the work reached stands where it stands, and the words this rewrite carried with it do not go in.
-  let refused = service
-    .supervisor()
-    .rewrite_item(
-      item.id,
-      &ItemRewrite {
-        actor_name: "lead".to_owned(),
-        goal: Some("a goal no plan went with".to_owned()),
-        steps: Some(
-          ["investigate again", "implement", "check the live screen"]
-            .iter()
-            .map(|step| GivenStep::from(*step))
-            .collect(),
-        ),
-        ..ItemRewrite::default()
-      },
-    )
-    .await
-    .expect_err("step 1 is reached");
-
-  assert_eq!((refused.status(), refused.code()), (Some(409), Some("conflict")));
-  assert_eq!(
-    client.item(item.id).await.expect("read").goal.as_deref(),
-    Some("the goal as the instruction left it"),
-    "a refused rewrite writes nothing of itself"
-  );
-
-  // A caller that does not supervise the work writes no plan of a leased item, and its words go with the refusal.
-  let not_mine = client
-    .rewrite_item(
-      item.id,
-      &ItemRewrite {
-        actor_name: "tester".to_owned(),
-        goal: Some("a goal a plain caller filed".to_owned()),
-        steps: Some(vec![GivenStep::from("investigate")]),
-        ..ItemRewrite::default()
-      },
-    )
-    .await
-    .expect_err("the plan is the supervisor's");
-
-  assert_eq!((not_mine.status(), not_mine.code()), (Some(403), Some("steps-supervisor")));
-  assert_eq!(
-    client.item(item.id).await.expect("read").goal.as_deref(),
-    Some("the goal as the instruction left it"),
-    "nothing of a refused rewrite stands"
-  );
 }
 
-/// A rewrite needs a word of the item's own: steps alone are written by the plan's own routes.
+/// A rewrite needs a word of the item's own.
 #[tokio::test]
 async fn a_rewrite_without_its_own_words_is_refused() {
   let service = Service::start().await;
@@ -493,7 +405,6 @@ async fn a_rewrite_without_its_own_words_is_refused() {
       item.id,
       &ItemRewrite {
         actor_name: "chat-agent".to_owned(),
-        steps: Some(vec![GivenStep::from("do the work")]),
         ..ItemRewrite::default()
       },
     )
@@ -501,14 +412,6 @@ async fn a_rewrite_without_its_own_words_is_refused() {
     .expect_err("a rewrite writes the item's words");
 
   assert_eq!((refused.status(), refused.code()), (Some(400), Some("bad-request")));
-  let answer = refused.refusal().expect("a refusal");
-
-  assert!(
-    answer.next.as_deref().is_some_and(|next| next.contains("work order")),
-    "the next step names the plan's road: {}",
-    answer.error
-  );
-  assert!(client.work_order(item.id).await.expect_err("no plan was written").code() == Some("not-found"));
 }
 
 /// An ended item says what it says: no rewrite reaches it.

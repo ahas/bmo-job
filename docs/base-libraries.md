@@ -48,7 +48,7 @@ ends, the item's report names the pull request and says which part waits on it; 
 
 ## The phase prompt
 
-A work order's step that opens this road is a plain-text phase prompt, written like this one and filled in for
+A job that opens this road is told a plain-text phase prompt, written like this one and filled in for
 the item:
 
 ```text

@@ -4,13 +4,9 @@
 
 use crate::support;
 
-use bmo_job_client::{
-  GivenStep, ItemState, LeaseAsk, LeaseWait, NewNote, NoticesOff, QueueState, TaskQuery, TaskState,
-  WaitQuery, WorkOrderBody, WorkOrderState,
-};
+use bmo_job_client::{ItemState, LeaseAsk, LeaseWait, NewNote, NoticesOff, QueueState, WaitQuery};
 use serde_json::Value;
 use tool_call::item_changes::{self, Change, Place};
-use tool_call::work_orders::{self, OrderChange};
 use tool_call::{Service as Reached, leases, operator, queues};
 
 use support::{START, Service, TOKEN};
@@ -232,61 +228,6 @@ async fn a_note_is_taken_back_by_its_number() {
   assert!(client.notes(item.id, &WaitQuery::default()).await.unwrap().items.is_empty());
 }
 
-// The console's words move a work order as its own states do, and a task is skipped and run again.
-#[tokio::test]
-async fn a_work_order_and_its_task_move_by_the_console_s_words() {
-  let service = Service::start().await;
-  let reach = reached(&service);
-  let client = service.client();
-  let item = service.open_item("todo", "planned").await;
-  let body = WorkOrderBody {
-    purpose: "plan".to_owned(),
-    directive: "do it".to_owned(),
-    steps: vec![GivenStep::from("first step"), GivenStep::from("second step")],
-    open: false,
-    live_stage: None,
-    state: Some(WorkOrderState::Saved),
-  };
-  client.put_work_order(item.id, &body).await.unwrap();
-
-  let resume = OrderChange {
-    state: Some("resume".to_owned()),
-    ..OrderChange::default()
-  };
-  let lines = work_orders::set_order(&reach, item.id, &resume).await.expect("resumed");
-  assert_eq!(lines, [format!("#{} work order [running] · plan", item.id)]);
-
-  let close = OrderChange {
-    state: Some("close".to_owned()),
-    purpose: Some("the plan".to_owned()),
-    ..OrderChange::default()
-  };
-  work_orders::set_order(&reach, item.id, &close).await.expect("closed");
-  let reopen = OrderChange {
-    state: Some("reopen".to_owned()),
-    ..OrderChange::default()
-  };
-  work_orders::set_order(&reach, item.id, &reopen).await.expect("reopened");
-  let order = client.work_order(item.id).await.unwrap();
-  assert_eq!((order.state, order.purpose.as_str()), (WorkOrderState::Running, "the plan"));
-
-  let saved_again = OrderChange {
-    state: Some("draft".to_owned()),
-    ..OrderChange::default()
-  };
-  let refused = work_orders::set_order(&reach, item.id, &saved_again)
-    .await
-    .expect_err("running to draft");
-  assert!(refused.is("conflict"), "{refused}");
-
-  let task = client.tasks(item.id, &TaskQuery::default()).await.unwrap().items[0].id;
-  work_orders::set_task(&reach, item.id, task, "skip").await.expect("skipped");
-  assert_eq!(client.task(item.id, task).await.unwrap().state, TaskState::Skipped);
-  work_orders::set_task(&reach, item.id, task, "rerun").await.expect("run again");
-  assert_eq!(client.task(item.id, task).await.unwrap().state, TaskState::Waiting);
-  assert!(work_orders::set_task(&reach, item.id, task, "later").await.is_err());
-}
-
 // A queue is paused and opened, a hold added and released by its number as the reading shows it, and a lease is
 // read and broken, its item open again and its run told it goes on.
 #[tokio::test]
@@ -419,23 +360,12 @@ async fn the_command_operates_from_a_person_s_shell_and_refuses_a_job_s_run() {
   assert!(output.status.success(), "a reading is anyone's");
 }
 
-// Every other form of the command answers from a person's shell: the readings, a pause, a work order and its task
-// moved, a note taken back and a lease broken, each printing what now stands.
+// Every other form of the command answers from a person's shell: the readings, a pause, a note taken back and a lease broken, each printing what now stands.
 #[tokio::test]
 async fn every_other_form_of_the_command_reads_and_changes_what_it_names() {
   let service = Service::start().await;
   let client = service.client();
   let item = service.open_item("todo", "worked").await;
-  let body = WorkOrderBody {
-    purpose: "plan".to_owned(),
-    directive: "do it".to_owned(),
-    steps: vec![GivenStep::from("one step")],
-    open: false,
-    live_stage: None,
-    state: Some(WorkOrderState::Saved),
-  };
-  client.put_work_order(item.id, &body).await.unwrap();
-  let task = client.tasks(item.id, &TaskQuery::default()).await.unwrap().items[0].id;
   let note = client
     .add_note(
       item.id,
@@ -450,7 +380,7 @@ async fn every_other_form_of_the_command_reads_and_changes_what_it_names() {
   let lease = leased(&service, "todo", item.id).await;
   let id = item.id.to_string();
 
-  let forms: [(Vec<String>, &str); 8] = [
+  let forms: [(Vec<String>, &str); 6] = [
     (vec!["queue".into(), "list".into()], "todo [open]"),
     (
       vec!["queue".into(), "set".into(), "todo".into(), "--state".into(), "paused".into()],
@@ -461,22 +391,6 @@ async fn every_other_form_of_the_command_reads_and_changes_what_it_names() {
       &format!("lease {lease} "),
     ),
     (vec!["lease".into(), "show".into(), lease.to_string()], "held by runner"),
-    (
-      vec!["work-order".into(), "set".into(), id.clone(), "--state".into(), "resume".into()],
-      "[running]",
-    ),
-    (
-      vec![
-        "work-order".into(),
-        "task".into(),
-        "set".into(),
-        id.clone(),
-        task.to_string(),
-        "--state".into(),
-        "skip".into(),
-      ],
-      "[skipped]",
-    ),
     (
       vec!["todo".into(), "note".into(), "remove".into(), id.clone(), note.id.to_string()],
       "Took note",

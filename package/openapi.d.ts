@@ -175,83 +175,12 @@ export interface paths {
         /** The words each rewrite of the item took out of it, oldest first, each with who superseded them and when; waitMs holds the answer open until one is written. No job is launched from this read. */
         get: operations["listItemsRewritesByItemId"];
         put?: never;
-        /** Rewrite an item's own words in one act: its new background and goal, the conversation pieces an instruction adds, and the plan ahead of the work, written together. The words it supersedes become one rewrite row; the item is answered as it now stands, and the work its lease stands for runs on to its end. */
+        /** Rewrite an item's own words in one act: its new background and goal and the conversation pieces an instruction adds, written together. The words it supersedes become one rewrite row; the item is answered as it now stands, and the work its lease stands for runs on to its end. */
         post: operations["createItemsRewritesByItemId"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
-        trace?: never;
-    };
-    "/items/{itemId}/work-order": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** An item's work order. */
-        get: operations["listItemsWorkOrderByItemId"];
-        /** Save an item's work order whole. */
-        put: operations["putItemsWorkOrderByItemId"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /** Edit, resume or reopen a work order. */
-        patch: operations["changeItemsWorkOrderByItemId"];
-        trace?: never;
-    };
-    "/items/{itemId}/work-order/steps": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Add one step behind a work order's plan, a leased item's included, optionally waiting on another item's work; where the item has no work order, standing names the work under way and the order is made. */
-        post: operations["createItemsWorkOrderStepsByItemId"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/items/{itemId}/work-order/tasks": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** A work order's tasks; current=true for the stage under way. */
-        get: operations["listItemsWorkOrderTasksByItemId"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/items/{itemId}/work-order/tasks/{taskId}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** One task. */
-        get: operations["readItemsWorkOrderTasksByItemIdTaskId"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /** Move a task: current, done, skipped, waiting again, or to another stage; set or clear the item's work it waits on. */
-        patch: operations["changeItemsWorkOrderTasksByItemIdTaskId"];
         trace?: never;
     };
     "/label-values": {
@@ -696,11 +625,6 @@ export interface components {
              */
             reason: string | null;
         };
-        /**
-         * @description A step as a plan is written with it: the line of the plan alone, which is a step changing no repository of its
-         *     own and examined as it ends, or the step whole (docs/api.md, "Work orders and tasks").
-         */
-        GivenStep: string | components["schemas"]["Step"];
         /** @description Whether the service is ready to answer, why not where it is not, and its version. */
         Health: {
             ready: boolean;
@@ -880,9 +804,8 @@ export interface components {
             whoMay?: string | null;
         };
         /**
-         * @description A rewrite of an item: its new texts, the conversation pieces this instruction adds, and the plan ahead of the
-         *     work, all written in one act. At least one of `background`, `goal` and `conversation` is required, since steps
-         *     alone are written by the plan's own routes.
+         * @description A rewrite of an item: its new texts and the conversation pieces this instruction adds, written in one act. At
+         *     least one of `background`, `goal` and `conversation` is required.
          */
         ItemRewrite: {
             /** @description Who writes it, kept on the rewrite the words go into. */
@@ -893,15 +816,6 @@ export interface components {
             conversation?: components["schemas"]["ConversationPiece"][];
             /** @description The item's goal as it now stands; left out, the one that stood stands. */
             goal?: string | null;
-            /**
-             * Format: int64
-             * @description The first stage that works on the live system: left out it stands, set to null it is cleared.
-             */
-            liveStage?: number | null;
-            /** @description Whether steps are still to be written behind the plan's last one; left out, the mark stands. */
-            open?: boolean | null;
-            /** @description The plan whole, as a save of the work order takes it: every step the work has reached stands where it stands. */
-            steps?: components["schemas"]["GivenStep"][] | null;
         };
         /**
          * @description Where an item stands in its life.
@@ -1150,26 +1064,6 @@ export interface components {
              * @description The stage of the item's work order, from 1; left out for the work whole.
              */
             stage?: number | null;
-        };
-        /** @description One step added behind a work order's plan. */
-        NewStep: {
-            after?: components["schemas"]["TaskAfter"] | null;
-            /**
-             * @description Whether the supervisor examines the work as this step ends.
-             * @default true
-             */
-            examined: boolean;
-            /**
-             * @description The one repository the step's work changes, or null where it changes none.
-             * @default null
-             */
-            repository: string | null;
-            /**
-             * @description The title of the work already under way, the first step of the work order made where the item has none;
-             *     not read where one stands.
-             */
-            standing?: string | null;
-            title: string;
         };
         /** @description A subscription made. */
         NewSubscription: {
@@ -1587,23 +1481,6 @@ export interface components {
             /** @description Null for a reading, `preview` for a deletion previewed, `deleted` for one made. */
             state: string | null;
         };
-        /**
-         * @description One step of a plan: its words, the one repository its work changes, and whether the supervisor examines the
-         *     work as the step ends.
-         */
-        Step: {
-            /**
-             * @description Whether the supervisor examines the work as this step ends.
-             * @default true
-             */
-            examined: boolean;
-            /**
-             * @description The one repository the step changes, or null where it changes none.
-             * @default null
-             */
-            repository: string | null;
-            title: string;
-        };
         /** @description What a subscriber is told of: events of the kinds listed, narrowed to the queues, scope and items named, an empty list or a null scope matching all. With a url each event is posted there as the subscription-event webhook; without one it is read on GET /events with subscriptionId. A subscription with ttlMs runs out at expiresAt unless a change renews it. A webhook that keeps failing moves it to failing, where it is still tried every five minutes and moved back to active by the first post taken; setting state back to active delivers again at once from the event after deliveredEventId. */
         Subscription: {
             /**
@@ -1664,127 +1541,6 @@ export interface components {
          * @enum {string}
          */
         SubscriptionState: "active" | "paused" | "failing";
-        /** @description A task of a work order. */
-        Task: {
-            /** @description The other item's work the step waits on; null where it waits on none. */
-            after: components["schemas"]["TaskAfter"] | null;
-            assigneeName: string | null;
-            /**
-             * Format: int64
-             * @description Epoch milliseconds.
-             */
-            changedAt: number;
-            /** @description Whether the supervisor examines the work as this step ends. */
-            examined: boolean;
-            /** Format: int64 */
-            id: number;
-            /** Format: int64 */
-            itemId: number;
-            /** @description The one repository the step's work changes, or null where it changes none. */
-            repository: string | null;
-            /** Format: int64 */
-            stage: number;
-            state: components["schemas"]["TaskState"];
-            title: string;
-        };
-        /**
-         * @description The work a step waits on: it is not to be started before the item's commit stands on the main branch of the
-         *     repository, or the item has ended. The service keeps it and judges nothing by it.
-         */
-        TaskAfter: {
-            /** Format: int64 */
-            itemId: number;
-            repository: string;
-        };
-        /** @description A move of a task, as a merge patch. */
-        TaskChange: {
-            /** @description The work the step waits on; null clears it. */
-            after?: components["schemas"]["TaskAfter"] | null;
-            assigneeName?: string | null;
-            /** Format: int64 */
-            stage?: number | null;
-            state?: components["schemas"]["TaskState"] | null;
-        };
-        /** @description One page of a list, and whether anything stands past its last member. */
-        TaskPage: {
-            items: components["schemas"]["Task"][];
-            more: boolean;
-        };
-        /**
-         * @description Where a task stands.
-         * @enum {string}
-         */
-        TaskState: "waiting" | "current" | "done" | "skipped";
-        /** @description An item's work order. */
-        WorkOrder: {
-            /**
-             * Format: int64
-             * @description Epoch milliseconds.
-             */
-            changedAt: number;
-            directive: string;
-            /** Format: int64 */
-            itemId: number;
-            /**
-             * Format: int64
-             * @description The stage of the first step that works on the live system, or null where no step does. Whoever runs the
-             *     stages holds every stage from it back until the item has nothing left waiting to go live (docs/api.md,
-             *     "Work orders and tasks").
-             * @default null
-             */
-            liveStage: number | null;
-            /**
-             * @description Whether the plan is finished with: false stands that it holds all of its steps, true that more are still to
-             *     be written after the last one.
-             * @default false
-             */
-            open: boolean;
-            purpose: string;
-            state: components["schemas"]["WorkOrderState"];
-            /**
-             * @description The plan's steps by their titles, in order; the step at place n is the task of stage n. What a step
-             *     carries besides its title is answered on its task.
-             */
-            steps: string[];
-        };
-        /** @description A work order saved whole. */
-        WorkOrderBody: {
-            directive: string;
-            /**
-             * Format: int64
-             * @description The first stage that works on the live system, where one does.
-             */
-            liveStage?: number | null;
-            /**
-             * @description Whether the plan is finished with; false where left out.
-             * @default false
-             */
-            open: boolean;
-            purpose: string;
-            /** @description The standing state where left out, or draft for a new work order. */
-            state?: components["schemas"]["WorkOrderState"] | null;
-            steps: components["schemas"]["GivenStep"][];
-        };
-        /** @description A change of a work order, as a merge patch. */
-        WorkOrderChange: {
-            directive?: string | null;
-            /**
-             * Format: int64
-             * @description The first stage that works on the live system: left out it stands, set to null it is cleared. It changes
-             *     while the item is leased, where a change of `steps` would not.
-             */
-            liveStage?: number | null;
-            /** @description Whether the plan is finished with: left out it stands. */
-            open?: boolean | null;
-            purpose?: string | null;
-            state?: components["schemas"]["WorkOrderState"] | null;
-            steps?: components["schemas"]["GivenStep"][] | null;
-        };
-        /**
-         * @description Where a work order stands.
-         * @enum {string}
-         */
-        WorkOrderState: "draft" | "saved" | "running" | "done";
     };
     responses: {
         /** @description a failure, in the common error shape */
@@ -2319,201 +2075,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Item"];
-                };
-            };
-            default: components["responses"]["Error"];
-        };
-    };
-    listItemsWorkOrderByItemId: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                itemId: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The work order. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WorkOrder"];
-                };
-            };
-            default: components["responses"]["Error"];
-        };
-    };
-    putItemsWorkOrderByItemId: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                itemId: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["WorkOrderBody"];
-            };
-        };
-        responses: {
-            /** @description The work order replaced. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WorkOrder"];
-                };
-            };
-            /** @description The work order made. */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WorkOrder"];
-                };
-            };
-            default: components["responses"]["Error"];
-        };
-    };
-    changeItemsWorkOrderByItemId: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                itemId: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["WorkOrderChange"];
-            };
-        };
-        responses: {
-            /** @description The work order changed. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WorkOrder"];
-                };
-            };
-            default: components["responses"]["Error"];
-        };
-    };
-    createItemsWorkOrderStepsByItemId: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                itemId: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["NewStep"];
-            };
-        };
-        responses: {
-            /** @description The step's task. */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Task"];
-                };
-            };
-            default: components["responses"]["Error"];
-        };
-    };
-    listItemsWorkOrderTasksByItemId: {
-        parameters: {
-            query?: {
-                /** @description The key of the last task read; the page continues past its place. */
-                after?: number;
-                /** @description The stage under way alone: the lowest stage holding a task waiting or current. */
-                current?: boolean;
-                /** @description How many tasks at most, 50 where left out and at most 500. */
-                limit?: number;
-            };
-            header?: never;
-            path: {
-                itemId: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description A page of tasks. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TaskPage"];
-                };
-            };
-            default: components["responses"]["Error"];
-        };
-    };
-    readItemsWorkOrderTasksByItemIdTaskId: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                itemId: number;
-                taskId: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The task. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Task"];
-                };
-            };
-            default: components["responses"]["Error"];
-        };
-    };
-    changeItemsWorkOrderTasksByItemIdTaskId: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                itemId: number;
-                taskId: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["TaskChange"];
-            };
-        };
-        responses: {
-            /** @description The task moved. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Task"];
                 };
             };
             default: components["responses"]["Error"];

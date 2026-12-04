@@ -1,18 +1,16 @@
 //! The entries that read the queues and the leases, and those that operate the queue: an item's state, place, words
-//! and notices, a note taken back, a work order and its tasks moved, a queue paused or opened, a hold added or
-//! released, and a lease broken (docs/tools.md, 「Items, work orders and tasks」 and 「The queue, its holds and its
-//! leases」). Each change is judged by the session's record first (`tool_call::operator`), then made through the
+//! and notices, a note taken back, a queue paused or opened, a hold added or released, and a lease broken
+//! (docs/tools.md, 「Items」 and 「The queue, its holds and its leases」). Each change is judged by the session's record first (`tool_call::operator`), then made through the
 //! shared operations `bmo-job` also makes.
 
 use serde::Deserialize;
 use serde_json::Value;
 
 use tool_call::item_changes::{self, Change, Place};
-use tool_call::work_orders::{self, OrderChange};
 use tool_call::{Answer, Handed, Refused, Service, item_named, leases, operator, queues, turn_agent};
 
 /// The entries this module answers, as the manifest declares them.
-pub const ENTRIES: [&str; 11] = [
+pub const ENTRIES: [&str; 9] = [
   "queue_list",
   "queue_show",
   "queue_set",
@@ -22,8 +20,6 @@ pub const ENTRIES: [&str; 11] = [
   "lease_show",
   "lease_remove",
   "todo_note_remove",
-  "work_order_set",
-  "work_order_task_set",
 ];
 
 #[derive(Debug, Deserialize)]
@@ -68,24 +64,6 @@ struct LeaseArgs {
 struct NoteRemoveArgs {
   item: String,
   note: i64,
-}
-
-#[derive(Debug, Deserialize)]
-struct OrderArgs {
-  item: String,
-  #[serde(default)]
-  state: Option<String>,
-  #[serde(default)]
-  purpose: Option<String>,
-  #[serde(default)]
-  directive: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-struct TaskArgs {
-  item: String,
-  task: i64,
-  state: String,
 }
 
 /// What `bmo/todo_set` changes of one item beyond its labels (docs/tools.md, `bmo/todo_set`).
@@ -190,21 +168,6 @@ async fn run(service: &Service, name: &str, handed: &Handed) -> Result<Vec<Strin
       let args: NoteRemoveArgs = args(name, arguments)?;
       operating("taking a note back")?;
       item_changes::remove_note(service, item_id(service, &args.item).await?, args.note).await
-    }
-    "work_order_set" => {
-      let args: OrderArgs = args(name, arguments)?;
-      operating("moving a work order")?;
-      let change = OrderChange {
-        state: args.state,
-        purpose: args.purpose,
-        directive: args.directive,
-      };
-      work_orders::set_order(service, item_id(service, &args.item).await?, &change).await
-    }
-    "work_order_task_set" => {
-      let args: TaskArgs = args(name, arguments)?;
-      operating("moving a task")?;
-      work_orders::set_task(service, item_id(service, &args.item).await?, args.task, &args.state).await
     }
     other => Err(Refused::unanswered(format!("this executable holds no entry {other}"))),
   }

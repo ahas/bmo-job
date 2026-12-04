@@ -2,7 +2,7 @@
 
 # bmo-job
 
-A todo kept as middleware, in the way Redis is one: items, their notes, reports and work orders, the queues the
+A todo kept as middleware, in the way Redis is one: items, their notes and reports, the queues the
 items wait in, leases on items, questions and their replies, and subscriptions, stored and served through one
 API. The service never executes and calls no other unit. Work reaches whoever does it two ways side by side:
 pushed, as the events of a subscription the one doing it registered, delivered by webhook or read as a stream

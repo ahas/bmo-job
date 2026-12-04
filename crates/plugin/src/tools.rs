@@ -9,8 +9,7 @@ use std::sync::Arc;
 use bmo_job_client::{
   ClientFailure, Item, ItemChange, ItemQuery, ItemsRelabel, ItemsRelabeled, Lease, LeaseAsk, LeaseRenewal,
   LeaseWait, NewItem, NewNote, NewQuestion, NewReply, NewReport, NewSubscription, Note, Page, Question,
-  QuestionChange, Queue, QueueQuery, Reply, Report, Review, ReviewQuery, Subscription, Task, TaskQuery,
-  WaitQuery, WorkOrder,
+  QuestionChange, Queue, QueueQuery, Reply, Report, Review, ReviewQuery, Subscription, WaitQuery,
 };
 use schemars::generate::SchemaGenerator;
 use schemars::{JsonSchema, Schema};
@@ -248,18 +247,6 @@ pub fn tools() -> Vec<JobTool> {
       "An item's review, oldest first: each report, question, answer, rejection, pass, escalation, ruling and acceptance of the work, in order.",
       "GET /items/{itemId}/reviews",
       |harness, input| async move { harness.client.reviews(input.key.item_id, &input.rest).await },
-    ),
-    tool::<ItemKey, WorkOrder, _, _>(
-      "job_work_order",
-      "An item's work order.",
-      "GET /items/{itemId}/work-order",
-      |harness, key| async move { harness.client.work_order(key.item_id).await },
-    ),
-    tool::<Keyed<ItemKey, TaskQuery>, Page<Task>, _, _>(
-      "job_tasks",
-      "A work order's tasks; current=true for the stage under way.",
-      "GET /items/{itemId}/work-order/tasks",
-      |harness, input| async move { harness.client.tasks(input.key.item_id, &input.rest).await },
     ),
     tool::<QueueQuery, Page<Queue>, _, _>(
       "job_queues",
