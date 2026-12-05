@@ -55,13 +55,13 @@ async fn a_scope_is_counted_previewed_and_let_go() {
     .expect("answered")
     .expect("a lease");
   client
-    .ask(&NewQuestion {
+    .ask(&crate::support::recommended(NewQuestion {
       item_id: Some(item.id),
       asker_name: "taker".into(),
       text: "how?".into(),
       choices: vec!["this way".into(), "that way".into()],
       ..NewQuestion::default()
-    })
+    }))
     .await
     .expect("asked");
   client

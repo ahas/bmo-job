@@ -543,9 +543,9 @@ recommendation's reason. The source is the voice a reply is heard in, whatever `
 - **The recommendation.** `recommendation` is `{answer, why}`: `answer` is one of the question's choices, word
   for word, or a free answer where the choices do not cover it, and `why` is the one line saying why that is the
   answer. It is shown to whoever answers, and it settles a question put to a person where nobody has by its due
-  time (「When the due time passes」 below). The asker sets it only where it can make the case for that answer on
-  the merits of the work and the rules; it is never the safe option by default, and it is left null where it
-  cannot make the case. An answer and a reason are both required where it is given. An answer that is no choice
+  time (「When the due time passes」 below). Every question carries one but the queue's own asks, which the
+  supervisor alone answers: an ask without one is answered 422 `no-recommendation`. It names the choice the work
+  needs done, on the merits of the work and the rules, never the cautious one that holds the work back. An answer and a reason are both required where it is given. An answer that is no choice
   but opens or closes on a choice's words, as a choice with a mark or a remark beside it does, is answered 422
   `not-a-choice`, whenever the recommendation or the choices are given: the answer settles the question by
   itself, so it names a choice exactly or is plainly a free answer.
@@ -556,22 +556,17 @@ recommendation's reason. The source is the voice a reply is heard in, whatever `
   the same supervisor again. A change naming `addressee` `person` on such a question is answered 409 `conflict`,
   and nothing moves. Every other rule of a question the supervisor holds binds it unchanged.
 - **When the due time passes** on an open question the supervisor holds, other than one it alone answers, the
-  service puts it to a person as it
-  stands, its words, its choices and the asker's recommendation or none: it stands `open` for a person with its
-  `dueAt` the question wait from that moment, its `readdressedBy` `due time` and its `readdressedAt` the moment,
-  and it is told as `question.changed`; the rules a move to a person is judged by bind the supervisor's move, never
-  this. A question the supervisor holds that offers fewer than two choices, which a store from before every question
-  offered two keeps, is never put to a person: it stays with the supervisor.
-  From then it is his as any question put to a person is, and the supervisor may take it back as from a move.
-- **When the due time passes** on an open question put to a person:
-  - **with a recommendation,** the service settles it with that recommendation: a settling reply whose `source`
-    is `recommendation`, whose `why` is the recommendation's reason, whose `choice` and `text` are the
-    recommendation's answer where it is one of the choices, and whose `text` alone is that free answer where it
-    is not. It is told as any settling reply is, `reply.created` and then `question.changed`, and never as
-    `question.due`. A person's reply that comes after it is answered 409 `conflict`. A question already told of
-    as due with none, and given one while it waits, is settled with it the next time the service looks.
-  - **with none,** the service tells `question.due` once and the question stays open for a person, however long
-    that takes. Nothing settles it but a settling reply or a withdrawal.
+  supervisor is told once and keeps it: it stands `open` with its `dueAt` the question wait from that moment and is
+  told as `question.due`, so the supervisor settles it itself or puts it to a person in its own words. When that
+  second due time passes as well, the service settles it on the asker's recommendation, as below. The service never
+  puts a question before a person as its asker wrote it. One the supervisor alone answers keeps its supervisor and
+  is told as due each time its wait passes.
+- **When the due time passes** on an open question put to a person, the service settles it with its
+  recommendation: a settling reply whose `source` is `recommendation`, whose `why` is the recommendation's reason,
+  whose `choice` and `text` are the recommendation's answer where it is one of the choices, and whose `text` alone
+  is that free answer where it is not. It is told as any settling reply is, `reply.created` and then
+  `question.changed`, and never as `question.due`. A person's reply that comes after it is answered 409
+  `conflict`. Every question a run asks carries a recommendation (「The recommendation」), so none waits on nobody.
 - **One question, one row.** Every `POST /questions` opens a row of its own, so an asker that may ask the same
   thing again reads the item's questions first and stands by the one it finds. `bmo job ask` does so in every
   state: it waits on one `open` or `paused`, answers with the line one `answered` was settled with, and opens
@@ -580,7 +575,7 @@ recommendation's reason. The source is the voice a reply is heard in, whatever `
 - **The addressee.** A question is put to `person`, a person who settles it, where the ask names no other; or to
   `supervisor`, the caller that supervises the work under the question's scope, which judges it first: settles it
   itself with what it did or found, talks it over with the asker, or puts it to a person in its own words. Only the
-  supervisor puts a question before a person, or the service itself once the supervisor's due time passes. The
+  supervisor puts a question before a person. The
   service reads the addressee in seven places and nowhere else:
   - **who asks a person:** a question is opened for a person only by a caller the settings mark as supervising;
     one any other caller asks for a person, by naming `person` or no addressee, is opened for the supervisor,

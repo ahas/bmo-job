@@ -60,14 +60,14 @@ async fn asked(
   wait_ms: Option<i64>,
 ) -> bmo_job_client::Question {
   client
-    .ask(&NewQuestion {
+    .ask(&crate::support::recommended(NewQuestion {
       asker_name: "builder".into(),
       scope: Some(scope.to_owned()),
       text: "Which way?".into(),
       choices: choices.iter().map(|choice| (*choice).to_owned()).collect(),
       wait_ms,
       ..NewQuestion::default()
-    })
+    }))
     .await
     .expect("asked")
 }
@@ -223,7 +223,7 @@ async fn a_rooms_open_questions_are_read_last_asked_first() {
     )
     .await
     .expect("paused");
-  let past = asked(&service.supervisor(), "7", &["x", "y"], Some(1_000)).await;
+  asked(&service.supervisor(), "7", &["x", "y"], Some(1_000)).await;
   let answered = asked(&service.supervisor(), "7", &["yes", "no"], None).await;
   client
     .reply(
@@ -268,11 +268,10 @@ async fn a_rooms_open_questions_are_read_last_asked_first() {
     open,
     json!([
       { "id": suggested.id, "options": ["a", "b"], "recommendation": "b", "why": "It keeps the old name.", "talks": true },
-      { "id": past.id, "options": ["x", "y"], "recommendation": null, "why": null, "talks": true },
-      { "id": paused.id, "options": ["a", "b"], "recommendation": null, "why": null, "talks": true },
-      { "id": first.id, "options": ["strict", "loose"], "recommendation": null, "why": null, "talks": true },
+      { "id": paused.id, "options": ["a", "b"], "recommendation": "a", "why": "The work needs it.", "talks": true },
+      { "id": first.id, "options": ["strict", "loose"], "recommendation": "strict", "why": "The work needs it.", "talks": true },
     ]),
-    "a question past its due time still waits, and the answered one takes no answer"
+    "a question past its due time is settled on its recommendation, and the answered one takes no answer"
   );
 }
 
@@ -475,14 +474,14 @@ async fn a_question_the_supervisor_holds_is_neither_listed_settled_nor_talked_ov
   let service = Service::start().await;
   let held = service
     .client()
-    .ask(&NewQuestion {
+    .ask(&crate::support::recommended(NewQuestion {
       asker_name: "builder".into(),
       scope: Some("7".into()),
       addressee: Some(QuestionAddressee::Supervisor),
       text: "Which way?".into(),
       choices: vec!["a".into(), "b".into()],
       ..NewQuestion::default()
-    })
+    }))
     .await
     .expect("asked");
   let open = || async {

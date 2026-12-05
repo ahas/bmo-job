@@ -37,13 +37,13 @@ async fn a_question_with_choices_is_settled_by_a_choice_and_takes_words_beside()
   let item = client.create_item(&new).await.expect("raised");
   let question = service
     .supervisor()
-    .ask(&NewQuestion {
+    .ask(&crate::support::recommended(NewQuestion {
       item_id: Some(item.id),
       asker_name: "builder".into(),
       text: "Which grammar?".into(),
       choices: vec!["strict".into(), "loose".into()],
       ..NewQuestion::default()
-    })
+    }))
     .await
     .expect("asked");
   assert_eq!((question.state, question.scope.as_deref()), (QuestionState::Open, Some("project-7")));
@@ -82,29 +82,29 @@ async fn a_question_with_choices_is_settled_by_a_choice_and_takes_words_beside()
     ..QuestionQuery::default()
   };
   assert_eq!(client.questions(&mine).await.expect("listed").items.len(), 1);
-  let unknown = NewQuestion {
+  let unknown = crate::support::recommended(NewQuestion {
     item_id: Some(9_999),
     asker_name: "x".into(),
     text: "y".into(),
     choices: either(),
     ..NewQuestion::default()
-  };
+  });
   assert_eq!(client.ask(&unknown).await.expect_err("no item").code(), Some("unknown-item"));
 }
 
 #[tokio::test]
-async fn the_clock_pauses_resumes_and_tells_once_when_due() {
+async fn the_clock_pauses_resumes_and_settles_on_its_recommendation_when_due() {
   let service = Service::start().await;
   let client = service.client();
   let question = service
     .supervisor()
-    .ask(&NewQuestion {
+    .ask(&crate::support::recommended(NewQuestion {
       asker_name: "builder".into(),
       choices: either(),
       text: "May I go ahead?".into(),
       wait_ms: Some(10_000),
       ..NewQuestion::default()
-    })
+    }))
     .await
     .expect("asked");
   let due = EventQuery {
@@ -143,9 +143,9 @@ async fn the_clock_pauses_resumes_and_tells_once_when_due() {
 
   service.pass(6_000).await;
   service.pass(1_000).await;
-  let told = client.events_page(&due).await.expect("read").items;
-  assert_eq!(told.len(), 1);
-  assert_eq!(client.question(question.id).await.expect("read").state, QuestionState::Open);
+  // Due, it is settled on its recommendation: nothing is left waiting and no due time is told.
+  assert!(client.events_page(&due).await.expect("read").items.is_empty());
+  assert_eq!(client.question(question.id).await.expect("read").state, QuestionState::Answered);
 
   let withdrawn = client
     .change_question(
@@ -155,19 +155,8 @@ async fn the_clock_pauses_resumes_and_tells_once_when_due() {
         ..Default::default()
       },
     )
-    .await
-    .expect("withdrawn");
-  assert_eq!(withdrawn.state, QuestionState::Withdrawn);
-  let back = client
-    .change_question(
-      question.id,
-      &bmo_job_client::QuestionChange {
-        state: Some(QuestionState::Open),
-        ..Default::default()
-      },
-    )
     .await;
-  assert_eq!(back.expect_err("withdrawn is final").code(), Some("conflict"));
+  assert_eq!(withdrawn.expect_err("answered is final").code(), Some("conflict"));
 }
 
 #[tokio::test]
@@ -176,12 +165,12 @@ async fn a_question_the_supervisor_holds_is_settled_by_its_first_reply_and_a_wai
   let client = service.client();
   // A caller that does not supervise the work puts its question to the supervisor.
   let question = client
-    .ask(&NewQuestion {
+    .ask(&crate::support::recommended(NewQuestion {
       asker_name: "builder".into(),
       text: "What should it be called?".into(),
       choices: vec!["Name it after the unit".into(), "Name it after the task".into()],
       ..NewQuestion::default()
-    })
+    }))
     .await
     .expect("asked");
   assert_eq!(question.addressee, QuestionAddressee::Supervisor);
@@ -214,51 +203,51 @@ async fn the_wait_defaults_to_a_minute_and_the_asker_can_set_a_shorter_one_never
   let service = Service::start().await;
   let by_default = service
     .supervisor()
-    .ask(&NewQuestion {
+    .ask(&crate::support::recommended(NewQuestion {
       asker_name: "builder".into(),
       choices: either(),
       text: "May I?".into(),
       ..NewQuestion::default()
-    })
+    }))
     .await
     .expect("asked");
   assert_eq!(by_default.due_at, Some(START + 60_000));
 
   let shorter = service
     .supervisor()
-    .ask(&NewQuestion {
+    .ask(&crate::support::recommended(NewQuestion {
       asker_name: "builder".into(),
       choices: either(),
       text: "May I?".into(),
       wait_ms: Some(10_000),
       ..NewQuestion::default()
-    })
+    }))
     .await
     .expect("asked");
   assert_eq!(shorter.due_at, Some(START + 10_000));
 
   let longer = service
     .supervisor()
-    .ask(&NewQuestion {
+    .ask(&crate::support::recommended(NewQuestion {
       asker_name: "builder".into(),
       choices: either(),
       text: "May I?".into(),
       wait_ms: Some(120_000),
       ..NewQuestion::default()
-    })
+    }))
     .await
     .expect("asked");
   assert_eq!(longer.due_at, Some(START + 60_000), "held to the question wait, a minute");
 
   let too_short = service
     .supervisor()
-    .ask(&NewQuestion {
+    .ask(&crate::support::recommended(NewQuestion {
       asker_name: "builder".into(),
       choices: either(),
       text: "May I?".into(),
       wait_ms: Some(999),
       ..NewQuestion::default()
-    })
+    }))
     .await
     .expect_err("too short");
   assert_eq!(too_short.code(), Some("bad-request"));
@@ -395,53 +384,23 @@ async fn a_recommendation_that_is_a_choice_with_other_words_beside_it_is_refused
   assert_eq!(rechosen.expect_err("the recommendation opens on a choice").code(), Some("not-a-choice"));
 }
 
+// Every question a run asks carries the choice the work needs, so its due time always settles it: one asked with
+// none is refused, and nothing is left waiting on nobody.
 #[tokio::test]
-async fn a_due_question_without_a_recommendation_stays_open_and_tells_once_until_it_is_given_one() {
+async fn a_question_asked_without_a_recommendation_is_refused() {
   let service = Service::start().await;
-  let client = service.client();
-  let question = service
-    .supervisor()
-    .ask(&NewQuestion {
-      asker_name: "builder".into(),
-      choices: either(),
-      text: "May I?".into(),
-      wait_ms: Some(1_000),
-      ..NewQuestion::default()
-    })
-    .await
-    .expect("asked");
-
-  service.pass(1_000).await;
-  assert_eq!(client.question(question.id).await.expect("read").state, QuestionState::Open);
-  assert!(
-    client
-      .replies(question.id, &WaitQuery::default())
-      .await
-      .expect("replies")
-      .items
-      .is_empty()
-  );
-  let due = EventQuery {
-    kinds: Some("question.due".into()),
-    ..EventQuery::default()
+  let unrecommended = NewQuestion {
+    asker_name: "builder".into(),
+    choices: either(),
+    text: "Which way?".into(),
+    ..NewQuestion::default()
   };
-  assert_eq!(client.events_page(&due).await.expect("events").items.len(), 1);
 
-  service.pass(1_000).await;
-  assert_eq!(client.events_page(&due).await.expect("events").items.len(), 1);
+  for asker in [service.supervisor(), service.client()] {
+    let refused = asker.ask(&unrecommended).await.expect_err("no recommendation");
 
-  // Given a recommendation past its due time, it is settled with it at once.
-  let recommending = QuestionChange {
-    recommendation: recommended("yes"),
-    ..Default::default()
-  };
-  service
-    .supervisor()
-    .change_question(question.id, &recommending)
-    .await
-    .expect("recommended");
-  service.pass(1).await;
-  assert_eq!(client.question(question.id).await.expect("read").state, QuestionState::Answered);
+    assert_eq!(refused.code(), Some("no-recommendation"));
+  }
 }
 
 #[tokio::test]
@@ -520,14 +479,14 @@ async fn a_question_closed_unsent_takes_no_answer_and_stands_with_nothing_waitin
   let client = service.client();
   let question = service
     .supervisor()
-    .ask(&NewQuestion {
+    .ask(&crate::support::recommended(NewQuestion {
       asker_name: "job-1".into(),
       scope: Some("7".into()),
       text: "which grammar?".into(),
       choices: vec!["strict".into(), "loose".into()],
       told_by_asker: true,
       ..NewQuestion::default()
-    })
+    }))
     .await
     .expect("asked");
 
@@ -562,12 +521,12 @@ async fn a_question_is_put_again_in_other_words_and_keeps_what_its_asker_was_han
   let client = service.client();
   let question = service
     .supervisor()
-    .ask(&NewQuestion {
+    .ask(&crate::support::recommended(NewQuestion {
       asker_name: "job-1".into(),
       text: "which grammar?".into(),
       choices: vec!["strict".into(), "loose".into()],
       ..NewQuestion::default()
-    })
+    }))
     .await
     .expect("asked");
   let again = client
@@ -622,48 +581,8 @@ async fn a_question_is_put_again_in_other_words_and_keeps_what_its_asker_was_han
     .expect_err("a settled question is not put again");
 }
 
-#[tokio::test]
-async fn an_asker_tracking_what_it_heard_does_not_tell_the_due_time_again() {
-  let service = Service::start().await;
-  let client = service.client();
-  let question = service
-    .supervisor()
-    .ask(&NewQuestion {
-      asker_name: "job-1".into(),
-      text: "which grammar?".into(),
-      choices: vec!["strict".into(), "loose".into()],
-      wait_ms: Some(1_000),
-      ..NewQuestion::default()
-    })
-    .await
-    .expect("asked");
-
-  service.pass(1_000).await;
-  client
-    .change_question(
-      question.id,
-      &bmo_job_client::QuestionChange {
-        heard_through: Some(1),
-        ..Default::default()
-      },
-    )
-    .await
-    .expect("moved");
-  service.pass(1_000).await;
-
-  let told = client
-    .events_page(&EventQuery {
-      kinds: Some("question.due".into()),
-      ..EventQuery::default()
-    })
-    .await
-    .expect("the events");
-
-  assert_eq!(told.items.len(), 1, "the due time is told once");
-}
-
 fn put_to_the_supervisor(item_id: Option<i64>) -> NewQuestion {
-  NewQuestion {
+  crate::support::recommended(NewQuestion {
     item_id,
     asker_name: "builder".into(),
     addressee: Some(QuestionAddressee::Supervisor),
@@ -671,7 +590,7 @@ fn put_to_the_supervisor(item_id: Option<i64>) -> NewQuestion {
     choices: vec!["Run the probe".into(), "Go on without it".into()],
     wait_ms: Some(30_000),
     ..NewQuestion::default()
-  }
+  })
 }
 
 fn settling(text: &str) -> NewReply {
@@ -688,12 +607,12 @@ async fn the_supervisor_asks_a_person_where_its_ask_names_no_addressee() {
   let service = Service::start().await;
   let question = service
     .supervisor()
-    .ask(&NewQuestion {
+    .ask(&crate::support::recommended(NewQuestion {
       asker_name: "harness".into(),
       text: "Which way?".into(),
       choices: vec!["one".into(), "two".into()],
       ..NewQuestion::default()
-    })
+    }))
     .await
     .expect("asked");
 
@@ -709,13 +628,13 @@ async fn a_question_any_other_caller_asks_of_a_person_goes_to_the_supervisor_fir
   for addressee in [None, Some(QuestionAddressee::Person)] {
     let question = service
       .client()
-      .ask(&NewQuestion {
+      .ask(&crate::support::recommended(NewQuestion {
         asker_name: "job-7".into(),
         addressee,
         text: "Put the release live?".into(),
         choices: vec!["now".into(), "later".into()],
         ..NewQuestion::default()
-      })
+      }))
       .await
       .expect("asked");
 
@@ -727,8 +646,19 @@ async fn a_question_any_other_caller_asks_of_a_person_goes_to_the_supervisor_fir
   }
 }
 
+// The supervisor is told once its minute passed, and keeps the question: it settles the question itself or puts it
+// to a person in its own words; it never goes before a person as the asker wrote it.
+// A question the supervisor alone answers: the queue's own ask.
+fn asked_of_the_supervisor_alone() -> NewQuestion {
+  NewQuestion {
+    supervisor_only: true,
+    recommendation: None,
+    ..put_to_the_supervisor(None)
+  }
+}
+
 #[tokio::test]
-async fn a_question_the_supervisor_leaves_for_a_minute_goes_to_a_person_and_settles_a_minute_later() {
+async fn a_question_the_supervisor_leaves_for_a_minute_is_told_due_and_stays_its_to_settle() {
   let service = Service::start().await;
   let client = service.client();
   let asked = NewQuestion {
@@ -750,62 +680,21 @@ async fn a_question_the_supervisor_leaves_for_a_minute_goes_to_a_person_and_sett
     ..reply(None, "deploying; I answer once it is live")
   };
   service.supervisor().reply(question.id, &word).await.expect("a word");
-  service.pass(59_999).await;
-  assert_eq!(
-    client.question(question.id).await.expect("read").addressee,
-    QuestionAddressee::Supervisor
-  );
-  service.pass(1).await;
-  let handed = client.question(question.id).await.expect("read");
-  assert_eq!(
-    (
-      handed.addressee,
-      handed.state,
-      handed.due_at,
-      handed.readdressed_by.as_deref(),
-      handed.readdressed_at
-    ),
-    (
-      QuestionAddressee::Person,
-      QuestionState::Open,
-      Some(START + 120_000),
-      Some("due time"),
-      Some(START + 60_000)
-    ),
-    "the service puts it to a person, who has the question wait"
-  );
-  let refused = service.supervisor().reply(question.id, &settling("probed")).await.expect_err("his now");
-  let refusal = refused.refusal().expect("a refusal");
-  assert_eq!(refusal.code, "not-the-addressee");
-  assert!(
-    refusal.who_may.as_deref().is_some_and(|who| who.starts_with("the person")),
-    "{refusal:?}"
-  );
-  assert!(
-    refusal.next.as_deref().is_some_and(|next| next.contains("addressee supervisor")),
-    "{refusal:?}"
-  );
-
   service.pass(60_000).await;
-  let replies = client.replies(question.id, &WaitQuery::default()).await.expect("replies").items;
+  let nudged = client.question(question.id).await.expect("read");
   assert_eq!(
-    replies
-      .iter()
-      .filter(|reply| reply.settles)
-      .map(|reply| (reply.source, reply.choice.as_deref()))
-      .collect::<Vec<_>>(),
-    [(ReplySource::Recommendation, Some("probe"))],
-    "the asker's recommendation settles it once his minute passes"
+    (nudged.addressee, nudged.state, nudged.due_at, nudged.readdressed_by.as_deref()),
+    (QuestionAddressee::Supervisor, QuestionState::Open, Some(START + 120_000), None),
+    "the supervisor keeps it, told it fell due, with the question wait again"
   );
-}
+  assert_eq!(client.events_page(&kinds("question.due")).await.expect("read").items.len(), 1);
 
-// The ask of whether a job of the queue may start is the supervisor's alone: he is to be asked again rather than
-// the person the work was asked for (docs/api.md, 「The addressee」).
-fn asked_of_the_supervisor_alone() -> NewQuestion {
-  NewQuestion {
-    supervisor_only: true,
-    ..put_to_the_supervisor(None)
-  }
+  service
+    .supervisor()
+    .reply(question.id, &settling("probed"))
+    .await
+    .expect("the supervisor settles it");
+  assert_eq!(client.question(question.id).await.expect("read").state, QuestionState::Answered);
 }
 
 #[tokio::test]
@@ -881,23 +770,26 @@ async fn a_question_the_supervisor_alone_answers_is_never_put_before_a_person_by
   assert_eq!(asked.code(), Some("not-the-addressee"));
 }
 
+// Left past the second due time, the asker's recommendation settles it.
 #[tokio::test]
-async fn a_question_the_supervisor_leaves_goes_to_a_person_as_it_stands_and_is_told_due() {
+async fn a_question_the_supervisor_leaves_twice_is_settled_on_its_recommendation() {
   let service = Service::start().await;
   let client = service.client();
   let question = client.ask(&put_to_the_supervisor(None)).await.expect("asked");
-  assert!(question.choices.len() == 2 && question.recommendation.is_none());
+  assert!(question.choices.len() == 2 && question.recommendation.is_some());
 
   service.pass(60_000).await;
-  let handed = client.question(question.id).await.expect("read");
-  assert_eq!((handed.addressee, handed.due_at), (QuestionAddressee::Person, Some(START + 120_000)));
-  service.pass(60_000).await;
-  assert_eq!(client.events_page(&kinds("question.due")).await.expect("read").items.len(), 1);
+  let nudged = client.question(question.id).await.expect("read");
   assert_eq!(
-    client.question(question.id).await.expect("read").state,
-    QuestionState::Open,
-    "his to answer"
+    (nudged.addressee, nudged.due_at),
+    (QuestionAddressee::Supervisor, Some(START + 120_000))
   );
+  assert_eq!(client.events_page(&kinds("question.due")).await.expect("read").items.len(), 1);
+
+  service.pass(60_000).await;
+  assert_eq!(client.question(question.id).await.expect("read").state, QuestionState::Answered);
+  let replies = client.replies(question.id, &WaitQuery::default()).await.expect("replies").items;
+  assert_eq!(replies.last().map(|reply| reply.actor_name.as_str()), Some("due time"));
 }
 
 #[tokio::test]
@@ -921,13 +813,14 @@ async fn the_deployments_question_wait_is_the_supervisors_too() {
   assert_eq!(question.due_at, Some(START + 600_000));
   service.pass(599_999).await;
   assert_eq!(
-    service.client().question(question.id).await.expect("read").addressee,
-    QuestionAddressee::Supervisor
+    service.client().question(question.id).await.expect("read").due_at,
+    Some(START + 600_000)
   );
   service.pass(1).await;
+  let nudged = service.client().question(question.id).await.expect("read");
   assert_eq!(
-    service.client().question(question.id).await.expect("read").addressee,
-    QuestionAddressee::Person
+    (nudged.addressee, nudged.due_at),
+    (QuestionAddressee::Supervisor, Some(START + 1_200_000))
   );
 }
 
@@ -938,12 +831,12 @@ async fn the_list_filters_by_addressee() {
   let held = client.ask(&put_to_the_supervisor(None)).await.expect("asked");
   let owned = service
     .supervisor()
-    .ask(&NewQuestion {
+    .ask(&crate::support::recommended(NewQuestion {
       asker_name: "builder".into(),
       choices: either(),
       text: "Which way?".into(),
       ..NewQuestion::default()
-    })
+    }))
     .await
     .expect("asked");
   let listed = |addressee: &str| QuestionQuery {
@@ -1101,12 +994,14 @@ async fn a_move_to_a_person_names_his_wait_and_only_a_move_does() {
 #[tokio::test]
 async fn every_question_offers_two_choices_whoever_it_is_put_to() {
   let service = Service::start().await;
-  let asked = |addressee: Option<QuestionAddressee>, choices: Vec<String>| NewQuestion {
-    asker_name: "lead".into(),
-    addressee,
-    text: "Which way?".into(),
-    choices,
-    ..NewQuestion::default()
+  let asked = |addressee: Option<QuestionAddressee>, choices: Vec<String>| {
+    crate::support::recommended(NewQuestion {
+      asker_name: "lead".into(),
+      addressee,
+      text: "Which way?".into(),
+      choices,
+      ..NewQuestion::default()
+    })
   };
 
   for addressee in [None, Some(QuestionAddressee::Person), Some(QuestionAddressee::Supervisor)] {
@@ -1149,13 +1044,6 @@ async fn a_move_to_a_person_offers_two_choices_and_a_recommendation() {
       .expect_err("too few choices");
     assert_eq!(refused.code(), Some("no-choices"));
   }
-  let unrecommended = service
-    .supervisor()
-    .change_question(question.id, &moved(Some(either()), None))
-    .await
-    .expect_err("no recommendation");
-  assert_eq!(unrecommended.code(), Some("no-recommendation"));
-
   let standing = service.client().question(question.id).await.expect("read");
   assert_eq!(
     (standing.addressee, standing.choices.len()),
@@ -1376,63 +1264,6 @@ async fn the_supervisor_takes_back_a_question_put_to_a_person_that_nobody_settle
 }
 
 #[tokio::test]
-async fn a_question_paused_past_its_due_time_runs_a_whole_wait_again_and_is_not_told_again() {
-  let service = Service::start().await;
-  let client = service.client();
-  let question = service
-    .supervisor()
-    .ask(&NewQuestion {
-      asker_name: "builder".into(),
-      choices: either(),
-      text: "May I go ahead?".into(),
-      wait_ms: Some(10_000),
-      ..NewQuestion::default()
-    })
-    .await
-    .expect("asked");
-  let due = EventQuery {
-    kinds: Some("question.due".into()),
-    ..EventQuery::default()
-  };
-  let moved = |state| bmo_job_client::QuestionChange {
-    state: Some(state),
-    ..Default::default()
-  };
-
-  service.pass(11_000).await;
-  assert_eq!(client.events_page(&due).await.expect("read").items.len(), 1);
-
-  // The owner talks past the due time and the clock stops with nothing left; the job answers and it runs a
-  // whole wait again.
-  client
-    .change_question(question.id, &moved(QuestionState::Paused))
-    .await
-    .expect("paused");
-  service.pass(1_000).await;
-  let open = client
-    .change_question(question.id, &moved(QuestionState::Open))
-    .await
-    .expect("open again");
-  assert_eq!(open.due_at, Some(START + 12_000 + 10_000), "a whole wait from the opening");
-
-  // Paused again with time left, it keeps what it had.
-  service.pass(1_000).await;
-  client
-    .change_question(question.id, &moved(QuestionState::Paused))
-    .await
-    .expect("paused");
-  service.pass(1_000).await;
-  let open = client
-    .change_question(question.id, &moved(QuestionState::Open))
-    .await
-    .expect("open again");
-  assert_eq!(open.due_at, Some(START + 14_000 + 9_000), "the time it had left");
-
-  service.pass(10_000).await;
-  assert_eq!(client.events_page(&due).await.expect("read").items.len(), 1, "told once");
-}
-
-#[tokio::test]
 async fn a_supervisor_naming_a_longer_wait_than_the_question_wait_has_its_question_settled_once_that_wait_passes()
  {
   let service = Service::start().await;
@@ -1470,12 +1301,14 @@ async fn a_supervisor_naming_a_longer_wait_than_the_question_wait_has_its_questi
 #[tokio::test]
 async fn the_deployments_question_wait_is_the_wait_left_out_and_the_longest_named() {
   let service = Service::start_with_question_wait(600_000).await;
-  let asked = |wait_ms: Option<i64>| NewQuestion {
-    asker_name: "builder".into(),
-    choices: either(),
-    text: "May I?".into(),
-    wait_ms,
-    ..NewQuestion::default()
+  let asked = |wait_ms: Option<i64>| {
+    crate::support::recommended(NewQuestion {
+      asker_name: "builder".into(),
+      choices: either(),
+      text: "May I?".into(),
+      wait_ms,
+      ..NewQuestion::default()
+    })
   };
   let mut due = Vec::new();
   for wait_ms in [None, Some(120_000), Some(3_600_000)] {
@@ -1490,13 +1323,15 @@ async fn the_deployments_question_wait_is_the_wait_left_out_and_the_longest_name
 async fn the_account_that_answers_is_kept_as_asked() {
   let service = Service::start().await;
   let supervisor = service.supervisor();
-  let ask = |account: Option<&str>| NewQuestion {
-    asker_name: "node tool".into(),
-    text: "Run this command?".into(),
-    choices: either(),
-    addressee: Some(QuestionAddressee::Person),
-    addressee_account: account.map(str::to_owned),
-    ..NewQuestion::default()
+  let ask = |account: Option<&str>| {
+    crate::support::recommended(NewQuestion {
+      asker_name: "node tool".into(),
+      text: "Run this command?".into(),
+      choices: either(),
+      addressee: Some(QuestionAddressee::Person),
+      addressee_account: account.map(str::to_owned),
+      ..NewQuestion::default()
+    })
   };
 
   let named = supervisor.ask(&ask(Some("7"))).await.expect("asked");

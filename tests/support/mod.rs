@@ -330,3 +330,16 @@ async fn relay_one(mut inbound: TcpStream, peer: String, state: Arc<RelayState>)
   }
   state.cuts.fetch_add(1, Ordering::SeqCst);
 }
+
+/// A question as a run asks it: carrying its first choice as the recommendation where the test names none, since
+/// every question a run asks carries one (docs/api.md, 「Questions」).
+pub fn recommended(mut question: bmo_job_client::NewQuestion) -> bmo_job_client::NewQuestion {
+  if question.recommendation.is_none() && !question.supervisor_only {
+    question.recommendation =
+      question.choices.first().map(|first| bmo_job_client::QuestionRecommendation {
+        answer: first.clone(),
+        why: "The work needs it.".to_owned(),
+      });
+  }
+  question
+}

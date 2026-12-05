@@ -312,16 +312,16 @@ flowchart TD
 ## `bmo-job job ask`
 
 `bmo job ask` runs this. It is what a job's own run waits on: nothing ends the wait but what is listed here. The
-only clocks are the service's: the supervisor's question wait, after which the service puts the question to the
-owner, and the owner's, after which its recommendation settles it (docs/api.md, 「The due time」).
+only clocks are the service's: the supervisor's question wait, after which the supervisor is told once and has one
+more, and past that the job's recommendation settles it; and the owner's, after which its recommendation settles it
+(docs/api.md, 「The due time」).
 
 A job asks its supervisor, never the owner directly. The question is opened in the item's room as the
 supervisor's (docs/api.md, 「The addressee」) and handed to that room's supervisor at once, which judges what it
 is: it does or finds what is asked and settles the question with the result, talks it over with the job, or puts
 it to the owner in its own words, with two choices or more and its recommendation, and from then on it is the
-owner's question as any other. The supervisor's move puts a job's question before the owner, and so does the
-service once the supervisor has held it for the question wait, a minute unless the service's settings name
-another, with neither settling it nor putting it to him: nothing the verb does puts it there.
+owner's question as any other. Only the supervisor's move puts a job's question before the owner, in its own words
+and his language; neither the service nor the verb ever puts it there as the job wrote it.
 
 | Form | What it does |
 |---|---|
@@ -415,8 +415,8 @@ another, with neither settling it nor putting it to him: nothing the verb does p
   supervisor was given it, and no word the supervisor says stops it; the supervisor's notice is read through the
   receiver's `GET /instructions/{id}` as the verb waits. The receiver keeps a notice with no expiry and holds it
   while the supervisor's session cannot be reached. Where the wait passes with the question still the
-  supervisor's, the service puts it to the owner as it stands, with the job's recommendation or none, and the
-  verb waits on his answer as below.
+  supervisor's, the supervisor is told it fell due and keeps it for one more wait; where that passes too, the job's
+  recommendation settles it and the verb prints the answer as below.
 - **A supervisor that did not take the question up is woken again,** never passed over. It did not take it up in
   two cases, both events the receiver states:
   - the notice was let go untaken — its round stopped, its session reset, no turn able to take it — which the
@@ -429,9 +429,9 @@ another, with neither settling it nor putting it to him: nothing the verb does p
   supervisor anew as `question-for-supervisor`, with the count of the wake, and watches that notice as the first.
   The first rest is a minute, or the milliseconds the run's `BMO_JOB_ASK_WAKE_MS` names, and each rest after it is
   twice the one before. Past the sixth wake it wakes nobody: it says so on the standard error once and waits on the
-  question as it stands. A question the service has put to the owner wakes the supervisor no more.
+  question as it stands. A question the supervisor has put to the owner wakes the supervisor no more.
 - **A supervisor's word is taking it up.** A word that settles nothing — a talk, or a word that it settles later,
-  as while a deployment it called runs — keeps the question with the supervisor until its question wait passes,
+  as while a deployment it called runs — keeps the question with the supervisor until its question wait passes twice,
   and nothing wakes it again until the job talks again. The job's acknowledgement (`--ack`) is written on the question and handed to nobody: it
   asks nothing, so it wakes nobody and leaves the watch where it stood. It changes no words of the question, so it
   takes no `--option`, `--question` or `--why`.

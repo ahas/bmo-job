@@ -34,9 +34,6 @@ pub const USAGE: &str = "usage: bmo job ask --todo <id> --question '<what is to 
        bmo job ask --show <question>
        bmo job ask --todo <id> --show";
 
-// The name a question put to the owner by the service, once the supervisor's time ran out, carries as who put it
-// there (docs/api.md, 「When the due time passes」).
-const DUE_TIME_ACTOR: &str = "due time";
 // How long one read of the replies is held open; the wait goes on past it. While the supervisor's notice is
 // watched, a read is held shorter, so a turn that ended with no word on the question is read soon after.
 const HELD_OPEN_MS: i64 = 60_000;
@@ -447,7 +444,8 @@ fn question_data(text: &str, options: &[String], recommend: i64, why: &str) -> S
 // The judgement a supervisor's order carries beside the tools that settle the question, talk on it and put it to the
 // owner (docs/cli.md, 「What a turn carries」; docs/api.md, 「The tools」).
 const SUPERVISOR_TOOLS: &str = "You have the question wait, a minute, from the moment this reached you; nothing you \
-  write lengthens it, and once it passes the question goes to the owner as the job wrote it. End this turn with the \
+  write lengthens it. Once it passes you are told so and have one more wait; past that the job's recommendation \
+  settles it. It never goes to the owner as the job wrote it: only you put it to him. End this turn with the \
   question settled, talked on or put to the owner.\n\
 - Yours to settle: a command on a node, a deployment the job's work waits on, a look-up or a read within your \
   reach, or a choice the work, your memory or the owner's standing word already settles. Do it, then job_reply with \
@@ -455,9 +453,11 @@ const SUPERVISOR_TOOLS: &str = "You have the question wait, a minute, from the m
   you started and that its outcome comes to the item. A refusal of your own tool is an answer: settle with it.\n\
 - The owner's: hard to undo, his own taste, money, an account or a credential no saved secret covers, a risk to \
   what he holds, or anything his standing word does not cover. job_question_change with addressee person, in his \
-  language and your own words, written as if he knows nothing of the work, with two to four choices and a \
-  recommendation that is one of them word for word and carries the work forward, and no waitMs; then tell him in \
-  one line in his own chat that a question waits for him.\n\
+  language and your own words, never the job's text passed on: what is going on, why it needs his decision now and \
+  what each choice does, written as if he knows nothing of the work, with two to four choices between which he \
+  must decide, and a recommendation that is one of them word for word: the one the work needs done, never the \
+  cautious one that holds it back; no waitMs. Then tell him in one line in his own chat that a question waits for \
+  him.\n\
 - Unclear what is asked, or whose it is: job_reply with settles false asking the job, and judge again when it \
   answers.";
 
@@ -1490,21 +1490,14 @@ async fn wait_on(
       }
     };
 
-    // The supervisor, or the service once the supervisor's time ran out, put it to the owner: its notice is done
-    // with, and his answer is waited on.
+    // The supervisor put it to the owner: its notice is done with, and his answer is waited on.
     if question.addressee == QuestionAddressee::Supervisor && current.addressee == QuestionAddressee::Person
     {
       if let Some(notice) = watch.take().map(|watched| watched.notice) {
         receiver.withdraw(notice).await;
       }
 
-      if current.readdressed_by.as_deref() == Some(DUE_TIME_ACTOR) {
-        eprintln!(
-          "ask: the supervisor's time on question #{id} ran out, so the service put it to the owner; waiting on his answer"
-        );
-      } else {
-        eprintln!("ask: the supervisor put question #{id} to the owner; waiting on his answer");
-      }
+      eprintln!("ask: the supervisor put question #{id} to the owner; waiting on his answer");
     }
 
     // The supervisor took it back from the owner: it holds it itself, so there is no notice to watch.

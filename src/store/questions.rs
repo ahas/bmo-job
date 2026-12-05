@@ -268,11 +268,12 @@ pub(crate) async fn tell_due_questions(tx: &mut Tx, now: i64, wait: i64) -> Resu
   Ok(handed + rows.len())
 }
 
-/// Brings each open question the supervisor has held past its due time up to `now`: one the supervisor alone
-/// answers keeps its supervisor, its time counted again from this moment and the asker told it fell due; any other
-/// is put to a person as it stands, with the asker's recommendation or none, his due time `wait` from now. A
-/// question the supervisor holds with no due time, paused or open, which only a store from before the supervisor
-/// had one keeps, is opened with one `wait` from now.
+/// Brings each open question the supervisor has held past its due time up to `now` (docs/api.md, 「When the due time
+/// passes」). The supervisor is told it fell due once, its time counted again from this moment: it settles the
+/// question itself or puts it to a person in its own words. Past that second due time the asker's recommendation
+/// settles it; the question never goes before a person as the asker wrote it. One the supervisor alone answers keeps
+/// its supervisor and is told due each time. A question the supervisor holds with no due time, paused or open,
+/// which only a store from before the supervisor had one keeps, is opened with one `wait` from now.
 async fn hand_over_due_questions(tx: &mut Tx, now: i64, wait: i64) -> Result<usize, Refusal> {
   let rows = sqlx::query(&format!(
     "SELECT {QUESTION_COLUMNS} FROM questions WHERE state IN ('open', 'paused') AND addressee = 'supervisor' \
@@ -283,27 +284,25 @@ async fn hand_over_due_questions(tx: &mut Tx, now: i64, wait: i64) -> Result<usi
   .await?;
   for row in &rows {
     let mut kept = kept_from(row)?;
-    let question = &mut kept.question;
-    // A question offering fewer than two choices, which a store from before every question offered two keeps, is
-    // never put to a person: it stays with the supervisor. So does one the supervisor alone answers.
-    if !question.supervisor_only && question.due_at.is_some() && question.choices.len() >= LEAST_CHOICES {
-      question.addressee = QuestionAddressee::Person;
-      question.readdressed_by = Some(DUE_TIME_ACTOR.to_owned());
-      question.readdressed_at = Some(now);
+    let fell_due = kept.question.state == QuestionState::Open && kept.question.due_at.is_some();
+    // Told once already and still left: its recommendation settles it.
+    if fell_due
+      && !kept.question.supervisor_only
+      && kept.due_told
+      && let Some(recommendation) = kept.question.recommendation.clone()
+    {
+      settle_on_recommendation(tx, &mut kept, recommendation, now).await?;
+      continue;
     }
-    // A question the supervisor alone answers is never put before a person: its time is counted again from this
-    // moment for the same supervisor, and the asker is told it fell due (docs/api.md, 「The addressee」).
-    let again =
-      question.supervisor_only && question.state == QuestionState::Open && question.due_at.is_some();
-    question.state = QuestionState::Open;
-    question.due_at = Some(now + wait);
+    kept.question.state = QuestionState::Open;
+    kept.question.due_at = Some(now + wait);
     kept.remaining_ms = None;
     kept.wait_ms = wait;
-    save_question(tx, &kept, false).await?;
+    save_question(tx, &kept, fell_due).await?;
     told_question(
       tx,
       now,
-      if again { EventKind::QuestionDue } else { EventKind::QuestionChanged },
+      if fell_due { EventKind::QuestionDue } else { EventKind::QuestionChanged },
       &kept.question,
     )
     .await?;
@@ -422,6 +421,16 @@ impl Store {
       return Err(Refusal::new(
         Code::NotTheAddressee,
         "Only a caller that supervises the work asks a question the supervisor alone answers.".to_owned(),
+      ));
+    }
+    // A question any run asks carries the choice the work needs and why, so its due time always settles it: no
+    // question waits on nobody. Only the queue's own asks, which the supervisor alone answers, carry none.
+    if !new.supervisor_only && new.recommendation.is_none() {
+      return Err(Refusal::new(
+        Code::NoRecommendation,
+        "A question carries a recommendation: the choice the work needs, not the cautious one, and why; its due time \
+         settles the question on it."
+          .to_owned(),
       ));
     }
     let addressee = if new.supervisor_only { QuestionAddressee::Supervisor } else { addressee };

@@ -628,14 +628,14 @@ async fn a_failed_talk_leaves_the_question_open_and_prints_no_option() {
   let (address, _) = receiver(true).await;
   let question = service
     .supervisor()
-    .ask(&bmo_job_client::NewQuestion {
+    .ask(&crate::support::recommended(bmo_job_client::NewQuestion {
       asker_name: "job-7".to_owned(),
       scope: Some(ROOM.to_string()),
       text: "which?".to_owned(),
       choices: vec!["one".to_owned(), "two".to_owned()],
       told_by_asker: true,
       ..Default::default()
-    })
+    }))
     .await
     .expect("asked");
   let id = question.id.to_string();
@@ -656,13 +656,15 @@ async fn a_question_already_settled_is_not_answered_into_and_one_withdrawn_gives
   let service = Service::start().await;
   let client = service.client();
   let (address, heard) = receiver(false).await;
-  let ask = |text: &str| bmo_job_client::NewQuestion {
-    asker_name: "job-7".to_owned(),
-    scope: Some(ROOM.to_string()),
-    text: text.to_owned(),
-    choices: vec!["one".to_owned(), "two".to_owned()],
-    told_by_asker: true,
-    ..Default::default()
+  let ask = |text: &str| {
+    crate::support::recommended(bmo_job_client::NewQuestion {
+      asker_name: "job-7".to_owned(),
+      scope: Some(ROOM.to_string()),
+      text: text.to_owned(),
+      choices: vec!["one".to_owned(), "two".to_owned()],
+      told_by_asker: true,
+      ..Default::default()
+    })
   };
   let settled = client.ask(&ask("a settled question")).await.expect("asked");
 
@@ -932,14 +934,14 @@ async fn a_talk_waits_out_a_receiver_restart_and_reaches_the_room_once() {
   let receiving = support::Relay::before(&address).await;
   let question = service
     .supervisor()
-    .ask(&bmo_job_client::NewQuestion {
+    .ask(&crate::support::recommended(bmo_job_client::NewQuestion {
       asker_name: "job-7".to_owned(),
       scope: Some(ROOM.to_string()),
       text: "which?".to_owned(),
       choices: vec!["one".to_owned(), "two".to_owned()],
       told_by_asker: true,
       ..Default::default()
-    })
+    }))
     .await
     .expect("asked");
   let id = question.id.to_string();
@@ -1159,40 +1161,27 @@ async fn a_job_asks_its_supervisor_first_and_the_supervisors_answer_comes_back_a
   assert_eq!(*heard.withdrawn.lock().expect("the withdrawals"), [1]);
 }
 
+// Left by the supervisor past its wait and the one more it is told of, the question is settled on the job's
+// recommendation, and the command prints it: the job is never left waiting.
 #[tokio::test]
-async fn a_question_the_supervisor_leaves_for_a_minute_goes_to_the_owner_and_his_answer_settles_it() {
+async fn a_question_the_supervisor_leaves_twice_settles_on_the_recommendation_and_the_command_prints_it() {
   let service = Service::start().await;
   let client = service.client();
   let (address, heard) = receiver(false).await;
   let item = item(&client).await;
-  let mut child = asked(&service, &address, item);
-  let mut said = BufReader::new(child.stderr.take().expect("its standard error")).lines();
+  let child = asked(&service, &address, item);
   let question = opened(&client, &heard, 1).await;
 
   service.pass(60_000).await;
-  // A read of the replies already held open runs out first: a minute at most.
-  let told = tokio::time::timeout(Duration::from_secs(150), async {
-    while let Some(line) = said.next_line().await.expect("a line") {
-      if line.contains("time on question") && line.contains("ran out") && line.contains("to the owner") {
-        return;
-      }
-    }
-    panic!("the command never said the service put the question to the owner");
-  });
-  told.await.expect("the job is told the owner has it");
   assert_eq!(
-    *heard.withdrawn.lock().expect("the withdrawals"),
-    [1],
-    "the supervisor's notice is done with"
+    client.question(question.id).await.expect("read").addressee,
+    QuestionAddressee::Supervisor
   );
+  service.pass(60_000).await;
 
-  service
-    .approver()
-    .reply(question.id, &person(None, "strict"))
-    .await
-    .expect("he answers");
   let (code, out, _) = ended(child).await;
-  assert_eq!((code, out.as_str()), (0, "strict\n"));
+  assert_eq!(code, 0);
+  assert_eq!(out.trim_end(), question.recommendation.expect("recommended").answer);
 }
 
 #[tokio::test]
