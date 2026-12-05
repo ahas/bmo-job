@@ -45,7 +45,7 @@ Redis가 미들웨어인 것과 같은 방식으로, 미들웨어로 운영되�
 
 - **버전은 세트 전체의 것입니다.** 빌드할 때 git 태그에서 읽어 `BMO_VERSION`으로 넘겨받으며, 헬스, MCP 서버,
   `--version`이 이를 답합니다. 워크스페이스, OpenAPI 문서, TypeScript 패키지의 버전은 움직이지 않는 자리표시 값입니다.
-- **버전은 소유자가 선언한 릴리스에서만 바뀝니다.** bmo-chat의 `docs/conventions.md` 「Versions」에 적힌 대로,
+- **버전은 플랫폼 운영자가 선언한 릴리스에서만 바뀝니다.** bmo-chat의 `docs/conventions.md` 「Versions」에 적힌 대로,
   커밋, 배포, 수정, 계약 변경은 버전을 바꾸지 않으며, 배포는 커밋으로 구별합니다.
 
 ## 명령

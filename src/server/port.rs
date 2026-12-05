@@ -16,7 +16,7 @@ use super::extract::{InBody, InPath, InQuery};
 use crate::access::Caller;
 use crate::refusal::Refusal;
 
-/// Who the owner's answer and talk are written as: the port speaks for him.
+/// Who the owner's answer and talk are written as: the port speaks for them.
 const OWNER: &str = "owner";
 
 /// How a port route refuses: a status and the refusal, its code, one English sentence and, where the service's own

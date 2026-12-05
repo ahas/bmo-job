@@ -99,11 +99,11 @@
   grant. `bmo/todo_set` declares none, since its labels are anyone's, and judges a change beyond them by the same
   grant in the record before it asks the service. A person's supervisor, a role agent and a job hold no such grant,
   so the change is refused: who may is the administrator or a person who may change the console's live screen, and
-  the next step is to ask the owner, or the person who asked for it, to make it in the console's live screen.
+  the next step is to ask the platform's operator, or the person who asked for it, to make it in the console's live screen.
 - **A shell judges it by whose shell it is.** The verbs of the command line (docs/cli.md, 「Operating the queue」)
   make a change from a person's shell alone. A harness's shell, one naming `CLAUDE_PID`, and a job's run, one naming
   `BMO_RUN_NAME`, set any variable they like and so name nobody a verb could judge: the change is refused with who
-  may and the next step, the hosted entry for a supervisor, the console or his own shell for a person.
+  may and the next step, the hosted entry for a supervisor, the console or their own shell for a person.
 - **The readings are anyone's** who holds the entry: the queues, their holds and the leases standing.
 - **Every change stops nothing.** A hold, a drop or a merge of a leased item, a pause or a hold of its queue, and a
   lease broken leave the holder's run going on to its end; each answer says so where the service says the item or

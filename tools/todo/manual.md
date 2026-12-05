@@ -194,7 +194,7 @@ A state, place, title, brief or notices change, a note taken back, a queue pause
 held, and a lease broken are the operator's: the platform's administrator, whose supervisors' sessions hold the
 grant `node.admin`, or a person who may change the console's live screen. Another session is refused before
 anything changes: the host answers `the session holds no grant for node.admin`, and `todo_set`'s own refusal says who
-may and the next step. Do not retry; ask the owner, or the person who asked for it, to make it in the console's live screen.
+may and the next step. Do not retry; ask the platform's operator, or the person who asked for it, to make it in the console's live screen.
 
 ## bmo/todo_approve
 
@@ -229,7 +229,7 @@ An answer with `isError: true` is a refusal; its text says why, and where it say
 | `<n> waiting items carry ..., more than the 200 one change takes` | Nothing changed. Narrow the label, e.g. `key=value` in place of `key`, or name the items by their numbers, 200 at most a call. |
 | `no waiting item carries ...` | Nothing matched. Read `bmo/todo_list` with `all: true` and name the items. |
 | `conflict` | The item's state does not allow it. Read it with `bmo/todo_show` and act on its state. |
-| `the session holds no grant for node.admin` (the host's), or `... holds no operator's grant node.admin` | Not this session's to do. Ask the owner, or the person who asked, to do it in the console's live screen. |
+| `the session holds no grant for node.admin` (the host's), or `... holds no operator's grant node.admin` | Not this session's to do. Ask the platform's operator, or the person who asked, to do it in the console's live screen. |
 | `an item moves to done only by its close` | The job's close and its orderer's review close it. |
 | `reason_required` / `reason_without_hold` | A move to `held` carries `reason`; give `reason` with `held` alone. |
 | `unknown-item` | `mergedInto` names no item. Read `bmo/todo_list` with `all: true`. |

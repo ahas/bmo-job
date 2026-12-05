@@ -314,14 +314,15 @@ flowchart TD
 `bmo job ask` runs this. It is what a job's own run waits on: nothing ends the wait but what is listed here. The
 only clocks are the service's: the supervisor's question wait, after which the supervisor is told once and has one
 more, and past that the job's recommendation settles it; and the owner's, after which its recommendation settles it
-(docs/api.md, 「The due time」).
+(docs/api.md, 「The due time」). The owner is the person the work is for: the account the item and its question
+belong to.
 
 A job asks its supervisor, never the owner directly. The question is opened in the item's room as the
 supervisor's (docs/api.md, 「The addressee」) and handed to that room's supervisor at once, which judges what it
 is: it does or finds what is asked and settles the question with the result, talks it over with the job, or puts
 it to the owner in its own words, with two choices or more and its recommendation, and from then on it is the
 owner's question as any other. Only the supervisor's move puts a job's question before the owner, in its own words
-and his language; neither the service nor the verb ever puts it there as the job wrote it.
+and their language; neither the service nor the verb ever puts it there as the job wrote it.
 
 | Form | What it does |
 |---|---|
@@ -337,7 +338,7 @@ and his language; neither the service nor the verb ever puts it there as the job
   | What happened | Standard output | Standard error | Exit |
   |---|---|---|---|
   | The supervisor settled it | Its answer, as it wrote it | | 0 |
-  | A person settled it, once it was put to him | One line: the option's words, or his own | | 0 |
+  | A person settled it, once it was put to them | One line: the option's words, or their own | | 0 |
   | The owner's due time passed and the question was settled on its recommendation | One line: the recommendation's answer | `ask: question #<n> was settled on its recommendation, the owner's time having run out` | 0 |
   | Somebody settled the same question before this run | The same answer | `ask: question #<n> was settled before; its answer stands` | 0 |
   | The supervisor or the owner talked instead of settling; the question stays open | Their words, each under the voice that said it, and the call that answers them | | 3 |
@@ -372,8 +373,8 @@ and his language; neither the service nor the verb ever puts it there as the job
   on code the same way, its length its own.
 - **An answer comes back as it was given,** read by the voice the service heard it in (docs/api.md, "Questions
   and replies"). The supervisor's is printed as it wrote it, a result of several lines among it; a person's is one
-  line, the option he took or his own words. A recommendation settles the question where the owner's due time
-  passes with no answer from him, and comes back as his would, one line, with a line on the standard error saying
+  line, the option they took or their own words. A recommendation settles the question where the owner's due time
+  passes with no answer from them, and comes back as theirs would, one line, with a line on the standard error saying
   it was the recommendation.
 - **Putting the question.** The verb finds the room the question goes to, opens the question there for the
   supervisor with `toldByAsker` (docs/api.md, "Questions and replies"), and hands it to the room's supervisor
@@ -386,12 +387,12 @@ and his language; neither the service nor the verb ever puts it there as the job
   to read; else the private room of the person who asked for the item. The room is the question's `scope`, so
   every notice of it, a wake, a talk and a withdrawal, goes to that same room.
 - **Who asked for an item** is read off its labels, agency's own, on the item asked about and else on the nearest
-  item up the same chain naming one: the owner where `asked-by` is `owner`, whose room is the receiver's
+  item up the same chain naming one: the receiver's owner where `asked-by` is `owner`, whose room is the receiver's
   `GET /owner` `room`; else the account its `account` label names, the account whose supervisor filed it, whose
   room is the receiver's `GET /accounts/{account}/private-room`. `requesterName` is a caller's free string and
-  names no account. Where the asker keeps no private room (`private-room-missing`, or the owner's `room` null),
-  or the chain names no asker, the ask fails saying so and opens nothing; it never falls back to the owner's room
-  or any other.
+  names no account. Where the asker keeps no private room (`private-room-missing`, or `GET /owner`'s `room` null),
+  or the chain names no asker, the ask fails saying so and opens nothing; it never falls back to the receiver's
+  owner's room or any other.
 - **Its voice is the orderer of that room.** Every order the verb hands — the question, a wake and a talk — names
   the `ordered-by` label of the item whose room the question stands in (agency's own label, the supervisor that
   filed it; bmo-agency's `docs/api.md`, 「assignments and jobs」) as the instruction's `agentName`, the item's own
@@ -405,8 +406,8 @@ and his language; neither the service nor the verb ever puts it there as the job
   it. An order for the supervisor also carries its judgement, so the supervisor needs no other document to answer
   it: which questions are the supervisor's to settle and how (a node command, a deployment the job waits on, a
   look-up, a choice the work or the owner's standing word settles: done, then settled with what was done), which
-  are the owner's and how they are put to him (two to four choices, a recommendation that is one of them word for
-  word and carries the work forward, no wait of its own, and one line to him in his chat), that an unclear question
+  are the owner's and how they are put to them (two to four choices, a recommendation that is one of them word for
+  word and carries the work forward, no wait of its own, and one line to them in their chat), that an unclear question
   is talked on, that the
   question wait runs from the moment the order arrived and nothing lengthens it, and that every turn taking it ends
   with the question settled, talked on or put to the owner; each beside the tool that does it (docs/api.md, 「The
@@ -440,12 +441,12 @@ and his language; neither the service nor the verb ever puts it there as the job
   there, so a rerun job watches it, and counts its wakes, as the first run did. The job's answer to a talk on a
   question the supervisor holds is a notice of its own, `question-talk`, kept the same way, and the rules above
   hold for the turn it wakes.
-- **Once it is the owner's,** put to him by the supervisor or by the service, the verb says so on the standard
-  error once, naming which, and waits on his answer: the due time the service counts from that moment, the
+- **Once it is the owner's,** put to them by the supervisor or by the service, the verb says so on the standard
+  error once, naming which, and waits on their answer: the due time the service counts from that moment, the
   question wait or a shorter one the supervisor's move named, settles the question on its recommendation where
   nobody has answered by then
   (docs/api.md, 「The due time」 and 「When the due time passes」). The job's talk on it goes to the room's
-  supervisor as `question-talk`, which puts it before him; an acknowledgement goes nowhere.
+  supervisor as `question-talk`, which puts it before them; an acknowledgement goes nowhere.
 - **Taken back by the supervisor** while the owner has not settled it (docs/api.md, 「The addressee」), it is the
   supervisor's again, for a new question wait: the verb says so on the standard error once and waits on it with
   no notice to watch, since the supervisor took it itself.

@@ -46,7 +46,7 @@ file = "job/tokens/review.token"
 
 # The settings each release links to as settings.toml. The agency carries the supervisors' token, so it alone
 # supervises; the console is where the owner approves, so its approval opens a draft; the receiver answers the
-# owner's questions in his chat and the review files items, both for a person. An item the owner asked for, and
+# owner's questions in their chat and the review files items, both for a person. An item the owner asked for, and
 # the review of the owner's own pull request, open by themselves.
 [[settings]]
 file = "env/bmo-job.toml"

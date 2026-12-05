@@ -748,7 +748,7 @@ work orders, tasks and standing leases, the questions under it with their replie
 
 ## The bmo-receiver port
 
-bmo-receiver reads the work a room's jobs put to the owner, answers a question the owner settles in his chat,
+bmo-receiver reads the work a room's jobs put to the owner, answers a question the owner settles in their chat,
 asks what a room holds before it removes the room, and tells the service when a room's number changes. These routes answer it in the shapes it reads. A
 room's number is a scope written as text: an item or a question filed for a room carries the room's number as
 its `scope`. Every route takes the bearer token as the others do.
@@ -775,8 +775,8 @@ its `scope`. Every route takes the bearer token as the others do.
     not hold the move. An event stream open on the old scope goes on reading the old scope.
   - `fromRoomId` equal to `toRoomId` is answered 400 `bad-request`.
 - **The open questions** are the room's questions put to a person in `open`, whether or not their due time has
-  passed, and its `paused` ones, the one asked last first: every question still waiting for his answer. A
-  question put to the supervisor is not his to answer, and the port neither lists it nor takes a settle or a
+  passed, and its `paused` ones, the one asked last first: every question still waiting for their answer. A
+  question put to the supervisor is not theirs to answer, and the port neither lists it nor takes a settle or a
   talk on it: either answers `question_absent` (404). The holdings count it, since the room holds it all the same. The port reads `talks` as true: any question may be talked over, which is how far the service's own
   questions go.
 - **A talk is a reply that does not settle,** from the actor `owner`, its `source` a person, and the asker hears

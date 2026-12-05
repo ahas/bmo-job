@@ -473,7 +473,7 @@ async fn the_question_turn_carries_a_marker_and_the_data_and_no_instruction() {
   assert!(turn.contains("2. loose grammar"), "{turn}");
   assert!(turn.contains("why: A loose grammar reads a stray token as a rule."), "{turn}");
 
-  for instruction in ["asks the owner", "Put it to him", "Never answer it", "never choose"] {
+  for instruction in ["asks the owner", "Put it to them", "Never answer it", "never choose"] {
     assert!(!turn.contains(instruction), "the turn holds no instruction ({instruction}): {turn}");
   }
 
@@ -603,7 +603,7 @@ async fn talk_exits_3_the_question_stays_open_and_the_answer_waits_on_it_again()
   assert!(put_again.contains("1. strict rules"), "{put_again}");
   assert!(put_again.contains("2. loose rules (recommended)"), "{put_again}");
 
-  for instruction in ["asks the owner", "Put it to him", "Never answer it", "never choose"] {
+  for instruction in ["asks the owner", "Put it to them", "Never answer it", "never choose"] {
     assert!(
       !put_again.contains(instruction),
       "the turn holds no instruction ({instruction}): {put_again}"

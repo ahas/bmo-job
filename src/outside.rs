@@ -1,5 +1,5 @@
-//! Words meant for the owner that hand him a page hosted outside the system's own archive (docs/cli.md): such a
-//! page is out of his reach once the session that made it is gone, and on somebody else's terms meanwhile.
+//! Words meant for the owner that hand them a page hosted outside the system's own archive (docs/cli.md): such a
+//! page is out of their reach once the session that made it is gone, and on somebody else's terms meanwhile.
 
 use url::Url;
 

@@ -83,7 +83,7 @@ pub fn stop_refusal(item: i64, job: i64, refused: &Refused) -> String {
   if refused.is("not-owner") || refused.is("no-turn") {
     format!(
       "only the owner's word stops a job, and this turn does not carry it: job #{job} of item #{item} runs on and \
-       its labels stand ({refused}). Ask the owner, and call this again in the turn that carries his word"
+       its labels stand ({refused}). Ask the owner, and call this again in the turn that carries their word"
     )
   } else {
     format!(

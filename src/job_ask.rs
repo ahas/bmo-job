@@ -60,7 +60,7 @@ const PRIVATE_ROOM_MISSING: &str = "private-room-missing";
 /// The label naming the account whose supervisor filed an item, agency's own (docs/cli.md, 「`bmo-job job ask`」).
 pub const ACCOUNT_LABEL: &str = "account";
 
-/// The label and value an item the owner asked for himself carries, agency's own.
+/// The label and value an item the receiver's owner asked for themselves carries, agency's own.
 pub const ASKED_BY_OWNER: (&str, &str) = ("asked-by", "owner");
 
 /// How a wait ended, as the job reads it. A question that cannot be answered any more is an `Err`.
@@ -241,7 +241,7 @@ impl Receiver {
     Ok(Self::new(&url, &token))
   }
 
-  /// The owner's private room, as the receiver's `GET /owner` names it; none where it finds him none.
+  /// The private room of the receiver's owner, as its `GET /owner` names it; none where it finds none.
   pub async fn owner_room(&self) -> Result<Option<i64>, ReceiverFailure> {
     let request = self.http.get(format!("{}/owner", self.url)).bearer_auth(&self.token);
     let answer = receiver_answer(request, "GET /owner").await?;
@@ -445,24 +445,24 @@ fn question_data(text: &str, options: &[String], recommend: i64, why: &str) -> S
 // owner (docs/cli.md, 「What a turn carries」; docs/api.md, 「The tools」).
 const SUPERVISOR_TOOLS: &str = "You have the question wait, a minute, from the moment this reached you; nothing you \
   write lengthens it. Once it passes you are told so and have one more wait; past that the job's recommendation \
-  settles it. It never goes to the owner as the job wrote it: only you put it to him. End this turn with the \
+  settles it. It never goes to the owner as the job wrote it: only you put it to them. End this turn with the \
   question settled, talked on or put to the owner.\n\
 - Yours to settle: a command on a node, a deployment the job's work waits on, a look-up or a read within your \
   reach, or a choice the work, your memory or the owner's standing word already settles. Do it, then job_reply with \
   settles true, its text what you did and what came of it, in English. Work longer than the minute: settle with what \
   you started and that its outcome comes to the item. A refusal of your own tool is an answer: settle with it.\n\
-- The owner's: hard to undo, his own taste, money, an account or a credential no saved secret covers, a risk to \
-  what he holds, or anything his standing word does not cover. job_question_change with addressee person, in his \
-  language and your own words, never the job's text passed on: what is going on, why it needs his decision now and \
-  what each choice does, written as if he knows nothing of the work, with two to four choices between which he \
-  must decide, and a recommendation that is one of them word for word: the one the work needs done, never the \
-  cautious one that holds it back; no waitMs. Then tell him in one line in his own chat that a question waits for \
-  him.\n\
+- The owner's: hard to undo, their own taste, money, an account or a credential no saved secret covers, a risk \
+  to what they hold, or anything their standing word does not cover. job_question_change with addressee person, in \
+  their language and your own words, never the job's text passed on: what is going on, why it needs their decision \
+  now and what each choice does, written as if they know nothing of the work, with two to four choices between \
+  which they must decide, and a recommendation that is one of the choices word for word: the one the work needs \
+  done, never the cautious one that holds it back; no waitMs. Then tell them in one line in their own chat that a \
+  question waits for them.\n\
 - Unclear what is asked, or whose it is: job_reply with settles false asking the job, and judge again when it \
   answers.";
 
 // The kind of order a question is handed to the room's supervisor under: one it holds itself, or one put to the
-// owner that it puts before him.
+// owner that it puts before them.
 fn order_kind(addressee: QuestionAddressee) -> &'static str {
   match addressee {
     QuestionAddressee::Supervisor => "question-for-supervisor",
@@ -544,7 +544,7 @@ fn heard_message(id: i64, heard: &[Reply]) -> String {
 }
 
 /// What a settling reply comes back as, by the voice it was given in: the supervisor's answer as it wrote it, a
-/// result of several lines among it, and a person's one line, the option taken or his own words, which the
+/// result of several lines among it, and a person's one line, the option taken or their own words, which the
 /// recommendation that settled a question the owner left past its due time comes back as too.
 pub fn settled_answer(reply: &Reply) -> String {
   let said = reply.choice.as_deref().unwrap_or(&reply.text);
@@ -747,7 +747,7 @@ impl Asker {
 }
 
 /// Where a question no item's room takes goes: the private room of the person who asked for the item, the owner's
-/// where its labels say he asked, else the account's its `account` label names; nowhere else. The error says why it
+/// where its labels say they asked, else the account's its `account` label names; nowhere else. The error says why it
 /// has nowhere to go.
 pub async fn asker_room(
   receiver: &Receiver,
@@ -904,7 +904,7 @@ pub async fn ask(
     choices: asked.options.clone(),
     recommendation: recommendation(&asked.options, recommend, &asked.why),
     // No wait is named: the question goes to the supervisor, which holds it with no due time, and the owner's due
-    // time is the one the supervisor's move gives him (docs/api.md, 「The due time」).
+    // time is the one the supervisor's move gives them (docs/api.md, 「The due time」).
     wait_ms: None,
     told_by_asker: true,
     // A run's own ask may reach the person the work was asked for once its supervisor has let its time run out;
@@ -1179,7 +1179,7 @@ pub async fn talk(
   stop: impl Future<Output = ()>,
 ) -> Result<Ending, String> {
   if asked.say.trim().is_empty() {
-    return Err(refused("say what you answer him: --say '<your answer>'."));
+    return Err(refused("say what you answer them: --say '<your answer>'."));
   }
 
   if let Some(refusal) = outside_refusal(&[asked.say.as_str()]) {
@@ -1490,14 +1490,14 @@ async fn wait_on(
       }
     };
 
-    // The supervisor put it to the owner: its notice is done with, and his answer is waited on.
+    // The supervisor put it to the owner: its notice is done with, and their answer is waited on.
     if question.addressee == QuestionAddressee::Supervisor && current.addressee == QuestionAddressee::Person
     {
       if let Some(notice) = watch.take().map(|watched| watched.notice) {
         receiver.withdraw(notice).await;
       }
 
-      eprintln!("ask: the supervisor put question #{id} to the owner; waiting on his answer");
+      eprintln!("ask: the supervisor put question #{id} to the owner; waiting on their answer");
     }
 
     // The supervisor took it back from the owner: it holds it itself, so there is no notice to watch.

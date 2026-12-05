@@ -41,7 +41,7 @@ docs/deploy.md）、`install.toml`（在新机器上安装时所需的内容，�
 
 - **版本属于整个套件，** 在构建时从 git 标签读取并以 `BMO_VERSION` 传入，健康检查、MCP 服务器和 `--version` 都回答它。
   工作区版本、OpenAPI 文档和 TypeScript 包的版本只是永不变动的占位值。
-- **版本只在所有者宣布的发布时变动。** 如 bmo-chat 的 `docs/conventions.md`「Versions」所述，提交、部署、修复或
+- **版本只在平台运营者宣布的发布时变动。** 如 bmo-chat 的 `docs/conventions.md`「Versions」所述，提交、部署、修复或
   契约变更都不会改变版本，部署之间以提交来区分。
 
 ## 命令

@@ -20,9 +20,9 @@ needs something a base library does not serve, and the rule its pull request kee
   with the label pair the deployment names unattended, `lane` at `pr-review` (docs/settings.md, `[unattended]`),
   so it opens without an approval. The worker holding the base library's work takes it, holds the pull request to the rule below, runs
   the base library's checks on its branch, and merges it, or sends it back with the reason as a review on the
-  pull request; `bmo-review` may assist the reading. It then posts one line to the owner's room saying which pull
+  pull request; `bmo-review` may assist the reading. It then posts one line to the platform's operator's room saying which pull
   request it merged or sent back.
-- **A merge moves no version.** A version moves only at a release the owner declares (bmo-chat's
+- **A merge moves no version.** A version moves only at a release the platform's operator declares (bmo-chat's
   `docs/conventions.md`, 「Versions」); the merged main is what serves the change.
 - **The asking repository builds against the merged main and resumes.** Its dependency on the base library is
   by path, so it takes the merge with its next build and resumes the part it stopped. Until then that part

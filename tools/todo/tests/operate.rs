@@ -53,7 +53,7 @@ async fn every_change_is_refused_to_a_record_without_the_operator_s_grant() {
 
     assert!(answer.is_error, "{entry}");
     assert!(text.contains(operator::OPERATOR_GRANT) && text.contains("Who may:"), "{entry}: {text}");
-    assert!(text.contains("Next: ask the owner"), "{entry}: {text}");
+    assert!(text.contains("Next: ask the platform's operator"), "{entry}: {text}");
   }
 }
 

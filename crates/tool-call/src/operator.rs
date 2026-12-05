@@ -27,7 +27,7 @@ pub fn session_may(session: &Session, what: &str) -> Result<(), Refused> {
        for may not do it from here; nothing was changed"
     ),
     WHO_MAY,
-    "ask the owner, or the person who asked for it, to do it in the console's live screen",
+    "ask the platform's operator, or the person who asked for it, to do it in the console's live screen",
   ))
 }
 
@@ -54,7 +54,7 @@ pub fn shell_may_with(entry: &str, read: impl Fn(&str) -> Option<String>) -> Res
     WHO_MAY,
     format!(
       "a supervisor calls the hosted bmo/{entry}, whose session record says who it acts for; a person makes the \
-       change in the console's live screen or from his own shell"
+       change in the console's live screen or from their own shell"
     ),
   ))
 }
