@@ -57,6 +57,15 @@ const MOST: i64 = 500;
 // The most items the search for a question's room reads, the item asked about and those it was raised from.
 const MOST_RAISERS: usize = 16;
 
+// The receiver's code for a person it finds no private room for.
+const PRIVATE_ROOM_MISSING: &str = "private-room-missing";
+
+/// The label naming the account whose supervisor filed an item, agency's own (docs/cli.md, 「`bmo-job job ask`」).
+pub const ACCOUNT_LABEL: &str = "account";
+
+/// The label and value an item the owner asked for himself carries, agency's own.
+pub const ASKED_BY_OWNER: (&str, &str) = ("asked-by", "owner");
+
 /// How a wait ended, as the job reads it. A question that cannot be answered any more is an `Err`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Ending {
@@ -124,6 +133,13 @@ async fn receiver_answer(
   route: &str,
 ) -> Result<reqwest::Response, ReceiverFailure> {
   let answer = request.send().await.map_err(|why| ReceiverFailure::Unanswered(why.to_string()))?;
+
+  checked(answer, route).await
+}
+
+// An answer of the receiver's kept where its status is a success: a 5xx is no answer, any other status a refusal
+// of `route`.
+async fn checked(answer: reqwest::Response, route: &str) -> Result<reqwest::Response, ReceiverFailure> {
   let status = answer.status();
 
   if status.is_server_error() {
@@ -228,8 +244,8 @@ impl Receiver {
     Ok(Self::new(&url, &token))
   }
 
-  /// The owner's private room, the only room his answer can be given in.
-  pub async fn owner_room(&self) -> Result<i64, ReceiverFailure> {
+  /// The owner's private room, as the receiver's `GET /owner` names it; none where it finds him none.
+  pub async fn owner_room(&self) -> Result<Option<i64>, ReceiverFailure> {
     let request = self.http.get(format!("{}/owner", self.url)).bearer_auth(&self.token);
     let answer = receiver_answer(request, "GET /owner").await?;
     let body = answer.bytes().await.map_err(|why| ReceiverFailure::Unanswered(why.to_string()))?;
@@ -237,9 +253,46 @@ impl Receiver {
       ReceiverFailure::Answered(format!("the receiver's GET /owner does not read: {why}"))
     })?;
 
-    owner["room"]
+    match &owner["room"] {
+      Value::Null => Ok(None),
+      room => room.as_i64().map(Some).ok_or_else(|| {
+        ReceiverFailure::Answered("the receiver's GET /owner names a room that is not a number".to_owned())
+      }),
+    }
+  }
+
+  /// An account's private room, as the receiver's `GET /accounts/{account}/private-room` names it; none where it
+  /// answers `private-room-missing`.
+  pub async fn private_room(&self, account: i64) -> Result<Option<i64>, ReceiverFailure> {
+    let route = "GET /accounts/{account}/private-room";
+    let answer = self
+      .http
+      .get(format!("{}/accounts/{account}/private-room", self.url))
+      .bearer_auth(&self.token)
+      .send()
+      .await
+      .map_err(|why| ReceiverFailure::Unanswered(why.to_string()))?;
+
+    if answer.status() == reqwest::StatusCode::NOT_FOUND {
+      let said: Value = answer.json().await.unwrap_or(Value::Null);
+
+      if said["code"].as_str() == Some(PRIVATE_ROOM_MISSING) {
+        return Ok(None);
+      }
+
+      return Err(ReceiverFailure::Answered(format!("the receiver answered 404 to {route}: {said}")));
+    }
+
+    let answer = checked(answer, route).await?;
+    let found: Value = answer
+      .json()
+      .await
+      .map_err(|why| ReceiverFailure::Answered(format!("the receiver's {route} does not read: {why}")))?;
+
+    found["room"]
       .as_i64()
-      .ok_or_else(|| ReceiverFailure::Answered("the receiver's GET /owner names no room".to_owned()))
+      .map(Some)
+      .ok_or_else(|| ReceiverFailure::Answered(format!("the receiver's {route} names no room")))
   }
 
   /// An order queued for the room's supervisor, told in the voice of the supervisor the destination names where
@@ -660,11 +713,78 @@ fn ordered_by(item: &Item) -> Option<String> {
     .map(str::to_owned)
 }
 
-/// Where an item's questions are told, and by whom: the room it was ordered in and the supervisor that ordered it.
+/// Where an item's questions are told, and by whom: the room it was ordered in and the supervisor that ordered it,
+/// and, for an item no room is found for, who asked for it.
 #[derive(Clone, Debug, Default)]
 struct Orderer {
   room: Option<i64>,
   voice: Option<String>,
+  asker: Asker,
+}
+
+/// Who asked for an item, as its labels say: the account its `account` label names, and whether its `asked-by`
+/// label names the owner. The item's `requesterName` is a caller's free string and names no account.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Asker {
+  pub account: Option<i64>,
+  pub owner: bool,
+}
+
+impl Asker {
+  /// The asker an item's labels name.
+  pub fn of(item: &Item) -> Self {
+    let label = |key: &str| item.labels.get(key).map(|value| value.trim());
+
+    Self {
+      account: label(ACCOUNT_LABEL).and_then(|account| account.parse().ok()),
+      owner: label(ASKED_BY_OWNER.0) == Some(ASKED_BY_OWNER.1),
+    }
+  }
+
+  fn named(self) -> bool {
+    self.account.is_some() || self.owner
+  }
+}
+
+/// Where a question no item's room takes goes: the private room of the person who asked for the item, the owner's
+/// where its labels say he asked, else the account's its `account` label names; nowhere else. The error says why it
+/// has nowhere to go.
+pub async fn asker_room(
+  receiver: &Receiver,
+  asker: Asker,
+  mut stop: std::pin::Pin<&mut impl Future<Output = ()>>,
+) -> Result<i64, Halt<String>> {
+  let failed = |halt: Halt<ReceiverFailure>| match halt {
+    Halt::Answered(why) => Halt::Answered(why.to_string()),
+    Halt::Stopped => Halt::Stopped,
+  };
+
+  if asker.owner {
+    return until_answered("ask", stop.as_mut(), || receiver.owner_room())
+      .await
+      .map_err(failed)?
+      .ok_or_else(|| {
+        Halt::Answered(
+          "the item stands in no room, and the owner, who asked for it, keeps no private room".to_owned(),
+        )
+      });
+  }
+
+  if let Some(account) = asker.account {
+    return until_answered("ask", stop.as_mut(), || receiver.private_room(account))
+      .await
+      .map_err(failed)?
+      .ok_or_else(|| {
+        Halt::Answered(format!(
+          "the item stands in no room, and account {account}, who asked for it, keeps no private room"
+        ))
+      });
+  }
+
+  Err(Halt::Answered(
+    "the item stands in no room and names no account that asked for it, so the question has nowhere to go"
+      .to_owned(),
+  ))
 }
 
 /// Where one order goes: the room it is handed in and the supervisor whose voice tells it, kept beside it because
@@ -680,8 +800,8 @@ pub struct Destination<'a> {
 // Where an item's questions are told: the room its own scope names, else the one the nearest item it was raised
 // from names, following `raisedBy` through at most `MOST_RAISERS` items and stopping at one met twice or one the
 // service refuses to read (docs/cli.md, 「`bmo-job job ask`」) — and the supervisor of that same item, the one its
-// `ordered-by` names. Where no item of the chain names a room, the room is none and the supervisor the item asked
-// about's own. A failure where the run was told to stop.
+// `ordered-by` names. Where no item of the chain names a room, the room is none, the supervisor the item asked
+// about's own, and the asker the nearest item of the chain naming one. A failure where the run was told to stop.
 async fn orderer_of_item(
   client: &JobClient,
   item: i64,
@@ -702,10 +822,13 @@ async fn orderer_of_item(
     let told = Orderer {
       room: room_of(read.scope.as_deref()),
       voice: ordered_by(&read),
+      asker: Asker::of(&read),
     };
 
     if id == item {
       own = told.clone();
+    } else if !own.asker.named() {
+      own.asker = told.asker;
     }
 
     if told.room.is_some() {
@@ -799,8 +922,8 @@ pub async fn ask(
     return stood(client, receiver, question, stop).await;
   }
 
-  // Nothing is opened until the room it goes to is known: the item's, else the owner's private room, so a
-  // receiver that refuses to name that leaves no question.
+  // Nothing is opened until the room it goes to is known: the item's, else the private room of the person who
+  // asked for it, so an asker who keeps none, or an item naming no asker, leaves no question.
   let stopped = || "ask: the run was told to stop, and nothing was opened".to_owned();
   let orderer = match orderer_of_item(client, item, stop.as_mut()).await {
     Ok(orderer) => orderer,
@@ -808,14 +931,10 @@ pub async fn ask(
   };
   let room = match orderer.room {
     Some(room) => room,
-    None => {
-      until_answered("ask", stop.as_mut(), || receiver.owner_room())
-        .await
-        .map_err(|halt| match halt {
-          Halt::Answered(why) => format!("ask: the question was not put, and nothing was opened: {why}"),
-          Halt::Stopped => stopped(),
-        })?
-    }
+    None => asker_room(receiver, orderer.asker, stop.as_mut()).await.map_err(|halt| match halt {
+      Halt::Answered(why) => format!("ask: the question was not put, and nothing was opened: {why}"),
+      Halt::Stopped => stopped(),
+    })?,
   };
   opening.scope = Some(room.to_string());
   let at = Destination {

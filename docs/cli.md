@@ -383,8 +383,15 @@ another, with neither settling it nor putting it to him: nothing the verb does p
 - **The question's room is the item's.** It is the item's own `scope` where that reads as a room's number, an
   integer other than zero; else the scope of the item it was raised from, read the same way, following
   `raisedBy` up from item to item, at most 16 items, never past an item met twice nor one the service refuses
-  to read; else the owner's private room, which the receiver's `GET /owner` names. The room is the question's
-  `scope`, so every notice of it, a wake, a talk and a withdrawal, goes to that same room.
+  to read; else the private room of the person who asked for the item. The room is the question's `scope`, so
+  every notice of it, a wake, a talk and a withdrawal, goes to that same room.
+- **Who asked for an item** is read off its labels, agency's own, on the item asked about and else on the nearest
+  item up the same chain naming one: the owner where `asked-by` is `owner`, whose room is the receiver's
+  `GET /owner` `room`; else the account its `account` label names, the account whose supervisor filed it, whose
+  room is the receiver's `GET /accounts/{account}/private-room`. `requesterName` is a caller's free string and
+  names no account. Where the asker keeps no private room (`private-room-missing`, or the owner's `room` null),
+  or the chain names no asker, the ask fails saying so and opens nothing; it never falls back to the owner's room
+  or any other.
 - **Its voice is the orderer of that room.** Every order the verb hands — the question, a wake and a talk — names
   the `ordered-by` label of the item whose room the question stands in (agency's own label, the supervisor that
   filed it; bmo-agency's `docs/api.md`, 「assignments and jobs」) as the instruction's `agentName`, the item's own
@@ -443,7 +450,7 @@ another, with neither settling it nor putting it to him: nothing the verb does p
   supervisor's again, for a new question wait: the verb says so on the standard error once and waits on it with
   no notice to watch, since the supervisor took it itself.
 - **A restart is no answer.** Every call the verb makes, reading the item's questions and the answer one was
-  settled with, reading the item and the items it was raised from, reading the owner's room, opening the
+  settled with, reading the item and the items it was raised from, reading the asker's private room, opening the
   question, reading the item's title, handing the order or the talk over, reading the order, keeping the job's
   words and where it heard through, closing the question, and every read while it waits, is made again while the
   service or the receiver does not answer: nothing at its address, a connection cut, or a 5xx. It is made again
