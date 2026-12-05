@@ -77,6 +77,23 @@ holds is never paused, so no caller keeps a question waiting longer than the dep
 |---|---|
 | `url` | The SQLite database the service keeps its members in, as an address starting `sqlite:`, for example `sqlite://job.db?mode=rwc`; any other address is refused. Its tables are made where it has none (docs/schema.md) |
 
+## The tokens an install makes
+
+The install declaration names five tokens, each a file under the data root that the deployed settings name by its
+path: `job.server`, the shared token, in `job/tokens/server.token`, and one per caller, `job.agency`,
+`job.receiver`, `job.console` and `job.review`, each in `job/tokens/<caller>.token`.
+
+- **The install writes each as `sk-bmo-` followed by 64 hexadecimal digits,** so the platform's secret shapes find
+  it by its prefix. It never rewrites a token file that stands, and the service compares the whole value, so a
+  token made before in another shape keeps working.
+- **`bmo install --rotate <token-name>`,** such as `bmo install --rotate job.agency`, makes one anew: it writes the
+  file, carries the value into every install-declared settings and line file that holds the old one, and restarts
+  each live repository reading it, this service among them, since its settings name the file.
+- **Each caller's copy stands in its own install-declared settings,** so the rotation reaches it: the agency holds
+  `job.agency`, the receiver `job.receiver`, the web console `job.console` and the review `job.review`; a unit
+  handed the shared token holds `job.server` the same way. A copy a person put anywhere else is not reached and is
+  changed by hand.
+
 ## What the code fixes
 
 The spans and bounds docs/api.md states are the service's contract, not a deployment's choice, so they stand in
