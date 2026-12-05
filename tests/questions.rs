@@ -1483,3 +1483,31 @@ async fn the_deployments_question_wait_is_the_wait_left_out_and_the_longest_name
   }
   assert_eq!(due, [Some(START + 600_000), Some(START + 120_000), Some(START + 600_000)]);
 }
+
+/// The account an ask names as the one whose person answers is kept as asked and answered on every read, a question
+/// naming none answers null, and an empty one is refused (docs/api.md, 「The addressee」).
+#[tokio::test]
+async fn the_account_that_answers_is_kept_as_asked() {
+  let service = Service::start().await;
+  let supervisor = service.supervisor();
+  let ask = |account: Option<&str>| NewQuestion {
+    asker_name: "node tool".into(),
+    text: "Run this command?".into(),
+    choices: either(),
+    addressee: Some(QuestionAddressee::Person),
+    addressee_account: account.map(str::to_owned),
+    ..NewQuestion::default()
+  };
+
+  let named = supervisor.ask(&ask(Some("7"))).await.expect("asked");
+  assert_eq!(named.addressee_account.as_deref(), Some("7"));
+  assert_eq!(named.addressee, QuestionAddressee::Person);
+  let read = service.client().question(named.id).await.expect("read");
+  assert_eq!(read.addressee_account.as_deref(), Some("7"));
+
+  let none = supervisor.ask(&ask(None)).await.expect("asked");
+  assert_eq!(service.client().question(none.id).await.expect("read").addressee_account, None);
+
+  let empty = supervisor.ask(&ask(Some(" "))).await.expect_err("an empty account");
+  assert_eq!(empty.code(), Some("bad-request"));
+}

@@ -993,6 +993,11 @@ export interface components {
              *     whatever it names.
              */
             addressee?: components["schemas"]["QuestionAddressee"] | null;
+            /**
+             * @description The account whose person answers it where it is put to a person: the account the question is about, such as
+             *     the one a machine belongs to, named by the asker and opaque to the service. Left out, no account is named.
+             */
+            addresseeAccount?: string | null;
             askerName: string;
             choices?: string[];
             /** Format: int64 */
@@ -1143,6 +1148,12 @@ export interface components {
              * @default person
              */
             addressee: components["schemas"]["QuestionAddressee"];
+            /**
+             * @description The account whose person answers it where it is put to a person, as its asker named it, opaque to the
+             *     service; null where the ask named none.
+             * @default null
+             */
+            addresseeAccount: string | null;
             askerName: string;
             /** @description The answers to choose from; empty for an open question. */
             choices: string[];

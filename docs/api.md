@@ -502,7 +502,7 @@ given back, run out or ended by its item's move, is answered 410 `gone` from the
 ## Questions and replies
 
 A question is asked about an item or on its own: `id`, `itemId`, `askerName`, `scope`, `addressee` (who it is
-put to, below), `text`, `choices` (the two or more options it decides between; 「The addressee」), `recommendation` (the answer the asker would take
+put to, below), `addresseeAccount` (the account whose person answers it, or null; 「The addressee」), `text`, `choices` (the two or more options it decides between; 「The addressee」), `recommendation` (the answer the asker would take
 by itself, and why, or null), `state`, `dueAt`, `toldByAsker` (whether the asker puts it before whoever answers it
 itself), `toldAs` (the asker's own reference to the notice it put the question before whoever answers it with,
 opaque to the service, or null), `heardThrough` (the last reply its asker has been handed, or null), `readdressedBy`
@@ -622,6 +622,13 @@ recommendation's reason. The source is the voice a reply is heard in, whatever `
     recommendation once it passes (「The due time」 and 「When the due time passes」 above);
   - **the list's filter,** `addressee`, one or several comma-separated;
   - **the bmo-receiver port,** which reads only the questions put to a person (「The bmo-receiver port」).
+- **The account that answers.** An ask may name `addresseeAccount`, the account whose person answers the question
+  once it is put to a person: the account the question is about where that is not the asker's own, as the account
+  a machine belongs to where another account's caller asks to change it. It is the asker's string, kept as asked
+  and answered on every read; an empty one is answered 400 `bad-request`, and no change moves it. The service
+  judges nothing by it: who asks, who settles and who moves the question stand as above. A consumer that puts a
+  question before a person puts it before that account's person, and before the person its scope or item leads to
+  only where it names none.
 - **Who tells of it.** A consumer that watches the events tells of a new question, except one asked with
   `toldByAsker`: that asker puts it before whoever answers it itself, so it can see the failure and close the
   question `unsent`.
@@ -642,7 +649,7 @@ recommendation's reason. The source is the voice a reply is heard in, whatever `
 | Method and path | Does |
 |---|---|
 | `GET /questions` | Questions filtered by `scope`, `itemId`, `addressee` and `state` |
-| `POST /questions` | Asks: `askerName`, `text` and `choices` required, `itemId`, `scope`, `addressee`, `recommendation`, `waitMs`, `toldByAsker` and `supervisorOnly` optional; a `supervisorOnly` ask from a caller that does not supervise is answered 403 `not-the-addressee`; a caller that does not supervise asks the supervisor whatever addressee it names. An `itemId` naming no item is answered 422 `unknown-item`; a question for a person with fewer than two choices 422 `no-choices`. Answers 201 |
+| `POST /questions` | Asks: `askerName`, `text` and `choices` required, `itemId`, `scope`, `addressee`, `addresseeAccount`, `recommendation`, `waitMs`, `toldByAsker` and `supervisorOnly` optional; a `supervisorOnly` ask from a caller that does not supervise is answered 403 `not-the-addressee`; a caller that does not supervise asks the supervisor whatever addressee it names. An `itemId` naming no item is answered 422 `unknown-item`; a question for a person with fewer than two choices 422 `no-choices`. Answers 201 |
 | `GET /questions/{questionId}` | One question |
 | `PATCH /questions/{questionId}` | Pauses it, opens it again, withdraws it or closes it unsent, with `state`; puts it again in other words with `text`, `choices` and `recommendation`; moves what its asker was handed with `heardThrough`; puts a question to the supervisor before a person, with `addressee` and an optional `waitMs`, held to the deployment's question wait and that wait where left out, or takes one put to a person back to the supervisor, with `addressee`. A person's question left with fewer than two choices is answered 422 `no-choices`, and a move to a person with no recommendation 422 `no-recommendation` |
 | `GET /questions/{questionId}/replies` | Its replies in key order, past `after`; `waitMs` waits for one |

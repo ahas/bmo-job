@@ -15,7 +15,7 @@ use super::{Store, Tx, filled, from_json, listed, page_limit, paged, stored, to_
 use crate::access::Caller;
 use crate::refusal::Refusal;
 
-const QUESTION_COLUMNS: &str = "id, item_id, asker_name, scope, addressee, text, choices, recommendation, state, \
+const QUESTION_COLUMNS: &str = "id, item_id, asker_name, scope, addressee, addressee_account, text, choices, recommendation, state, \
   due_at, remaining_ms, due_told, told_by_asker, heard_through, wait_ms, readdressed_by, readdressed_at, told_as, \
   supervisor_only, created_at";
 
@@ -44,6 +44,7 @@ fn kept_from(row: &SqliteRow) -> Result<Kept, Refusal> {
       asker_name: row.try_get("asker_name")?,
       scope: row.try_get("scope")?,
       addressee: stored(row.try_get("addressee")?, QuestionAddressee::parse)?,
+      addressee_account: row.try_get("addressee_account")?,
       text: row.try_get("text")?,
       choices: from_json(row.try_get::<&str, _>("choices")?)?,
       recommendation: match row.try_get::<Option<&str>, _>("recommendation")? {
@@ -390,6 +391,9 @@ impl Store {
   pub async fn ask(&self, new: NewQuestion, caller: &Caller) -> Result<Question, Refusal> {
     filled("askerName", &new.asker_name)?;
     filled("text", &new.text)?;
+    if let Some(account) = &new.addressee_account {
+      filled("addresseeAccount", account)?;
+    }
     judged_choices(&new.choices)?;
     offered(&new.choices)?;
     if let Some(recommendation) = &new.recommendation {
@@ -427,14 +431,15 @@ impl Store {
     };
     let due_at = Some(now + wait);
     let id: i64 = sqlx::query_scalar(
-      "INSERT INTO questions (item_id, asker_name, scope, addressee, text, choices, recommendation, state, \
-       due_at, due_told, told_by_asker, wait_ms, supervisor_only, created_at) \
-       VALUES ($1, $2, $3, $4, $5, $6, $7, 'open', $8, 0, $9, $10, $11, $12) RETURNING id",
+      "INSERT INTO questions (item_id, asker_name, scope, addressee, addressee_account, text, choices, \
+       recommendation, state, due_at, due_told, told_by_asker, wait_ms, supervisor_only, created_at) \
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'open', $9, 0, $10, $11, $12, $13) RETURNING id",
     )
     .bind(new.item_id)
     .bind(&new.asker_name)
     .bind(&scope)
     .bind(addressee.as_str())
+    .bind(&new.addressee_account)
     .bind(&new.text)
     .bind(to_json(&new.choices))
     .bind(new.recommendation.as_ref().map(to_json))

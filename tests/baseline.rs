@@ -6,8 +6,19 @@ use bmo_job::{Clock, Store};
 
 const SCHEMA: &str = include_str!("../src/store/schema.sql");
 
-/// The steps from the baseline, version 9, to the current version, 15.
+/// The steps from the baseline, version 9, to the current version, 16.
 const STEPS: &str = concat!(
+  include_str!("../src/store/migrate_v9.sql"),
+  include_str!("../src/store/migrate_v10.sql"),
+  include_str!("../src/store/migrate_v11.sql"),
+  include_str!("../src/store/migrate_v12.sql"),
+  include_str!("../src/store/migrate_v13.sql"),
+  include_str!("../src/store/migrate_v14.sql"),
+  include_str!("../src/store/migrate_v15.sql")
+);
+
+/// The steps as far as version 15, which is where an install stands whose questions name no account that answers.
+const THROUGH_V15: &str = concat!(
   include_str!("../src/store/migrate_v9.sql"),
   include_str!("../src/store/migrate_v10.sql"),
   include_str!("../src/store/migrate_v11.sql"),
@@ -80,13 +91,13 @@ async fn a_database_with_no_tables_takes_the_baseline_whole_and_every_step() {
   let laid_directory = tempfile::tempdir().expect("a directory");
   let laid_url = format!("sqlite://{}?mode=rwc", laid_directory.path().join("job.db").display());
   let laid = sqlx::SqlitePool::connect(&laid_url).await.expect("the store");
-  sqlx::raw_sql(&format!("{SCHEMA} {STEPS} PRAGMA user_version = 15;"))
+  sqlx::raw_sql(&format!("{SCHEMA} {STEPS} PRAGMA user_version = 16;"))
     .execute(&laid)
     .await
     .expect("the schema");
 
   assert_eq!(shape(&opened).await, shape(&laid).await);
-  assert_eq!(shape(&opened).await.0, 15);
+  assert_eq!(shape(&opened).await.0, 16);
 }
 
 /// An install at version 14, whose items hold their words in one brief, takes the step for the three texts and
@@ -113,7 +124,7 @@ async fn an_install_at_version_14_takes_the_three_texts_and_keeps_its_briefs() {
   drop(Store::open(&url, Clock::manual(0)).await.expect("the store opens"));
   let pool = sqlx::SqlitePool::connect(&url).await.expect("the store");
 
-  assert_eq!(shape(&pool).await.0, 15, "the step is taken");
+  assert_eq!(shape(&pool).await.0, 16, "the steps are taken");
   let stood: (String, Option<String>, Option<String>, String) = sqlx::query_as(
     "SELECT brief, background, goal, conversation FROM items WHERE title = 'Written before'",
   )
@@ -301,4 +312,35 @@ async fn an_install_short_of_the_last_release_before_the_baseline_is_refused() {
   assert!(format!("{refused:?}").contains("version 8"), "{refused:?}");
   let pool = sqlx::SqlitePool::connect(&url).await.expect("the store");
   assert_eq!(shape(&pool).await.0, 8);
+}
+
+/// An install at version 15 takes the step for the account that answers a question and keeps its questions as
+/// they stand, each naming no account (docs/schema.md).
+#[tokio::test]
+async fn an_install_at_version_15_keeps_its_questions_naming_no_account() {
+  let directory = tempfile::tempdir().expect("a directory");
+  let url = format!("sqlite://{}?mode=rwc", directory.path().join("job.db").display());
+  let pool = sqlx::SqlitePool::connect(&url).await.expect("the store");
+  sqlx::raw_sql(&format!(
+    r#"{SCHEMA} {THROUGH_V15}
+     INSERT INTO questions (asker_name, text, choices, state, due_told, created_at)
+       VALUES ('asker', 'Which way?', '["a","b"]', 'open', 0, 1);
+     PRAGMA user_version = 15;"#
+  ))
+  .execute(&pool)
+  .await
+  .expect("the install");
+  pool.close().await;
+
+  drop(Store::open(&url, Clock::manual(0)).await.expect("the store opens"));
+  let pool = sqlx::SqlitePool::connect(&url).await.expect("the store");
+
+  assert_eq!(shape(&pool).await.0, 16, "the step is taken");
+  let stood: (String, Option<String>) =
+    sqlx::query_as("SELECT text, addressee_account FROM questions WHERE asker_name = 'asker'")
+      .fetch_one(&pool)
+      .await
+      .expect("the question");
+
+  assert_eq!(stood, ("Which way?".to_owned(), None), "an old question names no account");
 }

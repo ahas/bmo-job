@@ -2,7 +2,7 @@
 
 The service keeps everything it holds in one SQLite database, the one `[database] url` names (docs/settings.md).
 The schema starts at the 1.0.0 baseline, version 9, and each step since raises its version by one; the
-current version is 15. The database's own user version records the version it holds. The first time the
+current version is 16. The database's own user version records the version it holds. The first time the
 service opens a database with no tables it makes every table of the baseline and takes every step after it.
 A database at the baseline or a step past it takes the steps it lacks when the service opens it, each adding
 what it adds and keeping every row; an install from before 1.0.0 at its last release holds the baseline
@@ -17,6 +17,7 @@ before 1.0.0 brings it up first. One of a later version than the current is refu
 | 13 | An item's `close_record`, where its closes stand, and a work order's `live_stage`, the first stage that works on the live system. An item standing then with a close written in its labels takes a record of the same closes, its `close-phase` and `close-commit` labels taken back as the record is made; a work order standing then is marked at no stage |
 | 14 | A step's `repository` and `examined`, and a work order's `open`, whether its plan is finished with. A step written as a plain line changes no repository of its own and is examined as it ends, which is what its task is given here; the plan's steps are kept whole from here on, and its titles are what the work order answers |
 | 15 | An item's `background`, `goal` and `conversation`, the three texts of its own, and the `rewrites` table, where the background and goal a rewrite supersedes stand. An item standing then takes no background, no goal and an empty conversation, keeps its `brief` as the one text it has, and holds no rewrite |
+| 16 | A question's `addressee_account`, the account whose person answers it as its asker named it, null on every question standing then |
 
 ## The rules of every table
 
@@ -43,7 +44,7 @@ before 1.0.0 brings it up first. One of a later version than the current is refu
 | `tasks` | A task of such a work order; kept as history, and nothing writes it now |
 | `queues` | A queue by its name: its state, its holds, each under its key, and the last key it gave a hold |
 | `leases` | A lease, standing or ended, the caller whose token took it, and what of its item it holds fixed; an ended one is kept so its key is answered `gone` |
-| `questions` | A question: its words and choices, the recommendation it carries and why, who it is put to, its state, the wait its due time is counted with (the supervisor's question wait, the ask's, or the move's once it is put to a person), its due time, the time its clock had left when paused, whether its due time was told, whether its asker tells of it itself, the last reply its asker was handed, and who put it to a person in the supervisor's place, or `due time` where the service did, and when, and the asker's reference to the notice it told it with |
+| `questions` | A question: its words and choices, the recommendation it carries and why, who it is put to and the account whose person answers it, its state, the wait its due time is counted with (the supervisor's question wait, the ask's, or the move's once it is put to a person), its due time, the time its clock had left when paused, whether its due time was told, whether its asker tells of it itself, the last reply its asker was handed, and who put it to a person in the supervisor's place, or `due time` where the service did, and when, and the asker's reference to the notice it told it with |
 | `replies` | A reply to a question: its choice and words, who gave it, whether it settled, and where the recommendation gave it, that source and its reason |
 | `subscriptions` | A subscription, standing or ended: what it matches, where it posts and its secret, its state, span, failures, and the events it starts after and has handed over |
 | `label_values` | The values one label key may take, keyed by the key, and when the list last changed |

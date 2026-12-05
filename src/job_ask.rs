@@ -898,6 +898,8 @@ pub async fn ask(
     scope: None,
     // A job asks its supervisor, which settles it or puts it to the owner (docs/cli.md, 「`bmo-job job ask`」).
     addressee: Some(QuestionAddressee::Supervisor),
+    // A job's question is about its own work, which no other account holds.
+    addressee_account: None,
     text: asked.question.clone(),
     choices: asked.options.clone(),
     recommendation: recommendation(&asked.options, recommend, &asked.why),

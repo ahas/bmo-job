@@ -57,6 +57,10 @@ pub struct Question {
   /// Who it is put to now; a person where the ask named none.
   #[serde(default)]
   pub addressee: QuestionAddressee,
+  /// The account whose person answers it where it is put to a person, as its asker named it, opaque to the
+  /// service; null where the ask named none.
+  #[serde(default)]
+  pub addressee_account: Option<String>,
   pub text: String,
   /// The answers to choose from; empty for an open question.
   pub choices: Vec<String>,
@@ -103,6 +107,10 @@ pub struct NewQuestion {
   /// whatever it names.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub addressee: Option<QuestionAddressee>,
+  /// The account whose person answers it where it is put to a person: the account the question is about, such as
+  /// the one a machine belongs to, named by the asker and opaque to the service. Left out, no account is named.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub addressee_account: Option<String>,
   pub text: String,
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   pub choices: Vec<String>,

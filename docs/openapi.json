@@ -1308,6 +1308,13 @@
             ],
             "description": "Who it is put to; a person where left out. A caller that does not supervise the work asks the supervisor,\nwhatever it names."
           },
+          "addresseeAccount": {
+            "description": "The account whose person answers it where it is put to a person: the account the question is about, such as\nthe one a machine belongs to, named by the asker and opaque to the service. Left out, no account is named.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "askerName": {
             "type": "string"
           },
@@ -1659,6 +1666,14 @@
             "default": "person",
             "description": "Who it is put to now; a person where the ask named none."
           },
+          "addresseeAccount": {
+            "default": null,
+            "description": "The account whose person answers it where it is put to a person, as its asker named it, opaque to the\nservice; null where the ask named none.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "askerName": {
             "type": "string"
           },
@@ -1764,6 +1779,7 @@
           "askerName",
           "scope",
           "addressee",
+          "addresseeAccount",
           "text",
           "choices",
           "recommendation",
@@ -5782,6 +5798,13 @@
               }
             ],
             "description": "Who it is put to; a person where left out. A caller that does not supervise the work asks the supervisor,\nwhatever it names."
+          },
+          "addresseeAccount": {
+            "description": "The account whose person answers it where it is put to a person: the account the question is about, such as\nthe one a machine belongs to, named by the asker and opaque to the service. Left out, no account is named.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "askerName": {
             "type": "string"
