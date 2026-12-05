@@ -1,8 +1,9 @@
-//! Access and the error shape: the token on every route, a route that is not served, and a request not of a
-//! route's shape (docs/api.md, "Access").
+//! Access and the error shape: the token on every route, in either shape it is made in, a route that is not
+//! served, and a request not of a route's shape (docs/api.md, "Access").
 
 use crate::support;
 
+use bmo_job::{Access, Caller};
 use bmo_job_client::{ErrorBody, Health, JobClient};
 
 use support::Service;
@@ -27,6 +28,23 @@ async fn every_route_takes_the_token() {
 
   let health: Health = service.client().health().await.expect("ready");
   assert_eq!((health.ready, health.reason, health.version.as_str()), (true, None, bmo_job::VERSION));
+}
+
+#[tokio::test]
+async fn a_token_is_taken_bare_as_before_or_with_the_installs_prefix_and_compared_whole() {
+  let (bare, prefixed) = ("ab".repeat(32), format!("sk-bmo-{}", "cd".repeat(32)));
+  let access = Access::shared(&bare)
+    .with(&prefixed, Caller::named("tester", false))
+    .expect("the tokens differ");
+  let service = Service::start_taking(access).await;
+
+  for token in [&bare, &prefixed] {
+    service.client_with(token).health().await.expect("the token is taken");
+  }
+  for near in [format!("sk-bmo-{bare}"), "cd".repeat(32)] {
+    let refused = service.client_with(&near).health().await.expect_err("a near token");
+    assert_eq!((refused.status(), refused.code()), (Some(401), Some("unauthorized")));
+  }
 }
 
 #[tokio::test]
