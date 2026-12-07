@@ -1,6 +1,6 @@
 //! Labels set on many items, an item's work moved to another agent or model on the owner's word, and the records
 //! the service keeps as written, through the real server (docs/tools.md, `bmo/todo_set` and `bmo/job_reassign`;
-//! docs/cli.md, 「`bmo-job todo`」; docs/api.md, Items, "Closed, never deleted"). The agency is a stand-in on
+//! docs/cli.md, 「The item's verbs」; docs/api.md, Items, "Closed, never deleted"). The agency is a stand-in on
 //! loopback that answers its jobs and its job stop.
 
 use crate::support;

@@ -423,7 +423,7 @@ pub fn note_line(note: &Value, whole: bool) -> String {
   )
 }
 
-/// The report kind a job's own ending is kept as (docs/cli.md, 「`bmo-job todo`」).
+/// The report kind a job's own ending is kept as (docs/cli.md, 「The item's verbs」).
 const FINAL_REPORT: &str = "final";
 
 /// Whether a report is the job's ending, which a reading never folds away nor cuts.

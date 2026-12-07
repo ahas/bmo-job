@@ -592,7 +592,7 @@ async fn a_row_raised_by_a_job_stands_a_draft_in_its_items_queue_and_scope() {
 }
 
 /// A row raised out of an item carries that item's orderer, so a question about the row is told by the supervisor
-/// that ordered the work (docs/cli.md, 「`bmo-job todo`」).
+/// that ordered the work (docs/cli.md, 「The item's verbs」).
 #[tokio::test]
 async fn a_row_raised_out_of_an_item_carries_its_orderer() {
   let service = Service::start().await;

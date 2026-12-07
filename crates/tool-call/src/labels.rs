@@ -1,5 +1,5 @@
 //! Labels set on items through the job service's `PATCH /items`, a merge of label keys, which the queue tool's
-//! `bmo/todo_set`, the reassignment and `bmo-job todo set` share (bmo-job's `docs/tools.md`, 「The todo tool」).
+//! `bmo/todo_set`, the reassignment and `bmo-job job set` share (bmo-job's `docs/tools.md`, 「The todo tool」).
 
 use serde_json::{Map, Value, json};
 

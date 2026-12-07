@@ -1,4 +1,4 @@
-//! One item changed as the queue tool's `bmo/todo_set` and `bmo-job todo set` change it beyond its labels, through
+//! One item changed as the queue tool's `bmo/todo_set` and `bmo-job job set` change it beyond its labels, through
 //! the job service's `PATCH /items/{itemId}` (bmo-job's `docs/tools.md`, 「Items, work orders and tasks」): its state,
 //! its place in its queue, its title and brief, and its notices, each where named and nothing else; and a note taken
 //! back. Who may make these changes is the operator's (`operator`).
@@ -81,7 +81,8 @@ impl Change {
           "an item moves to done only by its close: once its final report stands, whoever ordered the work takes it; \
            nothing was changed",
           "the job that did the work, with its close, and whoever ordered it",
-          "leave the run's account with bmo-job todo --done, and let the review take the work",
+          "a job says its work is done with bmo job done, and a shell outside a job leaves the account with bmo job \
+           account; the review takes the work",
         ));
       }
 
