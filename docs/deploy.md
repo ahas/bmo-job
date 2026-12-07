@@ -39,7 +39,7 @@ bmo-testbed's. This document states what the declaration says of this service.
 - **The deployment links the release's binary into `~/.local/bin/bmo-job`,** by the `[[deploy.step]]` named
   `link-command`, so the platform `bmo` finds the unit command and reads the nouns it declares.
 - **`bmo` hands it `job`, `todo`, `queue` and `lease`:** `bmo job close` runs `bmo-job job close`,
-  `bmo todo --done` runs `bmo-job todo --done`, and `bmo queue show todo` runs `bmo-job queue show todo`
+  `bmo job account 12` runs `bmo-job job account 12`, and `bmo queue show todo` runs `bmo-job queue show todo`
   (docs/cli.md).
 
 ## A job closes

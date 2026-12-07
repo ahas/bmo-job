@@ -314,7 +314,7 @@ async fn the_command_operates_from_a_person_s_shell_and_refuses_a_job_s_run() {
 
   let output = command(&service)
     .args([
-      "todo",
+      "job",
       "set",
       &item.id.to_string(),
       "--state",
@@ -392,7 +392,7 @@ async fn every_other_form_of_the_command_reads_and_changes_what_it_names() {
     ),
     (vec!["lease".into(), "show".into(), lease.to_string()], "held by runner"),
     (
-      vec!["todo".into(), "note".into(), "remove".into(), id.clone(), note.id.to_string()],
+      vec!["job".into(), "note".into(), "remove".into(), id.clone(), note.id.to_string()],
       "Took note",
     ),
     (vec!["lease".into(), "remove".into(), lease.to_string()], "is open again"),

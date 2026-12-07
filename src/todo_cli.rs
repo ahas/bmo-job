@@ -1,4 +1,4 @@
-//! `bmo-job todo` from a shell (docs/cli.md): the account a worker leaves on its item when it ends it or stops
+//! The item's verbs from a shell (docs/cli.md, 「The item's verbs」): the account a worker leaves on its item when it ends it or stops
 //! short, the step it leaves for a later stage of its item, and the row it raises for what it found, all through
 //! the job service's own routes. A run moves no item's state: whoever ordered the work does.
 
@@ -157,7 +157,7 @@ async fn review_open(client: &JobClient, item: i64) -> Result<bool, String> {
   }
 }
 
-/// The label that names a held report the unfinished note of finished work (docs/cli.md, 「`bmo-job todo`」),
+/// The label that names a held report the unfinished note of finished work (docs/cli.md, 「The item's verbs」),
 /// telling it from a hold's reason and a stop-here account, both held reports with no labels. The service does
 /// not read it; whoever shows the item's reports does.
 pub const UNFINISHED_ACCOUNT_LABEL: (&str, &str) = ("account", "unfinished");
@@ -168,7 +168,7 @@ pub const UNFINISHED_ACCOUNT_LABEL: (&str, &str) = ("account", "unfinished");
 /// Each answer is printed as its JSON on a line.
 pub async fn close(client: &JobClient, args: &TodoArgs) -> Result<Vec<String>, String> {
   if args.done <= 0 {
-    return Err("todo --done names the item by a positive number".to_owned());
+    return Err("job account names the item by a positive number".to_owned());
   }
 
   let by = args.by.trim();
@@ -296,7 +296,7 @@ pub struct AddArgs {
   pub by: String,
 }
 
-/// The label naming every repository a row's work spans (docs/cli.md, 「`bmo-job todo`」). The service does not
+/// The label naming every repository a row's work spans (docs/cli.md, 「The item's verbs」). The service does not
 /// read it; whoever lends a run its checkouts does.
 pub const REPOSITORIES_LABEL: &str = "repositories";
 
@@ -383,7 +383,7 @@ pub async fn add(client: &JobClient, args: &AddArgs) -> Result<String, String> {
   Ok(serde_json::to_string(&raised).unwrap_or_default())
 }
 
-/// Labels set and taken off on the items a shell names (docs/cli.md, 「`bmo-job todo`」): by their numbers, or every
+/// Labels set and taken off on the items a shell names (docs/cli.md, 「The item's verbs」): by their numbers, or every
 /// waiting item carrying a label.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SetArgs {

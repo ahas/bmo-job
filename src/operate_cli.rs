@@ -1,7 +1,8 @@
-//! `bmo-job queue`, `bmo-job lease`, `bmo-job work-order` and the operator's forms of `bmo-job todo` from a shell
-//! (docs/cli.md, 「Operating the queue」): the queues, their holds and the leases read, and the queue operated, through
-//! the same operations the queue tool's entries make. A reading is anyone's; a change is a person's shell's alone,
-//! since a harness's or a job's shell names nobody the verb could judge.
+//! `bmo-job queue`, `bmo-job lease`, `bmo-job work-order` and the operator's forms of `bmo-job job set` and
+//! `job note` from a shell (docs/cli.md, 「Operating the queue」): the queues, their holds and the leases
+//! read, and the queue operated, through the same operations the queue tool's entries make. A reading is
+//! anyone's; a change is a person's shell's alone, since a harness's or a job's shell names nobody the verb
+//! could judge.
 
 use std::process::ExitCode;
 
@@ -87,7 +88,7 @@ pub enum LeaseVerb {
   },
 }
 
-/// `bmo-job todo note`.
+/// `bmo-job job note`.
 #[derive(Debug, Subcommand)]
 pub enum NoteVerb {
   /// Takes one note of an item back.
@@ -99,7 +100,7 @@ pub enum NoteVerb {
   },
 }
 
-/// What `bmo-job todo set` changes of one item beyond its labels.
+/// What `bmo-job job set` changes of one item beyond its labels.
 #[derive(Clone, Debug, Default, clap::Args)]
 pub struct ItemFlags {
   /// `open`, `draft` (its approval withdrawn), `held` (with `--reason`), `dropped` or `merged` (with `--merged-into`).
@@ -267,11 +268,11 @@ async fn lease_remove(lease: i64) -> Result<Vec<String>, Refused> {
   leases::remove(&service()?, lease).await
 }
 
-/// `bmo-job todo note`.
+/// `bmo-job job note`.
 pub async fn note(verb: NoteVerb) -> ExitCode {
   let NoteVerb::Remove { item, note } = verb;
 
-  ended("todo note remove", note_remove(&item, note).await)
+  ended("job note remove", note_remove(&item, note).await)
 }
 
 async fn note_remove(item: &str, note: i64) -> Result<Vec<String>, Refused> {
@@ -280,7 +281,7 @@ async fn note_remove(item: &str, note: i64) -> Result<Vec<String>, Refused> {
   item_changes::remove_note(&service()?, item, note).await
 }
 
-/// `bmo-job todo set <item>` changing one item beyond its labels; its labels, where also named, are set after by the
+/// `bmo-job job set <item>` changing one item beyond its labels; its labels, where also named, are set after by the
 /// caller.
 pub async fn item_set(item: &str, change: &Change) -> Result<Vec<String>, Refused> {
   let number = item_number(item)?;

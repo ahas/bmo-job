@@ -33,7 +33,7 @@ MCP 通知に変換されます。もう一つはプルで、リースによっ�
 | `docs/api.md` | API：すべてのリソース、その状態と遷移、ルート、イベント、サブスクリプションと Webhook 配信、クライアントとハーネスプラグイン |
 | `docs/openapi.json` | コードが生成する契約。ツールは `x-tools`、ハーネスの入口は `x-harness` の下にある |
 | `docs/tools.md` | サービスが配置するツール：キューの入口、チャットエージェントの状態の読み取りと起動の入口 |
-| `docs/cli.md` | コマンドライン：`nouns`、`serve`、`mcp`、`job close`、`job ask`、`job reassign`、`job stop-here`、`todo`、`openapi` |
+| `docs/cli.md` | コマンドライン：`nouns`、`serve`、`mcp`、`job close`、`job ask`、`job reassign`、`job stop-here`、`job account`、`job add`、`job set`、`job note`、`todo`、`openapi` |
 | `docs/settings.md` | 設定ファイル：サービスの待ち受け先、トークンとそれが指す呼び出し元、アイテムが自動で開くラベル、データベース |
 | `docs/schema.md` | スキーマ：テーブルとそれが守るルール |
 | `docs/deploy.md` | サービスのデプロイ：リリースに含まれるもの、サービスの配置場所、デプロイを通すための条件 |

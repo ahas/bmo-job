@@ -11,7 +11,11 @@ The binary `bmo-job` carries these commands.
 | `bmo-job job ask` | Puts a question to the job's supervisor in the middle of a job, which settles it or puts it to the owner, and waits for it to be settled (「`bmo-job job ask`」) |
 | `bmo-job job reassign` | Moves an item's work to another agent, model or role on the owner's word: stops its job, changes its labels and leaves it open for its next launch (「`bmo-job job reassign`」) |
 | `bmo-job job stop-here` | Leaves a run's account on the item it stops short on, for the run that picks the work up (「`bmo-job job stop-here`」) |
-| `bmo-job todo` | Closes an item, leaves a step for a later stage of it, raises a new one, or sets labels on one item or many, each through the service's own routes (「`bmo-job todo`」); and, the operator's, changes one item's state, place, words or notices and takes a note back (「Operating the queue」) |
+| `bmo-job job account` | Leaves the account of an item's finished work on it from a shell outside a job (「The item's verbs」) |
+| `bmo-job job add` | Raises a new row out of a run's own work (「The item's verbs」) |
+| `bmo-job job set` | Sets labels on one item or many; and, the operator's, changes one item's state, place, words or notices (「The item's verbs」, 「Operating the queue」) |
+| `bmo-job job note` | The operator's: takes a note of an item back (「Operating the queue」) |
+| `bmo-job todo` | Refused in every form, naming the `job` verb that takes it (「The item's verbs」) |
 | `bmo-job queue` | Reads the queues and their holds; the operator's, pauses or opens a queue and adds or releases one hold (「Operating the queue」) |
 | `bmo-job lease` | Reads the leases standing; the operator's, breaks one (「Operating the queue」) |
 | `bmo-job openapi` | Prints the OpenAPI document, the one committed as `docs/openapi.json` |
@@ -152,7 +156,7 @@ flowchart TD
   is refused, where the close is told to stop, where the commit is already what is deployed, and where the
   repository has no deploy tree, so an item carries it only while that repository's check runs or its commit
   waits.
-- **The item is reached as `bmo-job todo` reaches it** (「`bmo-job todo`」), and a restart is no answer. While
+- **The item is reached as the item's verbs reach it** (「The item's verbs」), and a restart is no answer. While
   the service does not answer, nothing at its address, a connection cut, a 5xx or a request left unanswered for
   ten seconds, its labels are written again, after a quarter of a second at first and every five seconds at
   most. The close goes on once they are written, once two minutes have passed with no answer, or once the run
@@ -494,7 +498,7 @@ owner's word, and nothing else in this unit stops one.
   the turn that carries the owner's word, where the agent is the session record's holder.
 - **Who it acts for.** The agent is the shell's `BMO_TURN_AGENT`; a shell with none is refused before anything is
   asked. The agency stops the job only in that agent's turn where every message is the owner's.
-- **Where it reaches.** The job service as `bmo-job todo` reaches it (below); the agency at `BMO_AGENCY_URL`, or the
+- **Where it reaches.** The job service as the item's verbs reach it (below); the agency at `BMO_AGENCY_URL`, or the
   control port and token in `env/agency.env` under the data root, `BMO_DATA_DIR`.
 - **How it ends:**
 
@@ -510,33 +514,36 @@ account there as a `held` report through `POST /items/{itemId}/reports`, for the
 finished and where the next run goes on.
 
 - **It moves no state.** Holding the item is its orderer's.
-- **Where it reaches, and who writes it,** as `bmo-job todo` (below): the run's `BMO_TURN_AGENT` where `--by` is left
+- **Where it reaches, and who writes it,** as the item's verbs (below): the run's `BMO_TURN_AGENT` where `--by` is left
   out, then `USER`.
 - **It refuses** a report it holds no words of, a page hosted elsewhere in it as a question does, and a service not
   reached, ending 1; the report kept is printed as JSON on one line.
 
-## `bmo-job todo`
+## The item's verbs
 
-The worker's run already names the job service in `BMO_JOB_URL` and its token in `BMO_JOB_TOKEN` or `BMO_JOB_TOKEN_FILE`; a shell with neither reads the deployment's `settings.toml` beside the binary, or the file `BMO_JOB_SETTINGS` names.
+`bmo-job job account`, `job add` and `job set` leave a run's words on items and set their labels, each through the
+service's own routes. The worker's run already names the job service in `BMO_JOB_URL` and its token in `BMO_JOB_TOKEN` or `BMO_JOB_TOKEN_FILE`; a shell with neither reads the deployment's `settings.toml` beside the binary, or the file `BMO_JOB_SETTINGS` names.
 
 | Form | What it does |
 |---|---|
-| `--done <item> [--report <text>] [--unfinished <text>]` | Leaves the run's account of the finished work on the item: `--report` kept as a `final` report and `--unfinished` as a `held` one through `POST /items/{itemId}/reports`, the `held` one with the label `account` at `unfinished`, which tells the unfinished note from a hold's reason and a `job stop-here` account, both `held` reports with no labels. It moves no state: the item is done once whoever ordered the work takes it — its review, or, for an item whose commit waits on main for its repository's batch deployment (a label `close-phase:<repository>` reading `waiting-batch`, 「`bmo-job job close`」), whoever puts every such commit live. The verb prints one line saying what the item waits on: `deployment` with `commit`, the commit its label `close-commit` names, and `commits`, each waiting repository with its commit, `review`, or `orderer`. From a job's run, one carrying the job runner's mark `BMO_TASK_LOCKED`, it is refused before anything is written, naming `bmo job done`, the agency's word that a turn's work is done, which the job's review reads |
-| `--stop-here <item>` | Refused before anything is written, naming `bmo-job job stop-here`, which leaves that account (「`bmo-job job stop-here`」) |
-| `set <item>… [--label <key>=<value>]… [--unset <key>]…` or `set --waiting <key>[=<value>] …` | Sets and takes off labels through `PATCH /items`, a merge: each `--label` set, each `--unset` taken off, every other label standing, `repositories` among them. It changes the items named by their numbers, or with `--waiting` every `draft`, `open` or `held` item carrying that label; a label more than 200 such items carry is refused whole with their count, nothing changed. It prints each item changed as JSON, then each refused as `itemId`, `code`, `error` and `next`, the step that mends it, and ends 1 where any was refused. An item a running job's lease holds fixed is refused: moving its work is `bmo-job job reassign`. One item's state, place, words and notices are the operator's flags of the same verb (「Operating the queue」) |
-| `--add --title <words> --goal <words> [--background <words>] --raised-by <item> [--repository <name>[,<name>]]… [--from-todo <id>:<strand>[,<id>:<strand>]]` | Raises a draft in the queue and scope of the item it was raised from, the `--goal` as its own goal (what the row is to reach) and the `--background`, where given, as its background, the first `--repository` as its assignee (the repository its work is in), else the assignee of the item it was raised from, `--from-todo` as its label `from-todo`, and that item's `ordered-by` as its own where it names one, and prints it. `--judgement` is the older spelling of `--goal` and is taken for it. The verb files no brief and joins no parts into one text, and a row with an empty `--goal` is refused before anything is filed. Where its work spans two repositories or more, named by `--repository` given again or by names joined with commas, the whole list, in the order given and each name once, is its label `repositories`, joined with commas |
+| `job account <item> [--report <text>] [--unfinished <text>]` | Leaves the account of the finished work on the item: `--report` kept as a `final` report and `--unfinished` as a `held` one through `POST /items/{itemId}/reports`, the `held` one with the label `account` at `unfinished`, which tells the unfinished note from a hold's reason and a `job stop-here` account, both `held` reports with no labels. It moves no state: the item is done once whoever ordered the work takes it — its review, or, for an item whose commit waits on main for its repository's batch deployment (a label `close-phase:<repository>` reading `waiting-batch`, 「`bmo-job job close`」), whoever puts every such commit live. The verb prints one line saying what the item waits on: `deployment` with `commit`, the commit its label `close-commit` names, and `commits`, each waiting repository with its commit, `review`, or `orderer`. From a job's run, one carrying the job runner's mark `BMO_TASK_LOCKED`, it is refused before anything is written, naming `bmo job done`, the agency's word that a turn's work is done, which the job's review reads |
+| `job set <item>… [--label <key>=<value>]… [--unset <key>]…` or `job set --waiting <key>[=<value>] …` | Sets and takes off labels through `PATCH /items`, a merge: each `--label` set, each `--unset` taken off, every other label standing, `repositories` among them. It changes the items named by their numbers, or with `--waiting` every `draft`, `open` or `held` item carrying that label; a label more than 200 such items carry is refused whole with their count, nothing changed. It prints each item changed as JSON, then each refused as `itemId`, `code`, `error` and `next`, the step that mends it, and ends 1 where any was refused. An item a running job's lease holds fixed is refused: moving its work is `bmo-job job reassign`. One item's state, place, words and notices are the operator's flags of the same verb (「Operating the queue」) |
+| `job add --title <words> --goal <words> [--background <words>] --raised-by <item> [--repository <name>[,<name>]]… [--from-todo <id>:<strand>[,<id>:<strand>]]` | Raises a draft in the queue and scope of the item it was raised from, the `--goal` as its own goal (what the row is to reach) and the `--background`, where given, as its background, the first `--repository` as its assignee (the repository its work is in), else the assignee of the item it was raised from, `--from-todo` as its label `from-todo`, and that item's `ordered-by` as its own where it names one, and prints it. `--judgement` is the older spelling of `--goal` and is taken for it. The verb files no brief and joins no parts into one text, and a row with an empty `--goal` is refused before anything is filed. Where its work spans two repositories or more, named by `--repository` given again or by names joined with commas, the whole list, in the order given and each name once, is its label `repositories`, joined with commas |
 
 - **`--by <name>`** names who writes it: the run's `BMO_TURN_AGENT` where left out, then `USER`.
 - **Pages hosted elsewhere are refused** in a `--report` and an `--unfinished`, as in a question.
 - **Each answer is printed as JSON,** one a line. The verb reads no database of its own.
 - **A run never moves its own item's state.** Whether the item is done, held or open again is decided by whoever
   ordered the work, through the service's routes; the verb leaves the run's words on the item and nothing else.
+- **`bmo-job todo` is refused in every form,** before anything is written, naming the `job` verb that takes it with
+  the same words: `--done` the `job account`, or from a job's run `bmo job done`; `--add` the `job add`; `set` the
+  `job set`; `note` the `job note`; and `--stop-here` the `job stop-here`.
 
 ## Operating the queue
 
 These verbs read the queues, their holds and the leases, and operate the queue, through the same operations the
 queue tool's entries make (docs/tools.md, 「Who may operate the queue」, 「Items」 and 「The
-queue, its holds and its leases」). They reach the job service as `bmo-job todo` does (below).
+queue, its holds and its leases」). They reach the job service as the item's verbs do (「The item's verbs」).
 
 | Form | What it does |
 |---|---|
@@ -548,8 +555,8 @@ queue, its holds and its leases」). They reach the job service as `bmo-job todo
 | `lease list [--holder <name>] [--queue <name>]` | The leases standing now, a line each |
 | `lease show <lease>` | One lease and what of its item it holds fixed |
 | `lease remove <lease>` | Breaks the lease: its item is open again, and the holder's run is not stopped |
-| `todo set <item> [--state open\|draft\|held\|dropped\|merged] [--reason <words>] [--merged-into <item>] [--title <words>] [--brief <words>] [--top\|--bottom\|--position <n>] [--priority <n>] [--notices-off <words>\|--notices-on]` | Changes one item as `bmo/todo_set` does beyond its labels, `--state draft` withdrawing its approval (docs/api.md, "Approvals"); `--label` and `--unset` named too are merged after |
-| `todo note remove <item> <note>` | Takes one note of the item back |
+| `job set <item> [--state open\|draft\|held\|dropped\|merged] [--reason <words>] [--merged-into <item>] [--title <words>] [--brief <words>] [--top\|--bottom\|--position <n>] [--priority <n>] [--notices-off <words>\|--notices-on]` | Changes one item as `bmo/todo_set` does beyond its labels, `--state draft` withdrawing its approval (docs/api.md, "Approvals"); `--label` and `--unset` named too are merged after |
+| `job note remove <item> <note>` | Takes one note of the item back |
 
 - **A reading is anyone's.** `queue list`, `queue show`, `lease list` and `lease show` read from any shell.
 - **A change is a person's shell's alone.** Every other form refuses a harness's shell, one naming `CLAUDE_PID`,

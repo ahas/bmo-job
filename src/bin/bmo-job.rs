@@ -54,9 +54,8 @@ enum Verb {
     #[arg(long, value_name = "tools", env = "BMO_JOB_MCP_WITHOUT", value_delimiter = ',')]
     without: Vec<String>,
   },
-  /// The run's account left on an item it finished or stopped short on, a step left for a later stage of it, a
-  /// row raised, or labels set on items, each through the service's own routes; a run moves no item's state.
-  #[command(args_conflicts_with_subcommands = true)]
+  /// The item's verbs before they were the job's: each form is refused, naming the `job` verb that takes it.
+  #[command(args_conflicts_with_subcommands = true, hide = true)]
   Todo {
     #[command(subcommand)]
     verb: Option<Box<TodoVerb>>,
@@ -188,6 +187,71 @@ enum JobVerb {
     #[arg(long = "checkout", value_name = "path")]
     checkouts: Vec<PathBuf>,
   },
+  /// Leaves the account of an item's finished work on it from a shell outside a job: the account as a final report
+  /// and what it left unfinished as a held one. It moves no state; a job says its work is done with `bmo job done`.
+  Account {
+    /// The item, by its number, with or without a leading `#`.
+    #[arg(value_name = "item")]
+    item: String,
+    /// The account of the work, kept as the final report.
+    #[arg(long, value_name = "text", allow_hyphen_values = true)]
+    report: Option<String>,
+    /// What the work could not reach, kept as a held report.
+    #[arg(long, value_name = "text", allow_hyphen_values = true)]
+    unfinished: Option<String>,
+    /// Who writes it; the run's agent where left out.
+    #[arg(long, value_name = "name")]
+    by: Option<String>,
+  },
+  /// Raises a new row out of the run's own work, a draft in the queue and scope of the item it was raised from.
+  Add {
+    /// The new row's title.
+    #[arg(long, value_name = "words", allow_hyphen_values = true)]
+    title: Option<String>,
+    /// What the new row is to reach: its own goal. `--judgement` is the same field.
+    #[arg(long, alias = "judgement", value_name = "words", allow_hyphen_values = true)]
+    goal: Option<String>,
+    /// What stands around the new row's work: its background, where the goal alone does not carry it.
+    #[arg(long, value_name = "words", allow_hyphen_values = true)]
+    background: Option<String>,
+    /// The strands of notes the new row takes up, as `<id>:<strand>[,<id>:<strand>]`.
+    #[arg(long = "from-todo", value_name = "strands")]
+    from_todo: Option<String>,
+    /// The item the new row was raised from.
+    #[arg(long = "raised-by", value_name = "item")]
+    raised_by: Option<String>,
+    /// A repository the new row's work is in, given again or joined with commas for each; the first is its
+    /// assignee, and two or more its label `repositories`. The raising item's where left out.
+    #[arg(long = "repository", value_name = "name", value_delimiter = ',')]
+    repositories: Vec<String>,
+    /// Who writes it; the run's agent where left out.
+    #[arg(long, value_name = "name")]
+    by: Option<String>,
+  },
+  /// Sets and takes off labels on items, a merge: the items by their numbers, or every waiting one carrying a label;
+  /// with the operator's flags, one item's state, place, words or notices.
+  Set {
+    /// The items, by their numbers, with or without a leading `#`.
+    #[arg(value_name = "item", conflicts_with = "waiting")]
+    items: Vec<String>,
+    /// Every waiting item (draft, open or held) carrying this label, `key` or `key=value`.
+    #[arg(long, value_name = "label")]
+    waiting: Option<String>,
+    /// A label set, `<key>=<value>`; may be given several times.
+    #[arg(long = "label", value_name = "key=value", allow_hyphen_values = true)]
+    labels: Vec<String>,
+    /// A label key taken off; may be given several times.
+    #[arg(long = "unset", value_name = "key")]
+    unset: Vec<String>,
+    /// One item's state, place, words or notices, the operator's change.
+    #[command(flatten)]
+    change: Box<bmo_job::operate_cli::ItemFlags>,
+  },
+  /// One note of an item.
+  Note {
+    #[command(subcommand)]
+    verb: bmo_job::operate_cli::NoteVerb,
+  },
   /// Leaves the run's account on the item it stops short on as a held report: what is finished and where the next
   /// run picks up. It moves no state; holding the item is its orderer's.
   StopHere {
@@ -233,6 +297,11 @@ enum JobVerb {
     #[arg(long, value_name = "question", num_args = 0..=1)]
     show: Option<Option<String>>,
   },
+}
+
+// What a todo form is answered with: the `job` verb that takes it, with the same words after it.
+fn moved(form: &str, verb: &str) -> String {
+  format!("todo takes no {form}: an item's verbs are bmo job's, so run {verb} with the same words")
 }
 
 // A number as a shell names it, with or without a leading `#`.
@@ -536,9 +605,56 @@ async fn awaited(
   }
 }
 
-// `todo set`: the labels merged onto the items named, each changed or refused printed on a line of its own; it ends
+// `job account`: the account of an item's finished work left on it from a shell outside a job, each report kept
+// printed as JSON and then what the item waits on.
+async fn job_account(
+  item: String,
+  report: Option<String>,
+  unfinished: Option<String>,
+  by: String,
+) -> Result<(), String> {
+  if todo_cli::in_job() {
+    return Err(format!(
+      "a job does not leave item {item}'s account with job account: run bmo job done in this job's shell once \
+       nothing of its work is left but the close, the deployment and checks on the live system"
+    ));
+  }
+
+  let done = numbered(&item).ok_or_else(|| format!("account {item:?} is not an item number"))?;
+  let client = todo_cli::client()?;
+  let args = TodoArgs {
+    done,
+    report,
+    unfinished,
+    by,
+  };
+
+  for line in todo_cli::close(&client, &args).await? {
+    println!("{line}");
+  }
+
+  Ok(())
+}
+
+// `job add`: a row raised out of the run's own work, printed as it was filed.
+async fn job_add(mut args: AddArgs, raised_by: Option<String>) -> Result<(), String> {
+  args.raised_by = match raised_by.as_deref() {
+    Some(said) => {
+      Some(numbered(said).ok_or_else(|| format!("--raised-by {said:?} is not an item number"))?)
+    }
+    None => None,
+  };
+
+  let client = todo_cli::client()?;
+
+  println!("{}", todo_cli::add(&client, &args).await?);
+
+  Ok(())
+}
+
+// `job set`: the labels merged onto the items named, each changed or refused printed on a line of its own; it ends
 // 1 where any item was refused.
-async fn todo_set(
+async fn job_set(
   items: Vec<String>,
   waiting: Option<String>,
   set: Vec<String>,
@@ -548,7 +664,7 @@ async fn todo_set(
   let change = match flags.change() {
     Ok(change) => change,
     Err(why) => {
-      eprintln!("todo set: refused — {why}");
+      eprintln!("job set: refused — {why}");
       return ExitCode::FAILURE;
     }
   };
@@ -558,18 +674,18 @@ async fn todo_set(
   if change.names_anything() {
     let [item] = items.as_slice() else {
       eprintln!(
-        "todo set: refused — a change of an item's state, place, title, brief or notices names one item by its \
+        "job set: refused — a change of an item's state, place, title, brief or notices names one item by its \
          number, and no --waiting; nothing was changed"
       );
       return ExitCode::FAILURE;
     };
 
     if waiting.is_some() {
-      eprintln!("todo set: refused — --waiting names labels alone; nothing was changed");
+      eprintln!("job set: refused — --waiting names labels alone; nothing was changed");
       return ExitCode::FAILURE;
     }
 
-    if bmo_job::operate_cli::ended("todo set", bmo_job::operate_cli::item_set(item, &change).await)
+    if bmo_job::operate_cli::ended("job set", bmo_job::operate_cli::item_set(item, &change).await)
       != ExitCode::SUCCESS
     {
       return ExitCode::FAILURE;
@@ -586,7 +702,7 @@ async fn todo_set(
     match numbered(said) {
       Some(number) => numbers.push(number),
       None => {
-        eprintln!("todo set: {said:?} is not an item number");
+        eprintln!("job set: {said:?} is not an item number");
         return ExitCode::FAILURE;
       }
     }
@@ -612,7 +728,7 @@ async fn todo_set(
       if every { ExitCode::SUCCESS } else { ExitCode::FAILURE }
     }
     Err(why) => {
-      eprintln!("todo set: {why}");
+      eprintln!("job set: {why}");
       ExitCode::FAILURE
     }
   }
@@ -931,6 +1047,41 @@ async fn main() -> ExitCode {
 
         job_close(args, todo, checkouts).await
       }
+      JobVerb::Account {
+        item,
+        report,
+        unfinished,
+        by,
+      } => ended(job_account(item, report, unfinished, writer(by)).await),
+      JobVerb::Add {
+        title,
+        goal,
+        background,
+        from_todo,
+        raised_by,
+        repositories,
+        by,
+      } => {
+        let args = AddArgs {
+          title: title.unwrap_or_default(),
+          goal: goal.unwrap_or_default(),
+          background,
+          raised_by: None,
+          repositories,
+          from_todo,
+          by: writer(by),
+        };
+
+        ended(job_add(args, raised_by).await)
+      }
+      JobVerb::Set {
+        items,
+        waiting,
+        labels,
+        unset,
+        change,
+      } => job_set(items, waiting, labels, unset, *change).await,
+      JobVerb::Note { verb } => bmo_job::operate_cli::note(verb).await,
       JobVerb::StopHere { item, report, by } => ended(
         async {
           let item = numbered(&item).ok_or_else(|| format!("stop-here {item:?} is not an item number"))?;
@@ -992,16 +1143,10 @@ async fn main() -> ExitCode {
     },
     Verb::Todo {
       verb: Some(verb), ..
-    } => match *verb {
-      TodoVerb::Set {
-        items,
-        waiting,
-        labels,
-        unset,
-        change,
-      } => todo_set(items, waiting, labels, unset, *change).await,
-      TodoVerb::Note { verb } => bmo_job::operate_cli::note(verb).await,
-    },
+    } => ended(Err(match *verb {
+      TodoVerb::Set { .. } => moved("set", "bmo job set"),
+      TodoVerb::Note { .. } => moved("note", "bmo job note"),
+    })),
     Verb::Queue { verb } => bmo_job::operate_cli::queue(verb, writer).await,
     Verb::Lease { verb } => bmo_job::operate_cli::lease(verb).await,
     Verb::Todo {
@@ -1009,74 +1154,26 @@ async fn main() -> ExitCode {
       done,
       stop_here,
       add,
-      report,
-      unfinished,
-      title,
-      goal,
-      background,
-      from_todo,
-      raised_by,
-      repositories,
-      by,
-    } => ended(
-      async {
-        let client = todo_cli::client()?;
-        let by = writer(by);
-        let lines = if add {
-          let raised_by = match raised_by.as_deref() {
-            Some(said) => {
-              Some(numbered(said).ok_or_else(|| format!("--raised-by {said:?} is not an item number"))?)
-            }
-            None => None,
-          };
-          let args = AddArgs {
-            title: title.unwrap_or_default(),
-            goal: goal.unwrap_or_default(),
-            background,
-            raised_by,
-            repositories,
-            from_todo,
-            by,
-          };
-
-          vec![todo_cli::add(&client, &args).await?]
-        } else if let Some(said) = stop_here {
-          return Err(format!(
-            "todo takes no --stop-here: a run stopping short leaves its account with bmo job stop-here {said} \
-             --report '<what is finished and where the next run picks up>'"
-          ));
-        } else if let Some(said) = done {
-          if todo_cli::in_job() {
-            return Err(format!(
-              "a job does not close item {said} with todo --done: run bmo job done in this job's shell once \
-               nothing of its work is left but the close, the deployment and checks on the live system, and say \
-               what is unfinished in your report, which your supervisor reads"
-            ));
-          }
-
-          let done = numbered(&said).ok_or_else(|| format!("--done {said:?} is not an item number"))?;
-          let args = TodoArgs {
-            done,
-            report,
-            unfinished,
-            by,
-          };
-
-          todo_cli::close(&client, &args).await?
-        } else {
-          return Err(
-            "todo takes --done <item> or --add; a run stopping short runs bmo job stop-here <item>".to_owned(),
-          );
-        };
-
-        for line in lines {
-          println!("{line}");
-        }
-
-        Ok::<(), String>(())
+      ..
+    } => ended(Err(if add {
+      moved("--add", "bmo job add")
+    } else if let Some(said) = stop_here {
+      moved("--stop-here", &format!("bmo job stop-here {said}"))
+    } else if let Some(said) = done {
+      if todo_cli::in_job() {
+        format!(
+          "a job does not close item {said} with todo --done: run bmo job done in this job's shell once nothing of \
+           its work is left but the close, the deployment and checks on the live system, and say what is \
+           unfinished in your report, which your supervisor reads"
+        )
+      } else {
+        moved("--done", &format!("bmo job account {said}"))
       }
-      .await,
-    ),
+    } else {
+      "todo takes nothing: an item's verbs are bmo job's — job add, job set, job note, job account, job \
+       stop-here, and in a job's shell job done"
+        .to_owned()
+    })),
     Verb::Serve => ended(match Settings::load(&Settings::place()) {
       Ok(settings) => bmo_job::serve(settings).await,
       Err(why) => Err(why),

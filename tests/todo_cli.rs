@@ -252,8 +252,8 @@ async fn the_command_leaves_the_account_with_the_address_and_token_the_run_names
 
   let output = tokio::process::Command::new(env!("CARGO_BIN_EXE_bmo-job"))
     .args([
-      "todo",
-      "--done",
+      "job",
+      "account",
       &format!("#{}", item.id),
       "--report",
       "The work is done.",
@@ -331,9 +331,9 @@ async fn run(service: &Service, in_job: bool, args: &[&str]) -> std::process::Ou
   command.output().await.unwrap()
 }
 
-// A run stopping short leaves its account with `job stop-here`; `todo` points there, and points a job closing its item
-// at `bmo job done`, while a closing from a person's shell keeps its account (docs/cli.md, 「`bmo-job job
-// stop-here`」, 「`bmo-job todo`」).
+// A run stopping short leaves its account with `job stop-here`, a person's shell leaves a finished item's account
+// with `job account`, and a job closing its item is pointed at `bmo job done`; every form of `todo` answers with the
+// `job` verb that takes it and writes nothing (docs/cli.md, 「`bmo-job job stop-here`」, 「The item's verbs」).
 #[tokio::test]
 async fn the_verbs_a_run_ends_with_answer_where_they_stand() {
   let service = Service::start_unattended(&["lane=todo"]).await;
@@ -350,10 +350,30 @@ async fn the_verbs_a_run_ends_with_answer_where_they_stand() {
 
   assert!(!refused.status.success() && said.contains("bmo job stop-here"), "{said}");
 
-  let refused = run(&service, true, &["todo", "--done", &id, "--report", "All done."]).await;
-  let said = String::from_utf8_lossy(&refused.stderr);
+  for args in [
+    vec!["todo", "--done", &id, "--report", "All done."],
+    vec!["job", "account", &id, "--report", "All done."],
+  ] {
+    let refused = run(&service, true, &args).await;
+    let said = String::from_utf8_lossy(&refused.stderr);
 
-  assert!(!refused.status.success() && said.contains("bmo job done"), "{said}");
+    assert!(!refused.status.success() && said.contains("bmo job done"), "{args:?}: {said}");
+  }
+
+  for (args, verb) in [
+    (vec!["todo", "--done", &id, "--report", "All done."], "bmo job account"),
+    (vec!["todo", "set", &id, "--label", "lane=x"], "bmo job set"),
+    (vec!["todo", "note", "remove", &id, "1"], "bmo job note"),
+    (
+      vec!["todo", "--add", "--title", "More", "--goal", "More", "--raised-by", &id],
+      "bmo job add",
+    ),
+  ] {
+    let refused = run(&service, false, &args).await;
+    let said = String::from_utf8_lossy(&refused.stderr);
+
+    assert!(!refused.status.success() && said.contains(verb), "{args:?}: {said}");
+  }
 
   let reports = client.reports(item, &PageQuery::default()).await.unwrap();
 
@@ -361,7 +381,7 @@ async fn the_verbs_a_run_ends_with_answer_where_they_stand() {
   assert_eq!(reports.items[0].kind, ReportKind::Held);
   assert_eq!(reports.items[0].body, "Half is done.");
 
-  let closed = run(&service, false, &["todo", "--done", &id, "--report", "All done."]).await;
+  let closed = run(&service, false, &["job", "account", &id, "--report", "All done."]).await;
 
   assert!(closed.status.success(), "{}", String::from_utf8_lossy(&closed.stderr));
 
