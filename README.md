@@ -33,7 +33,7 @@ fresh machine needs, which `bmo install` reads), `rustfmt.toml`, `CLAUDE.md`,
 | `docs/api.md` | The API: every resource, its states and moves, its routes, the events, subscriptions and webhook delivery, the client and the harness plugin |
 | `docs/openapi.json` | The contract as the code generates it, with the tools under `x-tools` and the harness entry under `x-harness` |
 | `docs/tools.md` | The tools the service places: the queue's entries, the chat agent's state readings and its launching entries |
-| `docs/cli.md` | The command line: `nouns`, `serve`, `mcp`, `job close`, `job ask`, `job reassign`, `todo` and `openapi` |
+| `docs/cli.md` | The command line: `nouns`, `serve`, `mcp`, `job close`, `job ask`, `job reassign`, `job stop-here`, `todo` and `openapi` |
 | `docs/settings.md` | The settings file: where the service listens, its tokens and the callers they name, the labels whose items open by themselves, and its database |
 | `docs/schema.md` | The schema: the tables and the rules they keep |
 | `docs/deploy.md` | Deploying the service: what a release holds, where the service stands, and what gates a deployment |

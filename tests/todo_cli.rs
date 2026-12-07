@@ -311,6 +311,72 @@ async fn leased(service: &Service, title: &str) -> i64 {
   item.id
 }
 
+// The command line as a shell runs it against the service, from a person's shell unless `in_job`.
+async fn run(service: &Service, in_job: bool, args: &[&str]) -> std::process::Output {
+  let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_bmo-job"));
+
+  command
+    .args(args)
+    .env("BMO_JOB_URL", &service.url)
+    .env("BMO_JOB_TOKEN", support::TOKEN)
+    .env("BMO_TURN_AGENT", "helper")
+    .env_remove("BMO_TASK_LOCKED")
+    .env_remove("CLAUDE_PID")
+    .env_remove("BMO_RUN_NAME");
+
+  if in_job {
+    command.env("BMO_TASK_LOCKED", "1");
+  }
+
+  command.output().await.unwrap()
+}
+
+// A run stopping short leaves its account with `job stop-here`; `todo` points there, and points a job closing its item
+// at `bmo job done`, while a closing from a person's shell keeps its account (docs/cli.md, 「`bmo-job job
+// stop-here`」, 「`bmo-job todo`」).
+#[tokio::test]
+async fn the_verbs_a_run_ends_with_answer_where_they_stand() {
+  let service = Service::start_unattended(&["lane=todo"]).await;
+  let client = service.client();
+  let item = leased(&service, "verbs moved").await;
+  let id = item.to_string();
+
+  let stopped = run(&service, true, &["job", "stop-here", &id, "--report", "Half is done."]).await;
+
+  assert!(stopped.status.success(), "{}", String::from_utf8_lossy(&stopped.stderr));
+
+  let refused = run(&service, true, &["todo", "--stop-here", &id, "--report", "Half is done."]).await;
+  let said = String::from_utf8_lossy(&refused.stderr);
+
+  assert!(!refused.status.success() && said.contains("bmo job stop-here"), "{said}");
+
+  let refused = run(&service, true, &["todo", "--done", &id, "--report", "All done."]).await;
+  let said = String::from_utf8_lossy(&refused.stderr);
+
+  assert!(!refused.status.success() && said.contains("bmo job done"), "{said}");
+
+  let reports = client.reports(item, &PageQuery::default()).await.unwrap();
+
+  assert_eq!(reports.items.len(), 1, "only the stop-here's account is kept");
+  assert_eq!(reports.items[0].kind, ReportKind::Held);
+  assert_eq!(reports.items[0].body, "Half is done.");
+
+  let closed = run(&service, false, &["todo", "--done", &id, "--report", "All done."]).await;
+
+  assert!(closed.status.success(), "{}", String::from_utf8_lossy(&closed.stderr));
+
+  let reports = client.reports(item, &PageQuery::default()).await.unwrap();
+
+  assert!(
+    reports
+      .items
+      .iter()
+      .any(|report| report.kind == ReportKind::Final && report.body == "All done."),
+    "a person's closing keeps its account: {:?}",
+    reports.items
+  );
+}
+
 #[tokio::test]
 async fn a_stop_here_leaves_the_account_on_the_item_and_moves_no_state() {
   let service = Service::start_unattended(&["lane=todo"]).await;

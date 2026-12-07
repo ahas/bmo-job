@@ -188,6 +188,19 @@ enum JobVerb {
     #[arg(long = "checkout", value_name = "path")]
     checkouts: Vec<PathBuf>,
   },
+  /// Leaves the run's account on the item it stops short on as a held report: what is finished and where the next
+  /// run picks up. It moves no state; holding the item is its orderer's.
+  StopHere {
+    /// The item, by its number, with or without a leading `#`.
+    #[arg(value_name = "item")]
+    item: String,
+    /// What is finished and where the next run picks up.
+    #[arg(long, value_name = "text", allow_hyphen_values = true)]
+    report: Option<String>,
+    /// Who writes it; the run's agent where left out.
+    #[arg(long, value_name = "name")]
+    by: Option<String>,
+  },
   /// Puts a question to the job's supervisor in the middle of a job, which settles it or puts it to the owner, and
   /// waits for it to be settled; with --talk answers the talk over the question and waits on it again, or with
   /// --show reads a question or an item's questions.
@@ -918,6 +931,24 @@ async fn main() -> ExitCode {
 
         job_close(args, todo, checkouts).await
       }
+      JobVerb::StopHere { item, report, by } => ended(
+        async {
+          let item = numbered(&item).ok_or_else(|| format!("stop-here {item:?} is not an item number"))?;
+          let client = todo_cli::client()?;
+          let args = StopHereArgs {
+            item,
+            report,
+            by: writer(by),
+          };
+
+          for line in todo_cli::stop_here(&client, &args).await? {
+            println!("{line}");
+          }
+
+          Ok::<(), String>(())
+        }
+        .await,
+      ),
       JobVerb::Ask {
         todo,
         question,
@@ -1010,12 +1041,19 @@ async fn main() -> ExitCode {
 
           vec![todo_cli::add(&client, &args).await?]
         } else if let Some(said) = stop_here {
-          let item =
-            numbered(&said).ok_or_else(|| format!("--stop-here {said:?} is not an item number"))?;
-          let args = StopHereArgs { item, report, by };
-
-          todo_cli::stop_here(&client, &args).await?
+          return Err(format!(
+            "todo takes no --stop-here: a run stopping short leaves its account with bmo job stop-here {said} \
+             --report '<what is finished and where the next run picks up>'"
+          ));
         } else if let Some(said) = done {
+          if todo_cli::in_job() {
+            return Err(format!(
+              "a job does not close item {said} with todo --done: run bmo job done in this job's shell once \
+               nothing of its work is left but the close, the deployment and checks on the live system, and say \
+               what is unfinished in your report, which your supervisor reads"
+            ));
+          }
+
           let done = numbered(&said).ok_or_else(|| format!("--done {said:?} is not an item number"))?;
           let args = TodoArgs {
             done,
@@ -1026,7 +1064,9 @@ async fn main() -> ExitCode {
 
           todo_cli::close(&client, &args).await?
         } else {
-          return Err("todo takes --done <item>, --stop-here <item> or --add".to_owned());
+          return Err(
+            "todo takes --done <item> or --add; a run stopping short runs bmo job stop-here <item>".to_owned(),
+          );
         };
 
         for line in lines {
