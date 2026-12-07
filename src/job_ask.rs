@@ -28,11 +28,11 @@ use crate::todo_cli::ORDERED_BY;
 pub const TALK_EXIT: u8 = 3;
 
 /// The verb's forms, printed under every refusal of its words.
-pub const USAGE: &str = "usage: bmo job ask --todo <id> --question '<what is to be settled or done>' --why '<why you cannot settle it yourself, in one line>' --option '<one>' --option '<another>' --recommend <n>
+pub const USAGE: &str = "usage: bmo job ask --item <id> --question '<what is to be settled or done>' --why '<why you cannot settle it yourself, in one line>' --option '<one>' --option '<another>' --recommend <n>
        bmo job ask --talk <question> --say '<your answer>' [--option '<one>' --option '<another>' --recommend <n> [--question '<words>'] [--why '<words>']]
        bmo job ask --talk <question> --say '<words that ask nothing>' --ack
        bmo job ask --show <question>
-       bmo job ask --todo <id> --show";
+       bmo job ask --item <id> --show";
 
 // How long one read of the replies is held open; the wait goes on past it. While the supervisor's notice is
 // watched, a read is held shorter, so a turn that ended with no word on the question is read soon after.
@@ -867,7 +867,7 @@ pub async fn ask(
   }
 
   let Some(item) = asked.item.filter(|item| *item > 0) else {
-    return Err(refused("name the item it is asked about: --todo <id>."));
+    return Err(refused("name the item it is asked about: --item <id>."));
   };
   let recommend = asked.recommend.unwrap_or(1);
   let mut texts = vec![asked.question.as_str(), asked.why.as_str()];

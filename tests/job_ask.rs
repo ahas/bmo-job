@@ -190,7 +190,7 @@ fn command(service: &Service, receiver: &str, words: &[impl AsRef<std::ffi::OsSt
 // The words of the question every test asks about `item`.
 fn asked_words(item: i64) -> Vec<String> {
   [
-    "--todo",
+    "--item",
     &item.to_string(),
     "--question",
     "which one?",
@@ -744,7 +744,7 @@ async fn words_a_question_cannot_go_out_with_open_nothing() {
   let item_word = item.to_string();
   let refused = [
     vec![
-      "--todo",
+      "--item",
       &item_word,
       "--question",
       "q",
@@ -756,7 +756,7 @@ async fn words_a_question_cannot_go_out_with_open_nothing() {
       "w",
     ],
     vec![
-      "--todo",
+      "--item",
       &item_word,
       "--question",
       "q",
@@ -770,7 +770,7 @@ async fn words_a_question_cannot_go_out_with_open_nothing() {
       "w",
     ],
     vec![
-      "--todo",
+      "--item",
       &item_word,
       "--question",
       "q",
@@ -794,7 +794,7 @@ async fn words_a_question_cannot_go_out_with_open_nothing() {
       "w",
     ],
     vec![
-      "--todo",
+      "--item",
       &item_word,
       "--question",
       "look here https://claude.ai/public/artifacts/abc",
@@ -1047,7 +1047,7 @@ async fn an_answered_question_answers_its_second_ask_with_the_settled_line_and_o
   assert_eq!(rows(&client, item).await.len(), 1, "nothing is opened");
   assert_eq!(heard.orders.lock().expect("the orders").len(), 1, "nobody is told again");
 
-  let shown = ["--todo", &item.to_string(), "--show"];
+  let shown = ["--item", &item.to_string(), "--show"];
   let (code, out, err) = ended(command(&service, &address, &shown).spawn().expect("runs")).await;
   let read: Vec<Value> =
     out.lines().map(|line| serde_json::from_str(line).expect("a line of JSON")).collect();
@@ -1060,6 +1060,12 @@ async fn an_answered_question_answers_its_second_ask_with_the_settled_line_and_o
       .collect::<Vec<_>>(),
     [(&json!(question.id), &json!("answered"), &json!("loose grammar"))]
   );
+
+  // `--todo`, the flag's earlier name, still names the item.
+  let earlier = ["--todo", &item.to_string(), "--show"];
+  let (code, again, err) = ended(command(&service, &address, &earlier).spawn().expect("runs")).await;
+
+  assert_eq!((code, again), (0, out), "{err}");
 }
 
 #[tokio::test]
@@ -1339,7 +1345,7 @@ async fn a_question_without_two_options_is_refused_and_none_opened() {
 
   for options in [vec![], vec!["--option", "Deploy it now"]] {
     let mut words = vec![
-      "--todo",
+      "--item",
       id.as_str(),
       "--question",
       "Deploy the docs unit at main.",

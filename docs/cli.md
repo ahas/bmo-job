@@ -25,14 +25,14 @@ comes while it is still starting is taken as its stop, never left to end the pro
 
 ## `bmo-job job close`
 
-`bmo job close --then '<why this goes live, in English>' [--todo <item>] [--skip-suite '<why, in English>'] [--checkout <path>]…`
+`bmo job close --then '<why this goes live, in English>' [--item <item>] [--skip-suite '<why, in English>'] [--checkout <path>]…`
 runs this, through the unit command the deployment links into `~/.local/bin` (docs/deploy.md, "The unit command").
 
 | Option | What it does |
 |---|---|
 | `--then <why>` | Why this goes live, in English; required. A reason holding Hangul is refused |
 | `--skip-suite <why>` | Read as a reason, English like `--then`, and nothing more: the close runs no suite, so it changes nothing, and the close says so in one line |
-| `--todo <item>` | The item the job works on; the close writes where it stands onto that item (below) |
+| `--item <item>` | The item the job works on; the close writes where it stands onto that item (below). `--todo` is its earlier name and is taken for it |
 | `--checkout <path>` | A checkout the close closes, read from the directory it runs in, given once for each; with none, the close closes the checkout it runs in (「Several checkouts in one close」) |
 
 A close ends at the merge. It checks what the job changed, puts the job's commits on the remote's main, marks
@@ -117,7 +117,7 @@ flowchart TD
   examination is not examined yet. A repository the record holds nothing for is refused the same way. A clean
   rebase onto a main that moved on while the close waited changes nothing of this: the comparison is of what needs
   pushing, made once the remote's main is read, and the record's entry moves to the commit that actually landed,
-  keeping the permitted one beside it. A close that names no `--todo` leaves no record of what it merged and is
+  keeping the permitted one beside it. A close that names no `--item` leaves no record of what it merged and is
   refused; only a hand close (below) may be made that way.
 - **Whose hand closes decides whether a review binds the close.** A job's own run reaches the service as the
   deployment's shared caller, which its settings leave unmarked, and such a close merges only a permitted commit.
@@ -125,7 +125,7 @@ flowchart TD
   supervisor that leased an item to close it itself, or a person's own hand — and such a close permits itself,
   stands at `waiting-batch` at once and is bound to no review, exactly as a hand close always was. Where a
   supervising caller writes the permission for a job it examines, that is the review's own move, not the close's.
-- **Where the close stands is written on the item `--todo` names,** as its record of closes: the repository's
+- **Where the close stands is written on the item `--item` names,** as its record of closes: the repository's
   entry stands `testing` from the moment the close starts its checking, the preparation and the check together,
   and `waiting-batch` at its commit once that commit stands on main. Nothing is written where the close ends
   before it begins, and the entry is taken back where the close gives up before it merged anything. What a reader
@@ -162,7 +162,7 @@ flowchart TD
   most. The close goes on once they are written, once two minutes have passed with no answer, or once the run
   is told to stop; the last two are said in one line. An item the service refuses, one it does not hold or a
   change it will not take, stops no close: the close says so in one line and goes on.
-- **A close with no `--todo` writes on no item.**
+- **A close with no `--item` writes on no item.**
 - **The check is watched.** It is started in the checkout, in a process group of its own, its standard output
   and error read through pipes and written on as they come. It is handed `BMO_TESTBED_HEARD`, naming a file of
   the close's own, which the testbed touches while a command it watches writes but holds its output back; a
@@ -240,7 +240,7 @@ flowchart TD
   The push order is read then too (below). Every refusal of every checkout is said at once, each line opening
   with its repository and naming the command that mends it, and nothing is checked, pushed or written on the item.
 - **A checkout already closed is not checked again.** Where a checkout's `HEAD` already stands on its main and the
-  item `--todo` names carries that repository's pair as `waiting-batch` with that very commit, an earlier close
+  item `--item` names carries that repository's pair as `waiting-batch` with that very commit, an earlier close
   checked it and pushed it: it is neither checked nor pushed again, and its pair stays. Any other checkout whose
   `HEAD` stands on main, one the job pushed itself or one closed with no item, is checked over the range its
   record gives, as the close of one checkout checks it. Neither takes a close line, having nothing to push.
@@ -331,12 +331,14 @@ and their language; neither the service nor the verb ever puts it there as the j
 
 | Form | What it does |
 |---|---|
-| `--todo <item> --question <words> --why <words> --option <words> --option <words> --recommend <n>` | Opens the question for the supervisor of the item's room (below), hands it to that supervisor and waits |
+| `--item <item> --question <words> --why <words> --option <words> --option <words> --recommend <n>` | Opens the question for the supervisor of the item's room (below), hands it to that supervisor and waits |
 | `--talk <question> --say <words>` | Puts the job's answer to the supervisor's or the owner's talk in the same room, then waits on the same question |
 | `--talk <question> --say <words> --option <words> --option <words> --recommend <n> [--question <words>] [--why <words>]` | The same, with the question put again in other words |
 | `--talk <question> --say <words> --ack` | Writes words that ask nothing on the question, an acknowledgement such as that the job waits, hands them to nobody and waits on the same question |
 | `--show <question>` | Reads one question by its number and waits on nothing |
-| `--todo <item> --show` | Reads every question asked about the item and waits on nothing |
+| `--item <item> --show` | Reads every question asked about the item and waits on nothing |
+
+`--todo` is the earlier name of `--item` and is taken for it.
 
 - **How it ends:**
 
@@ -528,7 +530,7 @@ service's own routes. The worker's run already names the job service in `BMO_JOB
 |---|---|
 | `job account <item> [--report <text>] [--unfinished <text>]` | Leaves the account of the finished work on the item: `--report` kept as a `final` report and `--unfinished` as a `held` one through `POST /items/{itemId}/reports`, the `held` one with the label `account` at `unfinished`, which tells the unfinished note from a hold's reason and a `job stop-here` account, both `held` reports with no labels. It moves no state: the item is done once whoever ordered the work takes it — its review, or, for an item whose commit waits on main for its repository's batch deployment (a label `close-phase:<repository>` reading `waiting-batch`, 「`bmo-job job close`」), whoever puts every such commit live. The verb prints one line saying what the item waits on: `deployment` with `commit`, the commit its label `close-commit` names, and `commits`, each waiting repository with its commit, `review`, or `orderer`. From a job's run, one carrying the job runner's mark `BMO_TASK_LOCKED`, it is refused before anything is written, naming `bmo job done`, the agency's word that a turn's work is done, which the job's review reads |
 | `job set <item>… [--label <key>=<value>]… [--unset <key>]…` or `job set --waiting <key>[=<value>] …` | Sets and takes off labels through `PATCH /items`, a merge: each `--label` set, each `--unset` taken off, every other label standing, `repositories` among them. It changes the items named by their numbers, or with `--waiting` every `draft`, `open` or `held` item carrying that label; a label more than 200 such items carry is refused whole with their count, nothing changed. It prints each item changed as JSON, then each refused as `itemId`, `code`, `error` and `next`, the step that mends it, and ends 1 where any was refused. An item a running job's lease holds fixed is refused: moving its work is `bmo-job job reassign`. One item's state, place, words and notices are the operator's flags of the same verb (「Operating the queue」) |
-| `job add --title <words> --goal <words> [--background <words>] --raised-by <item> [--repository <name>[,<name>]]… [--from-todo <id>:<strand>[,<id>:<strand>]]` | Raises a draft in the queue and scope of the item it was raised from, the `--goal` as its own goal (what the row is to reach) and the `--background`, where given, as its background, the first `--repository` as its assignee (the repository its work is in), else the assignee of the item it was raised from, `--from-todo` as its label `from-todo`, and that item's `ordered-by` as its own where it names one, and prints it. `--judgement` is the older spelling of `--goal` and is taken for it. The verb files no brief and joins no parts into one text, and a row with an empty `--goal` is refused before anything is filed. Where its work spans two repositories or more, named by `--repository` given again or by names joined with commas, the whole list, in the order given and each name once, is its label `repositories`, joined with commas |
+| `job add --title <words> --goal <words> [--background <words>] --raised-by <item> [--repository <name>[,<name>]]… [--from-item <id>:<strand>[,<id>:<strand>]]` | Raises a draft in the queue and scope of the item it was raised from, the `--goal` as its own goal (what the row is to reach) and the `--background`, where given, as its background, the first `--repository` as its assignee (the repository its work is in), else the assignee of the item it was raised from, `--from-item` as its label `from-todo`, and that item's `ordered-by` as its own where it names one, and prints it. `--judgement` is the older spelling of `--goal`, and `--from-todo` of `--from-item`, and each is taken for it. The verb files no brief and joins no parts into one text, and a row with an empty `--goal` is refused before anything is filed. Where its work spans two repositories or more, named by `--repository` given again or by names joined with commas, the whole list, in the order given and each name once, is its label `repositories`, joined with commas |
 
 - **`--by <name>`** names who writes it: the run's `BMO_TURN_AGENT` where left out, then `USER`.
 - **Pages hosted elsewhere are refused** in a `--report` and an `--unfinished`, as in a question.

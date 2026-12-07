@@ -785,7 +785,7 @@ async fn the_binary_closes_the_checkouts_the_item_does_not_name_as_waiting_and_a
   let path = format!("{}:{}", tools.path().display(), std::env::var("PATH").unwrap_or_default());
   let close = || {
     tokio::process::Command::new(env!("CARGO_BIN_EXE_bmo-job"))
-      .args(["job", "close", "--then", "Land the pages", "--todo", &item.to_string()])
+      .args(["job", "close", "--then", "Land the pages", "--item", &item.to_string()])
       .arg("--checkout")
       .arg(web.repo.path())
       .arg("--checkout")

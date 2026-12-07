@@ -1138,7 +1138,7 @@ async fn the_close_writes_its_standing_through_a_job_service_restart_and_ends_at
   relay.go_down();
 
   let child = tokio::process::Command::new(env!("CARGO_BIN_EXE_bmo-job"))
-    .args(["job", "close", "--then", "Land the second page", "--todo", &item.to_string()])
+    .args(["job", "close", "--then", "Land the second page", "--item", &item.to_string()])
     .current_dir(closable.repo.path())
     .env("BMO_JOB_URL", &relay.url)
     .env("BMO_JOB_TOKEN", support::TOKEN)

@@ -501,7 +501,7 @@ impl Closing {
   pub fn refusal(&self) -> Option<String> {
     (!self.hand && self.item.is_none()).then(|| {
       "job close names no item, so nothing it merged would stand examined: the close is refused. Name the item it \
-       closes with --todo, or close by hand as a caller the settings mark as supervising."
+       closes with --item, or close by hand as a caller the settings mark as supervising."
         .to_owned()
     })
   }
@@ -1356,7 +1356,7 @@ fn language_refusal(own: &[OwnCommit], main: &str) -> Option<String> {
 fn reasons_refusal(args: &JobCloseArgs) -> Option<String> {
   if args.then_reason.trim().is_empty() {
     return Some(
-      "usage: bmo job close --then '<why this goes live, in English>' [--todo <item>] [--skip-suite '<why, in English>']"
+      "usage: bmo job close --then '<why this goes live, in English>' [--item <item>] [--skip-suite '<why, in English>']"
         .to_owned(),
     );
   }

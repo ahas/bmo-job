@@ -180,9 +180,9 @@ enum JobVerb {
     /// A reason in English, read for its language alone: the close runs no suite.
     #[arg(long = "skip-suite", value_name = "why", allow_hyphen_values = true)]
     skip_suite: Option<String>,
-    /// The item the job works on, which the close writes where it stands onto.
-    #[arg(long, value_name = "item")]
-    todo: Option<i64>,
+    /// The item the job works on, which the close writes where it stands onto. `--todo` is its earlier name.
+    #[arg(long, alias = "todo", value_name = "item")]
+    item: Option<i64>,
     /// A checkout to close, given once for each; with none, the checkout the close runs in.
     #[arg(long = "checkout", value_name = "path")]
     checkouts: Vec<PathBuf>,
@@ -214,8 +214,9 @@ enum JobVerb {
     /// What stands around the new row's work: its background, where the goal alone does not carry it.
     #[arg(long, value_name = "words", allow_hyphen_values = true)]
     background: Option<String>,
-    /// The strands of notes the new row takes up, as `<id>:<strand>[,<id>:<strand>]`.
-    #[arg(long = "from-todo", value_name = "strands")]
+    /// The strands of notes the new row takes up, as `<id>:<strand>[,<id>:<strand>]`. `--from-todo` is its earlier
+    /// name.
+    #[arg(long = "from-item", alias = "from-todo", value_name = "strands")]
     from_todo: Option<String>,
     /// The item the new row was raised from.
     #[arg(long = "raised-by", value_name = "item")]
@@ -269,9 +270,9 @@ enum JobVerb {
   /// waits for it to be settled; with --talk answers the talk over the question and waits on it again, or with
   /// --show reads a question or an item's questions.
   Ask {
-    /// The item it is asked about.
-    #[arg(long, value_name = "item")]
-    todo: Option<String>,
+    /// The item it is asked about. `--todo` is its earlier name.
+    #[arg(long, alias = "todo", value_name = "item")]
+    item: Option<String>,
     /// What is to be settled or done.
     #[arg(long, value_name = "words", allow_hyphen_values = true)]
     question: Option<String>,
@@ -293,7 +294,7 @@ enum JobVerb {
     /// With --talk: the words ask nothing, an acknowledgement such as that you wait, and are handed to nobody.
     #[arg(long)]
     ack: bool,
-    /// Reads the question by its number, or with --todo and no number every question asked about the item.
+    /// Reads the question by its number, or with --item and no number every question asked about the item.
     #[arg(long, value_name = "question", num_args = 0..=1)]
     show: Option<Option<String>>,
   },
@@ -928,12 +929,12 @@ async fn job_ask_show(todo: Option<String>, question: Option<String>, asked: boo
     },
     (None, Some(todo)) => match numbered(&todo) {
       Some(item) => Shown::Item(item),
-      None => return refused(&format!("--todo {todo:?} is not an item's number.")),
+      None => return refused(&format!("--item {todo:?} is not an item's number.")),
     },
     (Some(_), Some(_)) => {
       return refused("--show reads a question by its number or an item's questions, not both.");
     }
-    (None, None) => return refused("--show names a question's number, or --todo names the item."),
+    (None, None) => return refused("--show names a question's number, or --item names the item."),
   };
   let client = match todo_cli::client() {
     Ok(client) => client,
@@ -1037,7 +1038,7 @@ async fn main() -> ExitCode {
       JobVerb::Close {
         then_reason,
         skip_suite,
-        todo,
+        item,
         checkouts,
       } => {
         let args = JobCloseArgs {
@@ -1045,7 +1046,7 @@ async fn main() -> ExitCode {
           skip_suite,
         };
 
-        job_close(args, todo, checkouts).await
+        job_close(args, item, checkouts).await
       }
       JobVerb::Account {
         item,
@@ -1101,7 +1102,7 @@ async fn main() -> ExitCode {
         .await,
       ),
       JobVerb::Ask {
-        todo,
+        item,
         question,
         options,
         recommend,
@@ -1119,10 +1120,10 @@ async fn main() -> ExitCode {
           || say.is_some()
           || ack;
 
-        job_ask_show(todo, show, asked).await
+        job_ask_show(item, show, asked).await
       }
       JobVerb::Ask {
-        todo,
+        item,
         question,
         options,
         recommend,
@@ -1138,7 +1139,7 @@ async fn main() -> ExitCode {
           ack,
         };
 
-        job_ask(todo, question, options, recommend, why, talking).await
+        job_ask(item, question, options, recommend, why, talking).await
       }
     },
     Verb::Todo {
