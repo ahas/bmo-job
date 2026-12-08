@@ -38,7 +38,9 @@ notices off (Items, "Held, and why" and "Notices switched off"), and who holds a
   its token lets it. A header that is not a positive integer is answered 400 `bad-request`.
 - **The platform mode decides whether anything is judged.** The service reads it once as it starts from the data
   root's `env/platform-mode`, the bare word `standalone` or `console`; a file that is missing, unreadable, empty or
-  names another word is console mode, said in one line as it starts. In standalone mode no console stands: every
+  names another word is console mode, said in one line as it starts. Each deployment writes the input's default,
+  `console`, there before the flip where the file holds no word (the `platform-mode` deploy step), and leaves a word
+  standing there as it is. In standalone mode no console stands: every
   relation a call for a person needs is held without asking the account service, the lists are not narrowed, and no
   relation is written, so an item raised then waits to have its owner written until the service starts in console
   mode. In console mode a call for a person reaches only what the account service answers as held, and with no
