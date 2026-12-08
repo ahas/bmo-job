@@ -7,8 +7,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bmo_job_client::{
-  ClientFailure, Event, EventKind, EventQuery, JobClient, LeaseRenewal, NewSubscription, Subscription,
-  SubscriptionChange,
+  ClientFailure, Event, EventKind, EventQuery, Item, ItemChange, JobClient, LeaseRenewal, NewSubscription,
+  Subscription, SubscriptionChange,
 };
 use futures_util::StreamExt;
 use rmcp::model::{CustomNotification, ResourceUpdatedNotificationParam, ServerNotification};
@@ -60,6 +60,9 @@ struct Kept {
 #[derive(Debug)]
 pub struct Harness {
   pub client: JobClient,
+  /// The client an approval is given through, acting for the account the server approves as, where it was
+  /// started with one.
+  approver: Option<JobClient>,
   kept: Mutex<Kept>,
   peer: watch::Sender<Option<Peer<RoleServer>>>,
   channel: Option<String>,
@@ -74,12 +77,33 @@ impl Harness {
   /// The server's side of a session reaching the service through `client`, pushing events on `channel`
   /// where one is named.
   pub fn new(client: JobClient, channel: Option<String>) -> Arc<Self> {
+    Self::approving(client, None, channel)
+  }
+
+  /// As `new`, an approval given as the person of `account` where one is named.
+  pub fn approving(client: JobClient, account: Option<i64>, channel: Option<String>) -> Arc<Self> {
     Arc::new(Self {
+      approver: account.map(|account| client.clone().acting_for(account)),
       client,
       kept: Mutex::new(Kept::default()),
       peer: watch::channel(None).0,
       channel,
     })
+  }
+
+  /// Changes an item. A change carrying an approval, on a server started with an approval account, is given as that
+  /// account; where the service refuses that account as `forbidden` or cannot check it (`access-unchecked`), it is
+  /// given again through the server's own client, so the approval is kept as that caller's recommendation.
+  pub async fn change_item(&self, item_id: i64, change: &ItemChange) -> Result<Item, ClientFailure> {
+    let Some(approver) = self.approver.as_ref().filter(|_| change.approval.is_some()) else {
+      return self.client.change_item(item_id, change).await;
+    };
+    match approver.change_item(item_id, change).await {
+      Err(failure) if matches!(failure.code(), Some("forbidden" | "access-unchecked")) => {
+        self.client.change_item(item_id, change).await
+      }
+      changed => changed,
+    }
   }
 
   /// The channel events are pushed on as messages, where the server was started with one.

@@ -44,6 +44,9 @@ enum Verb {
     /// The account whose person every call is made for; left out, the calls are the platform's.
     #[arg(long, value_name = "id", env = "BMO_JOB_ACCOUNT")]
     account: Option<i64>,
+    /// The account an approval is given as; one it does not reach is kept as the caller's recommendation.
+    #[arg(long, value_name = "id", env = "BMO_JOB_APPROVAL_ACCOUNT")]
+    approval_account: Option<i64>,
     /// The holder the queues named here are subscribed for.
     #[arg(long, value_name = "name", requires = "queues")]
     holder: Option<String>,
@@ -1186,6 +1189,7 @@ async fn main() -> ExitCode {
       service,
       token,
       account,
+      approval_account,
       holder,
       queues,
       channel,
@@ -1195,6 +1199,7 @@ async fn main() -> ExitCode {
         service,
         token,
         account,
+        approval_account,
         holder,
         queues,
         channel,

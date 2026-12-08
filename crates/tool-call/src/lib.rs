@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 
+pub mod acting;
 pub mod item_changes;
 pub mod labels;
 pub mod leases;
@@ -271,8 +272,8 @@ impl Service {
     }
   }
 
-  /// The same service, its calls the platform's own: a filing and an approval a session makes are its
-  /// supervisor's, never the word of the person it acts for.
+  /// The same service, its calls the platform's own, as a session's filing is, and an approval its run's account
+  /// does not reach (`acting`).
   pub fn for_platform(&self) -> Self {
     Self {
       acting: None,

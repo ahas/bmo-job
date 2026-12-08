@@ -57,10 +57,12 @@
   where there is more to know than the goal carries, its `background`, the room it came from as its scope, its
   requester and, where named, its model. It files no brief and glues no parts into one text: the two fields go to
   the service as the two fields they are. A row with nothing in its `goal` is refused before anything is filed,
-  its next step naming the one thing the row asks for. A session that acts for an account, a person's own
-  supervisor's, files the row for it as the item's `account` and its `account` label, so the row is that account's
-  to read and work in the console. A row is filed as the platform's, so it is a draft until a person who holds
-  `editor` on it approves it.
+  its next step naming the one thing the row asks for. The row is filed for the account the run acts as, as the
+  item's `account` and its `account` label, so the row is that account's to read and work in the console. A row is
+  filed as the platform's, so it is a draft until an approval of an account that holds `editor` on it opens it.
+- **The account a run acts as is its agent's owner account,** as the receiver answers it for the turn's agent
+  (`GET /acting-account`), read from the agency's registration and never from what the turn says; where the
+  receiver names none, it is the account the session's record names, and else none.
 - **`bmo/todo_append`** adds words to an item as a note, so a running job reads them before it reports. Its answer
   says what the note does and what it does not: the words reach the job as what their writer added, they widen no
   step of the plan the job runs in and move no text of the item, and where they make the stage under way wrong the
@@ -80,7 +82,10 @@
   fixed is refused, since what a job was launched with changes only once it has stopped: moving its work is
   `bmo/job_reassign`. Beyond its labels it changes one item, named by `item`, through `PATCH /items/{itemId}`, as
   「Items」 says.
-- **`bmo/todo_approve`** gives the chat caller's approval through `PATCH /items/{itemId}`, and with `unapprove`
+- **`bmo/todo_approve`** gives an approval through `PATCH /items/{itemId}` as the account the run acts as: it
+  opens a draft that account holds `editor` on. Where the run acts as no account, or the service refuses that
+  account as `forbidden` or cannot check it (`access-unchecked`), the approval is given again as the platform's and
+  kept as a recommendation, the item stays a draft, and the answer says why under `recommendation`. With `unapprove` it
   withdraws it through the same route with `state: "draft"` (docs/api.md, "Approvals"): an item `open` or `held`
   goes back to awaiting approval, its approvals taken off. An item a lease stands on is refused with the lease, its
   holder and the next step the service names; a draft, and an item finished, are refused as well.

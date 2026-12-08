@@ -67,7 +67,7 @@ async fn todo_set_judges_the_shape_of_a_change_and_asks_the_service_the_rest() {
 #[tokio::test]
 async fn a_withdrawal_of_an_approval_is_asked_of_the_service() {
   let arguments = json!({ "item": "1", "unapprove": true });
-  let answer = todo_tool::approve(&nowhere(), &arguments).await;
+  let answer = todo_tool::approve(&nowhere(), None, &arguments).await;
   assert!(
     said(&answer).contains("could not be reached"),
     "the withdrawal is asked: {}",
@@ -99,13 +99,9 @@ async fn a_wait_carries_its_reason() {
 
 #[test]
 fn a_row_filed_for_an_account_carries_it_as_its_account_label() {
-  let mine = Session {
-    owner_account: Some("65".to_owned()),
-    ..Session::default()
-  };
-  let labels = todo_tool::filed_labels(Some("opus".to_owned()), &mine);
+  let labels = todo_tool::filed_labels(Some("opus".to_owned()), Some(65));
 
   assert_eq!(labels.get("account"), Some(&json!("65")));
   assert_eq!(labels.get("model"), Some(&json!("opus")));
-  assert!(!todo_tool::filed_labels(None, &Session::default()).contains_key("account"));
+  assert!(!todo_tool::filed_labels(None, None).contains_key("account"));
 }

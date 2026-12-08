@@ -37,6 +37,8 @@ pub struct Start {
   /// The account whose person every call is made for; left out, the calls are the platform's (docs/api.md,
   /// "Access").
   pub account: Option<i64>,
+  /// The account an approval is given as; one it does not reach is kept as the caller's recommendation.
+  pub approval_account: Option<i64>,
   /// The holder the queues named at the start are subscribed for.
   pub holder: Option<String>,
   /// Queues to be told of from the start.
@@ -66,7 +68,7 @@ pub async fn serve_stdio(start: Start) -> Result<(), String> {
     Some(account) => client.acting_for(account),
     None => client,
   };
-  let harness = Harness::new(client, start.channel);
+  let harness = Harness::approving(client, start.approval_account, start.channel);
   if !start.queues.is_empty() {
     let holder = start.holder.ok_or("queues named at the start need a holder name")?;
     harness

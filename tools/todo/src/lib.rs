@@ -10,10 +10,11 @@ pub mod titles;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use tool_call::acting::run_account;
 use tool_call::labels;
 use tool_call::{
-  Answer, Handed, Service, Session, entry_name, gate_service, job_service, queue_name, read_handed,
-  turn_agent, turn_room, write_answer,
+  Answer, Handed, Service, entry_name, gate_service, job_service, queue_name, read_handed, turn_agent,
+  turn_room, write_answer,
 };
 
 use crate::titles::{AsWritten, Kept, Titles};
@@ -194,10 +195,10 @@ pub async fn answer(handed: &Handed) -> Answer {
     "todo_show" | "bmo_todo_show" => {
       show(&service, &handed.arguments, handed, Reader::of(&handed.entry)).await
     }
-    "todo_add" => add(&service, &handed.arguments, handed).await,
+    "todo_add" => add(&service, run_account(&handed.session).await, &handed.arguments, handed).await,
     "todo_append" => append(&service, &handed.arguments, handed).await,
     "todo_wait" => wait(&service, &handed.arguments, handed).await,
-    "todo_approve" => approve(&service, &handed.arguments).await,
+    "todo_approve" => approve(&service, run_account(&handed.session).await, &handed.arguments).await,
     "todo_set" => set(&service, handed).await,
     other if operate::ENTRIES.contains(&other) => operate::answer(&service, other, handed).await,
     other => Answer::refusal(format!("this executable holds no entry {other}")),
@@ -605,21 +606,21 @@ async fn question_line(service: &Service, question: &Value) -> String {
 
 /// The labels a filed row carries: the model where one is named, and the account the session acts for where it acts
 /// for one, so the row is that account's (docs/tools.md, 「The todo tool」).
-pub fn filed_labels(model: Option<String>, session: &Session) -> serde_json::Map<String, Value> {
+pub fn filed_labels(model: Option<String>, account: Option<i64>) -> serde_json::Map<String, Value> {
   let mut labels = serde_json::Map::new();
 
   if let Some(model) = model {
     labels.insert("model".to_owned(), json!(model));
   }
 
-  if let Some(account) = session.owner_account.as_deref().filter(|account| !account.is_empty()) {
-    labels.insert("account".to_owned(), json!(account));
+  if let Some(account) = account {
+    labels.insert("account".to_owned(), json!(account.to_string()));
   }
 
   labels
 }
 
-async fn add(service: &Service, arguments: &Value, handed: &Handed) -> Answer {
+async fn add(service: &Service, account: Option<i64>, arguments: &Value, handed: &Handed) -> Answer {
   let args: AddArgs = match serde_json::from_value(arguments.clone()) {
     Ok(args) => args,
     Err(why) => return Answer::refusal(format!("todo_add: {why}")),
@@ -636,7 +637,7 @@ async fn add(service: &Service, arguments: &Value, handed: &Handed) -> Answer {
   let background = args.background.map(|part| part.trim().to_owned()).filter(|part| !part.is_empty());
   let scope = args.chat.or_else(|| turn_room(&handed.session)).map(|chat| chat.to_string());
   let requester = args.requester.or_else(|| turn_agent(&handed.session));
-  let labels = filed_labels(args.model, &handed.session);
+  let labels = filed_labels(args.model, account);
   let mut body = json!({
     "title": args.title,
     "goal": goal,
@@ -650,9 +651,9 @@ async fn add(service: &Service, arguments: &Value, handed: &Handed) -> Answer {
     body["background"] = json!(background);
   }
 
-  // The row is the account's the session acts for, filed as its supervisor's and never as that person's own word,
-  // so it stays a draft until a person holding editor on it approves it (docs/tools.md, 「The todo tool」).
-  if let Some(account) = service.acting {
+  // The row is the account's the run acts as, filed as the platform's so it stays a draft until an approval of a
+  // person holding editor on it opens it (docs/tools.md, 「The todo tool」).
+  if let Some(account) = account {
     body["account"] = json!(account);
   }
 
@@ -825,8 +826,9 @@ fn members<'a>(answered: &'a Value, key: &str) -> &'a [Value] {
   answered.get(key).and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default()
 }
 
-/// `bmo/todo_approve`: the chat caller's approval of an item, a recommendation, or its withdrawal with `unapprove`.
-pub async fn approve(service: &Service, arguments: &Value) -> Answer {
+/// `bmo/todo_approve`: an approval of an item given as `account`, the account the run acts as, or its withdrawal
+/// with `unapprove`.
+pub async fn approve(service: &Service, account: Option<i64>, arguments: &Value) -> Answer {
   let args: ApproveArgs = match serde_json::from_value(arguments.clone()) {
     Ok(args) => args,
     Err(why) => return Answer::refusal(format!("todo_approve: {why}")),
@@ -838,29 +840,34 @@ pub async fn approve(service: &Service, arguments: &Value) -> Answer {
   let id = item.get("id").and_then(Value::as_i64).unwrap_or(0);
 
   // A withdrawal moves the item back to draft, which takes its approvals off (bmo-job's `docs/api.md`, 「Approvals」).
-  let (change, actor) = if args.unapprove {
-    (json!({ "state": "draft" }), "withdrawal")
-  } else {
-    (json!({ "approval": {} }), "approval")
-  };
-  // The supervisor's approval is its own, never the word of the person its session acts for, so it is recorded as a
-  // recommendation (bmo-job's `docs/api.md`, 「Approvals」).
-  let supervisor = service.for_platform();
-  match tool_call::patch(&supervisor, &format!("/items/{id}"), &change).await {
-    Ok(moved) => {
-      if let Some(note) = args.note.filter(|note| !note.trim().is_empty()) {
-        let _ = tool_call::post(
-          &supervisor,
-          &format!("/items/{id}/notes"),
-          &json!({ "text": note, "actorName": actor }),
-        )
-        .await;
-      }
-
-      let state = text(&moved, "state").unwrap_or_default();
-      Answer::structured(json!({ "id": id, "state": state }))
+  let platform = service.for_platform();
+  let (moved, recommended, actor) = if args.unapprove {
+    match tool_call::patch(&platform, &format!("/items/{id}"), &json!({ "state": "draft" })).await {
+      Ok(moved) => (moved, None, "withdrawal"),
+      Err(why) => return Answer::refusal(why),
     }
-    Err(why) => Answer::refusal(why),
+  } else {
+    // The approval is the run's account's: it opens what that account holds editor on and is kept as a
+    // recommendation elsewhere (docs/tools.md, 「The todo tool」).
+    match tool_call::acting::approve_as(service, account, id).await {
+      Ok(approved) => (approved.item, approved.recommended, "approval"),
+      Err(why) => return Answer::refusal(why),
+    }
+  };
+
+  if let Some(note) = args.note.filter(|note| !note.trim().is_empty()) {
+    let _ = tool_call::post(
+      &platform,
+      &format!("/items/{id}/notes"),
+      &json!({ "text": note, "actorName": actor }),
+    )
+    .await;
+  }
+
+  let state = text(&moved, "state").unwrap_or_default();
+  match recommended {
+    Some(why) => Answer::structured(json!({ "id": id, "state": state, "recommendation": why.to_string() })),
+    None => Answer::structured(json!({ "id": id, "state": state })),
   }
 }
 

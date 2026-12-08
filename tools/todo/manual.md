@@ -54,8 +54,8 @@ bmo use bmo/todo_show --json '{"item": "<id>"}'
 
 ## bmo/todo_add
 
-Files a row through the job service, for the account the session acts for. It is a draft until a person who holds
-editor on it approves it, unless the deployment opens its labels unattended.
+Files a row through the job service, for the account your run acts as. It is a draft until an approval of an account
+that holds editor on it opens it, unless the deployment opens its labels unattended.
 
 - `title` (required): the row's title.
 - `goal` (required): what the row is to reach, in the words the work is to answer to. Say the outcome, not the
@@ -197,15 +197,17 @@ step. Do not retry; ask the person who asked for it, or whoever governs them, to
 
 ## bmo/todo_approve
 
-Approves an item under the chat caller's token, or withdraws its approval.
+Approves an item as the account your run acts as, your agent's owner account, or withdraws its approval.
 
 - `item` (required).
 - `note`: a note added with the approval or its withdrawal.
 - `unapprove`: `true` withdraws the approval: an item `open` or `held` goes back to `draft`, awaiting approval
   again, its approvals taken off.
 
-The answer is `id` and `state`. After an approval, `state` still `draft` means the approval was recorded as a
-recommendation: a supervisor's approval is the platform's word, and the item waits for its person's own. After a withdrawal, `state` is `draft`.
+The answer is `id` and `state`. An approval opens a draft your run's account holds `editor` on. Where that account
+does not reach the item, the approval is recorded as the platform's recommendation, `state` stays `draft`, and
+`recommendation` says why: the item waits for the approval of an account that holds `editor` on it. After a
+withdrawal, `state` is `draft`.
 
 A withdrawal is refused on an item a lease stands on: a job is working it. The refusal names the lease and its
 holder, and its `Next:` says the way on: withdraw once the lease has ended, or hold the item first, which ends the

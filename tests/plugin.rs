@@ -424,6 +424,46 @@ async fn the_update_tool_sends_no_name_of_who_approves() {
   task.abort();
 }
 
+/// A draft of `account`, filed as the platform's.
+async fn platform_draft(service: &Service, title: &str, account: i64) -> Item {
+  service
+    .client()
+    .create_item(&bmo_job_client::NewItem {
+      title: title.to_owned(),
+      goal: format!("the goal of {title}"),
+      queue_name: "build".to_owned(),
+      account: Some(account),
+      ..bmo_job_client::NewItem::default()
+    })
+    .await
+    .expect("raised")
+}
+
+#[tokio::test]
+async fn a_supervisor_s_approval_opens_its_account_s_draft_and_only_recommends_another_s() {
+  let service = Service::start().await;
+  let own = platform_draft(&service, "own", 1).await;
+  let other = platform_draft(&service, "other", 2).await;
+  assert_eq!((own.state, other.state), (ItemState::Draft, ItemState::Draft));
+  let mut server =
+    Server::started(&service.url, support::SUPERVISOR_TOKEN, &["--approval-account", "1"]).await;
+
+  let opened = server.call("job_item_update", json!({ "itemId": own.id, "approval": {} })).await;
+  let opened = &opened["structuredContent"];
+  assert_eq!(opened["state"], "open", "{opened}");
+  assert_eq!(
+    (&opened["approvals"][0]["kind"], &opened["approvals"][0]["account"]),
+    (&json!("approval"), &json!(1))
+  );
+
+  let kept = server.call("job_item_update", json!({ "itemId": other.id, "approval": {} })).await;
+  let kept = &kept["structuredContent"];
+  assert_eq!(kept["state"], "draft", "{kept}");
+  assert_eq!(kept["approvals"][0]["kind"], "recommendation");
+  assert_eq!(kept["approvals"][0]["callerName"], support::SUPERVISOR);
+  server.end().await;
+}
+
 #[tokio::test]
 async fn a_tool_left_out_at_the_start_is_neither_listed_nor_called() {
   let service = Service::start().await;
