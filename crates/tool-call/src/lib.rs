@@ -570,7 +570,7 @@ pub async fn delete(service: &Service, path: &str) -> Result<Value, Refused> {
 }
 
 /// The item a call names: its number, with or without a leading `#`, where what was said is one, else the first
-/// unfinished item whose title holds the words. A finished item is named by its number alone.
+/// unfinished item whose title holds the words and, where none is, the first item that does.
 pub async fn item_named(service: &Service, said: &str) -> Result<Value, Refused> {
   let trimmed = said.trim();
 
@@ -582,11 +582,12 @@ pub async fn item_named(service: &Service, said: &str) -> Result<Value, Refused>
   let items = found.get("items").and_then(Value::as_array).cloned().unwrap_or_default();
   let unfinished = |item: &&Value| !finished(item);
 
-  items.iter().find(unfinished).cloned().ok_or_else(|| {
-    Refused::unanswered(format!(
-      "there is no unfinished item whose title holds {said:?}; a finished item is named by its number"
-    ))
-  })
+  items
+    .iter()
+    .find(unfinished)
+    .or_else(|| items.first())
+    .cloned()
+    .ok_or_else(|| Refused::unanswered(format!("there is no item {said:?} in the queue")))
 }
 
 /// Whether an item stands in one of the final states, `done`, `dropped` or `merged`.
