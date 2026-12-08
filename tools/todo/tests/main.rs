@@ -159,6 +159,16 @@ fn the_filing_schema_asks_for_a_goal_and_names_no_brief() {
 }
 
 #[test]
+fn the_wait_schema_asks_for_a_reason() {
+  let dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+  let schema: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("todo_wait.json")).unwrap())
+    .expect("the schema");
+
+  assert_eq!(schema["required"], json!(["item", "why"]), "a wait names no argument but its reason");
+  assert_eq!(schema["properties"]["why"]["type"], json!("string"), "the reason is a line of words");
+}
+
+#[test]
 fn the_worker_namespace_alone_reads_titles_in_the_worker_s_language() {
   assert_eq!(Reader::of("worker/todo_show"), Reader::Worker);
   assert_eq!(Reader::of("worker/todo_list"), Reader::Worker);

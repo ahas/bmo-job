@@ -93,16 +93,16 @@ The answer says the same, so the words you added are read for what they do:
 ## bmo/todo_wait
 
 Keeps why you let an item wait as its `waiting-why` label and adds a note `Let wait: <why>`. The queue's
-standing shows that line for the item.
+standing shows that line for the item. A wait carries its reason.
 
 - `item` (required).
-- `why`: one line. Leave it out or empty to take the label off.
+- `why` (required): one line saying why it waits. A call with none or a blank one is refused.
 
 ```
 bmo use bmo/todo_wait --json '{"item": "<id>", "why": "Waits for the database move."}'
 ```
 
-The answer is `Item #<id> waits: <why>`, or `Item #<id> waits for its orderer no more.`
+The answer is `Item #<id> waits: <why>`.
 
 ## bmo/todo_set
 

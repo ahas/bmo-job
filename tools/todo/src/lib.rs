@@ -98,12 +98,11 @@ pub struct AppendArgs {
   pub by: Option<String>,
 }
 
-/// Why an item is let wait, or, where `why` is none or blank, that it waits no more.
+/// Why an item is let wait. A wait carries its reason, so `why` is required and may not be blank.
 #[derive(Debug, Deserialize)]
 pub struct WaitArgs {
   pub item: String,
-  #[serde(default)]
-  pub why: Option<String>,
+  pub why: String,
 }
 
 /// Labels set and taken off on one item, several or every waiting one, and one item's state, place, words and
@@ -690,19 +689,22 @@ async fn append(service: &Service, arguments: &Value, handed: &Handed) -> Answer
   }
 }
 
-/// Why the orderer lets an item wait kept on it as its `waiting-why` label and said in a note, or the label taken
-/// off where no reason is given, so the queue's standing says the orderer's own reason.
-async fn wait(service: &Service, arguments: &Value, handed: &Handed) -> Answer {
+/// Why the orderer lets an item wait, kept on it as its `waiting-why` label and said in a note, so the queue's
+/// standing says the orderer's own reason. A wait carries its reason: a call naming none or a blank one is refused.
+pub async fn wait(service: &Service, arguments: &Value, handed: &Handed) -> Answer {
   let args: WaitArgs = match serde_json::from_value(arguments.clone()) {
     Ok(args) => args,
     Err(why) => return Answer::refusal(format!("todo_wait: {why}")),
   };
+  let why = args.why.trim();
+  if why.is_empty() {
+    return Answer::refusal("todo_wait: a wait carries its reason; say why in it.".to_owned());
+  }
   let item = match resolve(service, &args.item).await {
     Ok(item) => item,
     Err(why) => return Answer::refusal(why),
   };
   let id = item.get("id").and_then(Value::as_i64).unwrap_or(0);
-  let why = args.why.map(|why| why.trim().to_owned()).filter(|why| !why.is_empty());
   let mut labels = serde_json::Map::new();
   labels.insert(WAITING_WHY.to_owned(), json!(why));
 
@@ -715,9 +717,6 @@ async fn wait(service: &Service, arguments: &Value, handed: &Handed) -> Answer {
     Err(refused) => return Answer::refusal(refused),
   }
 
-  let Some(why) = why else {
-    return Answer::text(format!("Item #{id} waits for its orderer no more."));
-  };
   let actor = turn_agent(&handed.session).unwrap_or_else(|| "agent-session".to_owned());
   let note = json!({ "text": format!("Let wait: {why}"), "actorName": actor });
 

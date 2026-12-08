@@ -94,6 +94,28 @@ async fn a_withdrawal_of_an_approval_is_asked_of_the_service() {
   );
 }
 
+#[tokio::test]
+async fn a_wait_carries_its_reason() {
+  // A blank reason is refused before the job service is reached: a wait cannot be set without one.
+  let blank = handed("todo_wait", json!({ "item": "1", "why": "   " }), &[]);
+  let answer = todo_tool::wait(&nowhere(), &blank.arguments, &blank).await;
+
+  assert!(answer.is_error, "a blank reason is refused");
+  assert!(said(&answer).contains("a wait carries its reason"), "{}", said(&answer));
+
+  // A call naming no reason is refused too.
+  let none = handed("todo_wait", json!({ "item": "1" }), &[]);
+  let answer = todo_tool::wait(&nowhere(), &none.arguments, &none).await;
+
+  assert!(answer.is_error, "a call naming no reason is refused: {}", said(&answer));
+
+  // A reason that names something passes the check and reaches the job service.
+  let kept = handed("todo_wait", json!({ "item": "1", "why": "Waits for the database move." }), &[]);
+  let answer = todo_tool::wait(&nowhere(), &kept.arguments, &kept).await;
+
+  assert!(said(&answer).contains("could not be reached"), "{}", said(&answer));
+}
+
 #[test]
 fn a_row_filed_for_an_account_carries_it_as_its_account_label() {
   let mine = Session {

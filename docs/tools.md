@@ -71,7 +71,7 @@
   conversation and the new goal in its goal.
 - **`bmo/todo_wait`** keeps why its orderer lets an item wait rather than launch it: one line set as the item's
   `waiting-why` label and said in a note, which agency's queue standing shows for the item in place of its own
-  reason; a call naming no reason takes the label off.
+  reason. A wait carries its reason: a call naming no reason or a blank one is refused.
 - **`bmo/todo_set`** changes what a call names and nothing else. Labels it changes through `PATCH /items`, a merge: a key given a value is set to it, a key given
   null taken off, every other key standing, so `agent`, `model`, `role` and `repositories`, the comma-joined list
   of every repository a change reaches, are set the same way. It changes one item, named by its number or title;
