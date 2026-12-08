@@ -113,7 +113,7 @@
 ## Items
 
 - **`bmo/todo_set` changes one item beyond its labels:** `state` to `open` (its release), `draft` (its approval
-  withdrawn, as `bmo/todo_approve` with `unapprove` does), `held` with `reason`, `dropped`, or `merged` with `mergedInto`, a `mergedInto` alone moving it to `merged`; `title`, and `brief` where
+  withdrawn, as `bmo/todo_approve` with `unapprove` does), `held` with `reason` and, where the hold waits on other items, `waitsFor` (docs/api.md, Items, "What a hold waits for"), which an item standing held also takes, `dropped`, or `merged` with `mergedInto`, a `mergedInto` alone moving it to `merged`; `title`, and `brief` where
   an item raised before the three texts carries one (its `background`, `goal` and `conversation` are a rewrite's,
   never a change's, and the entry says so when asked for them);
   `place`, `top` or `bottom`, first or last among the unfinished items of its queue and priority, read from the

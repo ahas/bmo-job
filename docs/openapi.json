@@ -427,6 +427,80 @@
         ],
         "type": "object"
       },
+      "HoldUntil": {
+        "description": "The moment of another item a hold waits on.",
+        "oneOf": [
+          {
+            "const": "done",
+            "description": "The item moves to `done`.",
+            "type": "string"
+          },
+          {
+            "const": "live",
+            "description": "The item is `done` and no entry of its close record stands: nothing of its work waits to go live.",
+            "type": "string"
+          }
+        ]
+      },
+      "HoldWait": {
+        "description": "One item a hold waits on: the moment waited for, and how and when the wait ended once it has.",
+        "properties": {
+          "endedAt": {
+            "default": null,
+            "description": "When the wait ended, epoch milliseconds; null while it waits.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "item": {
+            "description": "The item waited on.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WaitOutcome"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "How the wait ended; null while it waits."
+          },
+          "until": {
+            "$ref": "#/components/schemas/HoldUntil"
+          }
+        },
+        "required": [
+          "item",
+          "until",
+          "outcome",
+          "endedAt"
+        ],
+        "type": "object"
+      },
+      "HoldWaitGiven": {
+        "additionalProperties": false,
+        "description": "One item a hold is to wait on, as a change gives it.",
+        "properties": {
+          "item": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "until": {
+            "$ref": "#/components/schemas/HoldUntil"
+          }
+        },
+        "required": [
+          "item",
+          "until"
+        ],
+        "type": "object"
+      },
       "Item": {
         "description": "One piece of work. States and moves: draft to open (an approval of the kind approval), open or held to draft (the approval withdrawn), open to leased (a lease), leased to open (the lease given back or run out), open or leased to held and held to open, leased to done, and any state but done, dropped and merged to dropped or merged.",
         "properties": {
@@ -746,6 +820,16 @@
               "string",
               "null"
             ]
+          },
+          "waitsFor": {
+            "description": "What the hold waits for: taken with a move to held, or on an item standing held, where it replaces what the\nhold waited for; an empty list waits on no item.",
+            "items": {
+              "$ref": "#/components/schemas/HoldWaitGiven"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           }
         },
         "type": "object"
@@ -782,12 +866,21 @@
           "reason": {
             "description": "The reason the change that held it carried.",
             "type": "string"
+          },
+          "waitsFor": {
+            "default": [],
+            "description": "What the hold waits for, each item and the moment it waits on; empty where it waits on no item (docs/api.md,\nItems, \"What a hold waits for\").",
+            "items": {
+              "$ref": "#/components/schemas/HoldWait"
+            },
+            "type": "array"
           }
         },
         "required": [
           "reason",
           "callerName",
-          "at"
+          "at",
+          "waitsFor"
         ],
         "type": "object"
       },
@@ -2715,6 +2808,21 @@
           "failing"
         ],
         "type": "string"
+      },
+      "WaitOutcome": {
+        "description": "How a wait of a hold ended.",
+        "oneOf": [
+          {
+            "const": "met",
+            "description": "The item reached the moment waited on.",
+            "type": "string"
+          },
+          {
+            "const": "unreachable",
+            "description": "The item ended `dropped` or `merged`, so the moment waited on cannot come.",
+            "type": "string"
+          }
+        ]
       }
     },
     "securitySchemes": {
@@ -5362,6 +5470,7 @@
     "item.created",
     "item.changed",
     "item.deleted",
+    "item.wait-ended",
     "note.created",
     "note.deleted",
     "report.created",
@@ -5703,6 +5812,16 @@
           "title": {
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "waitsFor": {
+            "description": "What the hold waits for: taken with a move to held, or on an item standing held, where it replaces what the\nhold waited for; an empty list waits on no item.",
+            "items": {
+              "$ref": "#/components/schemas/HoldWaitGiven"
+            },
+            "type": [
+              "array",
               "null"
             ]
           }

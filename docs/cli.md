@@ -557,7 +557,7 @@ queue, its holds and its leases」). They reach the job service as the item's ve
 | `lease list [--holder <name>] [--queue <name>]` | The leases standing now, a line each |
 | `lease show <lease>` | One lease and what of its item it holds fixed |
 | `lease remove <lease>` | Breaks the lease: its item is open again, and the holder's run is not stopped |
-| `job set <item> [--state open\|draft\|held\|dropped\|merged] [--reason <words>] [--merged-into <item>] [--title <words>] [--brief <words>] [--top\|--bottom\|--position <n>] [--priority <n>] [--notices-off <words>\|--notices-on]` | Changes one item as `bmo/todo_set` does beyond its labels, `--state draft` withdrawing its approval (docs/api.md, "Approvals"); `--label` and `--unset` named too are merged after |
+| `job set <item> [--state open\|draft\|held\|dropped\|merged] [--reason <words>] [--waits-for <item>:done\|live]… [--merged-into <item>] [--title <words>] [--brief <words>] [--top\|--bottom\|--position <n>] [--priority <n>] [--notices-off <words>\|--notices-on]` | Changes one item as `bmo/todo_set` does beyond its labels, `--state draft` withdrawing its approval (docs/api.md, "Approvals"); `--label` and `--unset` named too are merged after |
 | `job note remove <item> <note>` | Takes one note of the item back |
 
 - **A reading is anyone's.** `queue list`, `queue show`, `lease list` and `lease show` read from any shell.

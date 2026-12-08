@@ -10,6 +10,8 @@ wire_enum! {
     ItemCreated = "item.created",
     ItemChanged = "item.changed",
     ItemDeleted = "item.deleted",
+    /// Every item a held item's hold waits on has reached its moment or can no longer reach it.
+    ItemWaitEnded = "item.wait-ended",
     NoteCreated = "note.created",
     NoteDeleted = "note.deleted",
     ReportCreated = "report.created",

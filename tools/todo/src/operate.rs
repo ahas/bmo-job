@@ -7,7 +7,7 @@
 use serde::Deserialize;
 use serde_json::Value;
 
-use tool_call::item_changes::{self, Change, Place};
+use tool_call::item_changes::{self, Change, Place, Wait};
 use tool_call::{Answer, Handed, Refused, Service, item_named, leases, queues, turn_agent};
 
 /// The entries this module answers, as the manifest declares them.
@@ -76,6 +76,8 @@ pub struct ItemArgs {
   #[serde(default)]
   pub reason: Option<String>,
   #[serde(default)]
+  pub waits_for: Option<Vec<Wait>>,
+  #[serde(default)]
   pub merged_into: Option<i64>,
   #[serde(default)]
   pub title: Option<String>,
@@ -99,6 +101,7 @@ impl ItemArgs {
     Ok(Change {
       state: self.state,
       reason: self.reason,
+      waits_for: self.waits_for,
       merged_into: self.merged_into,
       title: self.title,
       brief: self.brief,

@@ -293,6 +293,7 @@ async fn show(service: &Service, arguments: &Value, handed: &Handed, reader: Rea
   if !facts.is_empty() {
     lines.push(facts.join(" · "));
   }
+  lines.extend(tool_call::item_changes::hold_lines(&item));
   // The item's own words come first, whole, before anything it gathered.
   lines.extend(texts_lines(&item));
 

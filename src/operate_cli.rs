@@ -8,7 +8,7 @@ use std::process::ExitCode;
 
 use clap::Subcommand;
 use serde_json::Value;
-use tool_call::item_changes::{self, Change, Place};
+use tool_call::item_changes::{self, Change, Place, Wait};
 use tool_call::{Refused, Service, leases, operator, queues};
 
 use crate::todo_cli;
@@ -109,6 +109,9 @@ pub struct ItemFlags {
   /// Why the item is held.
   #[arg(long, value_name = "words", allow_hyphen_values = true)]
   pub reason: Option<String>,
+  /// An item the hold waits on and the moment of it, `<item>:done` or `<item>:live`; given again for each item.
+  #[arg(long = "waits-for", value_name = "item:until")]
+  pub waits_for: Vec<String>,
   /// The item it is merged into.
   #[arg(long = "merged-into", value_name = "item")]
   pub merged_into: Option<String>,
@@ -149,6 +152,7 @@ impl ItemFlags {
       ),
       None => None,
     };
+    let waits_for = self.waits_for.iter().map(|said| waited(said)).collect::<Result<Vec<_>, _>>()?;
     let place = match (self.top, self.bottom) {
       (true, _) => Some(Place::Top),
       (_, true) => Some(Place::Bottom),
@@ -158,6 +162,7 @@ impl ItemFlags {
     Ok(Change {
       state: self.state.clone(),
       reason: self.reason.clone(),
+      waits_for: (!waits_for.is_empty()).then_some(waits_for),
       merged_into,
       title: self.title.clone(),
       brief: self.brief.clone(),
@@ -168,6 +173,19 @@ impl ItemFlags {
       notices_on: self.notices_on,
     })
   }
+}
+
+// One `--waits-for` value, `<item>:<until>`.
+fn waited(said: &str) -> Result<Wait, Refused> {
+  said
+    .split_once(':')
+    .and_then(|(item, until)| {
+      Some(Wait {
+        item: numbered(item)?,
+        until: until.trim().to_owned(),
+      })
+    })
+    .ok_or_else(|| Refused::unanswered(format!("--waits-for {said:?} is not <item>:done or <item>:live")))
 }
 
 fn numbered(said: &str) -> Option<i64> {

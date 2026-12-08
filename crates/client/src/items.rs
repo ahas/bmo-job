@@ -87,6 +87,53 @@ pub struct ItemHold {
   pub caller_name: Option<String>,
   /// Epoch milliseconds.
   pub at: i64,
+  /// What the hold waits for, each item and the moment it waits on; empty where it waits on no item (docs/api.md,
+  /// Items, "What a hold waits for").
+  #[serde(default)]
+  pub waits_for: Vec<HoldWait>,
+}
+
+wire_enum! {
+  /// The moment of another item a hold waits on.
+  HoldUntil {
+    /// The item moves to `done`.
+    Done = "done",
+    /// The item is `done` and no entry of its close record stands: nothing of its work waits to go live.
+    Live = "live",
+  }
+}
+
+wire_enum! {
+  /// How a wait of a hold ended.
+  WaitOutcome {
+    /// The item reached the moment waited on.
+    Met = "met",
+    /// The item ended `dropped` or `merged`, so the moment waited on cannot come.
+    Unreachable = "unreachable",
+  }
+}
+
+/// One item a hold waits on: the moment waited for, and how and when the wait ended once it has.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct HoldWait {
+  /// The item waited on.
+  pub item: i64,
+  pub until: HoldUntil,
+  /// How the wait ended; null while it waits.
+  #[serde(default)]
+  pub outcome: Option<WaitOutcome>,
+  /// When the wait ended, epoch milliseconds; null while it waits.
+  #[serde(default)]
+  pub ended_at: Option<i64>,
+}
+
+/// One item a hold is to wait on, as a change gives it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct HoldWaitGiven {
+  pub item: i64,
+  pub until: HoldUntil,
 }
 
 /// Why notices of an item are switched off, kept until a change switches them on again.
@@ -352,6 +399,10 @@ pub struct ItemChange {
   /// Why the item is held: required with a state that moves it to held, and taken with nothing else.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub reason: Option<String>,
+  /// What the hold waits for: taken with a move to held, or on an item standing held, where it replaces what the
+  /// hold waited for; an empty list waits on no item.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub waits_for: Option<Vec<HoldWaitGiven>>,
   /// Switches notices of the item off with a reason, or on again with null.
   #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
   pub notices_off: Option<Option<NoticesOffGiven>>,

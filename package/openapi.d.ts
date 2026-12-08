@@ -659,6 +659,34 @@ export interface components {
              */
             until: number | null;
         };
+        /** @description The moment of another item a hold waits on. */
+        HoldUntil: "done" | "live";
+        /** @description One item a hold waits on: the moment waited for, and how and when the wait ended once it has. */
+        HoldWait: {
+            /**
+             * Format: int64
+             * @description When the wait ended, epoch milliseconds; null while it waits.
+             * @default null
+             */
+            endedAt: number | null;
+            /**
+             * Format: int64
+             * @description The item waited on.
+             */
+            item: number;
+            /**
+             * @description How the wait ended; null while it waits.
+             * @default null
+             */
+            outcome: components["schemas"]["WaitOutcome"] | null;
+            until: components["schemas"]["HoldUntil"];
+        };
+        /** @description One item a hold is to wait on, as a change gives it. */
+        HoldWaitGiven: {
+            /** Format: int64 */
+            item: number;
+            until: components["schemas"]["HoldUntil"];
+        };
         /** @description One piece of work. States and moves: draft to open (an approval of the kind approval), open or held to draft (the approval withdrawn), open to leased (a lease), leased to open (the lease given back or run out), open or leased to held and held to open, leased to done, and any state but done, dropped and merged to dropped or merged. */
         Item: {
             /**
@@ -788,6 +816,11 @@ export interface components {
             scope?: string | null;
             state?: components["schemas"]["ItemState"] | null;
             title?: string | null;
+            /**
+             * @description What the hold waits for: taken with a move to held, or on an item standing held, where it replaces what the
+             *     hold waited for; an empty list waits on no item.
+             */
+            waitsFor?: components["schemas"]["HoldWaitGiven"][] | null;
         };
         /**
          * @description An item field a lease may hold fixed.
@@ -805,6 +838,12 @@ export interface components {
             callerName: string | null;
             /** @description The reason the change that held it carried. */
             reason: string;
+            /**
+             * @description What the hold waits for, each item and the moment it waits on; empty where it waits on no item (docs/api.md,
+             *     Items, "What a hold waits for").
+             * @default []
+             */
+            waitsFor: components["schemas"]["HoldWait"][];
         };
         /** @description One page of a list, and whether anything stands past its last member. */
         ItemPage: {
@@ -1578,6 +1617,8 @@ export interface components {
          * @enum {string}
          */
         SubscriptionState: "active" | "paused" | "failing";
+        /** @description How a wait of a hold ended. */
+        WaitOutcome: "met" | "unreachable";
     };
     responses: {
         /** @description a failure, in the common error shape */

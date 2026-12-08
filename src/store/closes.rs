@@ -6,6 +6,7 @@
 use bmo_job_client::{Close, CloseMove, ClosePhase, Code, EventKind, ItemEvent};
 
 use super::events::emit;
+use super::hold_waits::settle_waits_on;
 use super::items::{item_at, item_keys, save_item};
 use super::{Store, Tx};
 use crate::access::Caller;
@@ -231,6 +232,7 @@ pub(crate) async fn moved(
     changed_by: caller.name.clone(),
   };
   emit(tx, now, EventKind::ItemChanged.as_str(), &told, &item_keys(&stood)).await?;
+  settle_waits_on(tx, now, &told.item).await?;
   Ok(record)
 }
 

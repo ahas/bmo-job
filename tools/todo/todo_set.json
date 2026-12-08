@@ -62,6 +62,36 @@
       ],
       "description": "Why it is held, with state held."
     },
+    "waitsFor": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "item",
+          "until"
+        ],
+        "properties": {
+          "item": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The item waited on."
+          },
+          "until": {
+            "type": "string",
+            "enum": [
+              "done",
+              "live"
+            ],
+            "description": "done: it moves to done. live: it is done and nothing of its work waits to go live."
+          }
+        }
+      },
+      "description": "What the hold waits for, with state held or on an item standing held, replacing what it waited for; [] waits on no item. Its orderer is told the moment every wait ends."
+    },
     "mergedInto": {
       "type": [
         "integer",

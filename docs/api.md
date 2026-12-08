@@ -114,7 +114,7 @@ asked for it and who is to take it, the caller's scope and labels, its approvals
 | `raisedBy` | The item it was raised from, or null (below) |
 | `account` | The account whose person the work is for, fixed when it is raised, or null for the platform's own work (Access) |
 | `leaseId` | The lease standing on it, or null |
-| `hold` | Why it is held, while it is: `reason`, `callerName` and `at`, or null (below) |
+| `hold` | Why it is held, while it is: `reason`, `callerName`, `at` and `waitsFor`, or null (below) |
 | `noticesOff` | Why notices of it are switched off, while they are: `reason`, `callerName` and `at`, or null (below) |
 | `createdAt`, `changedAt`, `endedAt` | When it was raised, last changed, and reached `done`, `dropped` or `merged` |
 
@@ -238,6 +238,24 @@ asked for it and who is to take it, the caller's scope and labels, its approvals
 - **The same change writes the held report.** The move writes a report of the kind `held` whose `body` is the
   reason (Reports), its `actorName` the caller the token names, or `bmo-job` for the shared token, which names
   none. The report is told as `report.created` before the item's `item.changed`.
+
+### What a hold waits for
+
+- **A hold may wait on other items.** A change that moves an item to `held`, or a change of an item standing held,
+  may carry `waitsFor`, a list of `{"item", "until"}`: the item waited on and the moment of it, `done` (the item
+  moves to `done`) or `live` (the item is `done` and its close record is empty, so nothing of its work waits to go
+  live). On an item standing held it replaces what the hold waited for, and an empty list waits on no item. A
+  `waitsFor` on any other change is answered 400 `bad-request`; one naming the item itself, or an item twice, 400
+  `bad-request`; one naming no item 422 `unknown-item`; and one whose moment has come already, or can no longer
+  come, 409 `conflict`, its `next` saying to go on with the work or wait on what still stands.
+- **The hold keeps each wait** under `hold.waitsFor`: `item`, `until`, and `outcome` and `endedAt` once it ends,
+  null before. `met` is the moment reached; `unreachable` is the item ended `dropped` or `merged`, so the moment
+  will never come. A move out of `held` clears the hold and its waits with it.
+- **A wait ends in the change that brings its moment,** in the same transaction: the move of the waited item to
+  `done`, `dropped` or `merged`, and the move of its closes that takes the last entry off its record. No pass
+  looks for it. Each held item a change ends a wait of is told as `item.changed`, `changedBy` `bmo-job`, and one
+  whose every wait has now ended is told as `item.wait-ended` beside it, its data the same: that event is the
+  moment its holder goes on, and the service moves nothing of the held item itself.
 
 ### Notices switched off
 
@@ -736,6 +754,7 @@ with the events still to come; a page asked with none starts at the oldest the w
 | Kind | When |
 |---|---|
 | `item.created`, `item.changed`, `item.deleted` | An item raised, changed in any field or state, or let go with its scope; the first two carry `previousState` and `changedBy` (above) |
+| `item.wait-ended` | Every wait of a held item's hold has ended (Items, "What a hold waits for"); the data is the held item as `item.changed` carries it |
 | `note.created`, `note.deleted` | A note appended or taken back |
 | `report.created` | A report appended, or written by a move to `held` |
 | `review.created` | An entry appended to an item's review |

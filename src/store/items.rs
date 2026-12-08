@@ -10,6 +10,7 @@ use sqlx::sqlite::SqliteRow;
 use sqlx::{QueryBuilder, Row, Sqlite};
 
 use super::events::{EventKeys, emit};
+use super::hold_waits::{settle_waits_on, waits_given};
 use super::label_values::refuse_unknown_label_values;
 use super::leases::{end_standing_lease, held_lease_item, leased_withdrawal, refuse_frozen_change};
 use super::queues::ensure_queue;
@@ -23,8 +24,8 @@ use crate::refusal::Refusal;
 
 const ITEM_COLUMNS: &str = "id, title, brief, background, goal, conversation, state, queue_name, position, \
   priority, assignee_name, requester_name, scope, labels, approvals, close_record, merged_into, raised_by, \
-  account, lease_id, created_at, changed_at, ended_at, hold_reason, hold_caller_name, hold_at, notices_off_reason, \
-  notices_off_caller_name, notices_off_at, \
+  account, lease_id, created_at, changed_at, ended_at, hold_reason, hold_caller_name, hold_at, hold_waits, \
+  notices_off_reason, notices_off_caller_name, notices_off_at, \
   (SELECT COUNT(*) FROM reviews WHERE reviews.item_id = items.id AND reviews.kind = 'rejection') AS rejections";
 
 /// An approval as the store holds it. One held with no kind, such as one imported, reads as an approval of no
@@ -60,15 +61,17 @@ fn approvals_from(text: &str) -> Result<Vec<Approval>, Refusal> {
   )
 }
 
-/// An item's hold as its columns keep it: a reason and a time where it is held.
+/// An item's hold as its columns keep it: a reason and a time where it is held, and what it waits for.
 fn hold_from(row: &SqliteRow) -> Result<Option<ItemHold>, Refusal> {
   let reason: Option<String> = row.try_get("hold_reason")?;
   let caller_name: Option<String> = row.try_get("hold_caller_name")?;
   let at: Option<i64> = row.try_get("hold_at")?;
+  let waits_for = from_json(row.try_get::<&str, _>("hold_waits")?)?;
   Ok(reason.zip(at).map(|(reason, at)| ItemHold {
     reason,
     caller_name,
     at,
+    waits_for,
   }))
 }
 
@@ -140,7 +143,7 @@ pub(crate) async fn save_item(tx: &mut Tx, item: &Item) -> Result<(), Refusal> {
      assignee_name = $10, requester_name = $11, scope = $12, labels = $13, approvals = $14, \
      merged_into = $15, lease_id = $16, changed_at = $17, ended_at = $18, hold_reason = $19, \
      hold_caller_name = $20, hold_at = $21, notices_off_reason = $22, notices_off_caller_name = $23, \
-     notices_off_at = $24, close_record = $25 WHERE id = $26",
+     notices_off_at = $24, close_record = $25, hold_waits = $26 WHERE id = $27",
   )
   .bind(&item.title)
   .bind(&item.brief)
@@ -167,6 +170,7 @@ pub(crate) async fn save_item(tx: &mut Tx, item: &Item) -> Result<(), Refusal> {
   .bind(item.notices_off.as_ref().and_then(|off| off.caller_name.as_ref()))
   .bind(item.notices_off.as_ref().map(|off| off.at))
   .bind(to_json(&item.close_record))
+  .bind(to_json(item.hold.as_ref().map_or(&[][..], |hold| &hold.waits_for[..])))
   .bind(item.id)
   .execute(&mut **tx)
   .await?;
@@ -734,6 +738,28 @@ impl Store {
       }
       (false, None) => None,
     };
+    // What the hold waits for goes with the move to held, or replaces what an item standing held waits for
+    // (docs/api.md, Items, "What a hold waits for").
+    let stays_held = item.state == ItemState::Held && target.is_none_or(|target| target == ItemState::Held);
+    let waits = match change.waits_for {
+      Some(given) if holding || (stays_held && item.hold.is_some()) => {
+        Some(waits_given(&mut tx, item.id, given).await?)
+      }
+      Some(_) if stays_held => {
+        return Err(
+          Refusal::bad_request(
+            "The item is held with no reason kept, so its hold has nowhere to keep a wait.",
+          )
+          .next("Open it, then hold it again with reason and waitsFor."),
+        );
+      }
+      Some(_) => {
+        return Err(Refusal::bad_request(
+          "A waitsFor goes with a change that moves the item to held, or with one of an item standing held.",
+        ));
+      }
+      None => None,
+    };
     if let Some(target) = target
       && target != item.state
     {
@@ -808,12 +834,16 @@ impl Store {
         reason,
         caller_name: caller.name.clone(),
         at: now,
+        waits_for: waits.unwrap_or_default(),
       });
+    } else if let (Some(waits), Some(hold)) = (waits, item.hold.as_mut()) {
+      hold.waits_for = waits;
     }
 
     item.changed_at = now;
     save_item(&mut tx, &item).await?;
     told_changed(&mut tx, now, &item, previous, caller.name.as_deref()).await?;
+    settle_waits_on(&mut tx, now, &item).await?;
     self.commit(tx).await?;
 
     // The work a lease stood for runs on to its end, unless this change is its close (docs/api.md, Items, "While

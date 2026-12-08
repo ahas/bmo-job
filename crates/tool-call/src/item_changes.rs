@@ -42,12 +42,21 @@ impl Place {
   }
 }
 
+/// One item a hold is to wait on, and the moment of it: `done`, or `live`, done with nothing left to go live.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
+pub struct Wait {
+  pub item: i64,
+  pub until: String,
+}
+
 /// What a change of one item names beyond its labels, each where given.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Change {
   pub state: Option<String>,
   /// Why it is held, with a move to `held`.
   pub reason: Option<String>,
+  /// What the hold waits for, with a move to `held` or on an item standing held; empty waits on no item.
+  pub waits_for: Option<Vec<Wait>>,
   pub merged_into: Option<i64>,
   pub title: Option<String>,
   pub brief: Option<String>,
@@ -103,6 +112,15 @@ impl Change {
 
     if let Some(reason) = &self.reason {
       body.insert("reason".to_owned(), json!(reason));
+    }
+
+    if let Some(waits) = &self.waits_for {
+      let waits: Vec<Value> = waits
+        .iter()
+        .map(|wait| json!({ "item": wait.item, "until": wait.until.trim() }))
+        .collect();
+
+      body.insert("waitsFor".to_owned(), Value::Array(waits));
     }
 
     if let Some(into) = self.merged_into {
@@ -228,9 +246,7 @@ pub fn item_lines(item: &Value) -> Vec<String> {
   let mut lines = vec![line];
   let said = |key: &str| item.get(key).and_then(|kept| kept.get("reason")).and_then(Value::as_str);
 
-  if let Some(reason) = said("hold") {
-    lines.push(format!("held: {reason}"));
-  }
+  lines.extend(hold_lines(item));
 
   if let Some(reason) = said("noticesOff") {
     lines.push(format!("notices off: {reason}"));
@@ -242,6 +258,39 @@ pub fn item_lines(item: &Value) -> Vec<String> {
        lease."
         .to_owned(),
     );
+  }
+
+  lines
+}
+
+/// Why an item is held and what its hold waits for, where it is held: `held: <reason>`, then `waits for:` and each
+/// item waited on with its moment and how the wait stands.
+pub fn hold_lines(item: &Value) -> Vec<String> {
+  let Some(hold) = item.get("hold").filter(|hold| hold.is_object()) else {
+    return Vec::new();
+  };
+  let mut lines = Vec::new();
+
+  if let Some(reason) = hold.get("reason").and_then(Value::as_str) {
+    lines.push(format!("held: {reason}"));
+  }
+
+  let waits: Vec<String> = hold
+    .get("waitsFor")
+    .and_then(Value::as_array)
+    .into_iter()
+    .flatten()
+    .map(|wait| {
+      let item = wait.get("item").and_then(Value::as_i64).unwrap_or(0);
+      let until = wait.get("until").and_then(Value::as_str).unwrap_or_default();
+      let outcome = wait.get("outcome").and_then(Value::as_str).unwrap_or("waiting");
+
+      format!("#{item} {until} ({outcome})")
+    })
+    .collect();
+
+  if !waits.is_empty() {
+    lines.push(format!("waits for: {}", waits.join(" · ")));
   }
 
   lines

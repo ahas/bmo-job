@@ -136,6 +136,11 @@ These change one item, named by `item`, where the person the session acts for ma
 
 - `state`: `held` with `reason` (a sentence), `open` to release it, `draft` to withdraw its approval, `dropped`
   to close it, `merged` with `mergedInto`. `done` is refused: an item closes by its final report and its orderer's review.
+- `waitsFor`: what the hold waits for, a list of `{"item": <number>, "until": "done" | "live"}`, with `held` or on an
+  item standing held, replacing what it waited for. `done` is the item moving to done; `live` is it done with
+  nothing of its work left to go live. Name it whenever the hold waits on another item: the job service ends each
+  wait in the change that brings it, and the item's orderer is told the moment every wait has ended. A moment that
+  has come already is refused: go on with the work instead.
 - `mergedInto`: the item's number it is folded into; alone it moves the item to `merged`.
 - `title`, `brief`: replaced as given.
 - `place`: `top` or `bottom`, first or last among the unfinished items of its queue and priority; or `position`, a
@@ -146,6 +151,7 @@ Labels named in the same call are merged after the change. Approving is `bmo/tod
 
 ```
 bmo use bmo/todo_set --json '{"item": "<id>", "state": "held", "reason": "<why it waits>"}'
+bmo use bmo/todo_set --json '{"item": "<id>", "state": "held", "reason": "<why it waits>", "waitsFor": [{"item": <other id>, "until": "live"}]}'
 bmo use bmo/todo_set --json '{"item": "<id>", "state": "open"}'
 bmo use bmo/todo_set --json '{"item": "<id>", "mergedInto": <other id>}'
 bmo use bmo/todo_set --json '{"item": "<id>", "place": "top"}'
@@ -154,7 +160,8 @@ bmo use bmo/todo_set --json '{"item": "<id>", "noticesOff": "<why>"}'
 ```
 
 The answer is the item as it now stands: `#<id> [<state>] <title> · queue <q> · priority <n> · position <n>`, a
-`held:` and a `notices off:` line where they stand, and, where a job had leased it, a line saying the job is not
+`held:`, a `waits for:` (each `#<id> <until> (<waiting, met or unreachable>)`) and a `notices off:` line where they
+stand, and, where a job had leased it, a line saying the job is not
 stopped and its run goes on to its end.
 
 ## bmo/todo_note_remove

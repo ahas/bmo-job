@@ -6,7 +6,10 @@ use bmo_job::{Clock, Store};
 
 const SCHEMA: &str = include_str!("../src/store/schema.sql");
 
-/// The steps from the baseline, version 9, to the current version, 18.
+/// The version the steps bring a store to, the current one.
+const CURRENT: i64 = 19;
+
+/// The steps from the baseline, version 9, to the current version.
 const STEPS: &str = concat!(
   include_str!("../src/store/migrate_v9.sql"),
   include_str!("../src/store/migrate_v10.sql"),
@@ -16,7 +19,8 @@ const STEPS: &str = concat!(
   include_str!("../src/store/migrate_v14.sql"),
   include_str!("../src/store/migrate_v15.sql"),
   include_str!("../src/store/migrate_v16.sql"),
-  include_str!("../src/store/migrate_v17.sql")
+  include_str!("../src/store/migrate_v17.sql"),
+  include_str!("../src/store/migrate_v18.sql")
 );
 
 /// The steps as far as version 16, which is where an install stands whose items name no account.
@@ -104,13 +108,13 @@ async fn a_database_with_no_tables_takes_the_baseline_whole_and_every_step() {
   let laid_directory = tempfile::tempdir().expect("a directory");
   let laid_url = format!("sqlite://{}?mode=rwc", laid_directory.path().join("job.db").display());
   let laid = sqlx::SqlitePool::connect(&laid_url).await.expect("the store");
-  sqlx::raw_sql(&format!("{SCHEMA} {STEPS} PRAGMA user_version = 18;"))
+  sqlx::raw_sql(&format!("{SCHEMA} {STEPS} PRAGMA user_version = {CURRENT};"))
     .execute(&laid)
     .await
     .expect("the schema");
 
   assert_eq!(shape(&opened).await, shape(&laid).await);
-  assert_eq!(shape(&opened).await.0, 18);
+  assert_eq!(shape(&opened).await.0, CURRENT);
 }
 
 /// An install at version 14, whose items hold their words in one brief, takes the step for the three texts and
@@ -137,7 +141,7 @@ async fn an_install_at_version_14_takes_the_three_texts_and_keeps_its_briefs() {
   drop(Store::open(&url, Clock::manual(0)).await.expect("the store opens"));
   let pool = sqlx::SqlitePool::connect(&url).await.expect("the store");
 
-  assert_eq!(shape(&pool).await.0, 18, "the steps are taken");
+  assert_eq!(shape(&pool).await.0, CURRENT, "the steps are taken");
   let stood: (String, Option<String>, Option<String>, String, Option<i64>) = sqlx::query_as(
     "SELECT brief, background, goal, conversation, account FROM items WHERE title = 'Written before'",
   )
@@ -348,7 +352,7 @@ async fn an_install_at_version_15_keeps_its_questions_naming_no_account() {
   drop(Store::open(&url, Clock::manual(0)).await.expect("the store opens"));
   let pool = sqlx::SqlitePool::connect(&url).await.expect("the store");
 
-  assert_eq!(shape(&pool).await.0, 18, "the steps are taken");
+  assert_eq!(shape(&pool).await.0, CURRENT, "the steps are taken");
   let stood: (String, Option<String>) =
     sqlx::query_as("SELECT text, addressee_account FROM questions WHERE asker_name = 'asker'")
       .fetch_one(&pool)
@@ -415,7 +419,7 @@ async fn an_install_at_version_16_gives_its_items_the_accounts_their_records_nam
   drop(Store::open(&url, Clock::manual(0)).await.expect("the store opens"));
   let pool = sqlx::SqlitePool::connect(&url).await.expect("the store");
 
-  assert_eq!(shape(&pool).await.0, 18, "the steps are taken");
+  assert_eq!(shape(&pool).await.0, CURRENT, "the steps are taken");
   let accounts: Vec<(i64, Option<i64>)> = sqlx::query_as("SELECT id, account FROM items ORDER BY id")
     .fetch_all(&pool)
     .await
@@ -524,7 +528,7 @@ async fn an_install_at_version_16_puts_the_queues_reason_on_its_items_standing_i
   drop(Store::open(&url, Clock::manual(0)).await.expect("the store opens"));
   let pool = sqlx::SqlitePool::connect(&url).await.expect("the store");
 
-  assert_eq!(shape(&pool).await.0, 18, "the steps are taken");
+  assert_eq!(shape(&pool).await.0, CURRENT, "the steps are taken");
   let reasons: Vec<(String, String)> = sqlx::query_as(
     r#"SELECT title, COALESCE(json_extract(labels, '$."wait-reason"'), '') FROM items ORDER BY position"#,
   )

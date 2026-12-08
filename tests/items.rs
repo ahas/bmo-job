@@ -776,6 +776,7 @@ async fn a_hold_carries_its_reason_which_the_item_keeps_and_writes_as_its_held_r
     reason: "waits on the vendor's answer".to_owned(),
     caller_name: Some(CALLER.to_owned()),
     at: START + 5,
+    waits_for: vec![],
   };
   assert_eq!((held.state, held.hold.as_ref()), (ItemState::Held, Some(&hold)));
   assert_eq!(caller.item(item.id).await.expect("read").hold.as_ref(), Some(&hold));
