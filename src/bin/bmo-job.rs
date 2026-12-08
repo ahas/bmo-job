@@ -330,12 +330,18 @@ fn numbered(said: &str) -> Option<i64> {
   said.trim().trim_start_matches('#').parse().ok()
 }
 
-// Who the run writes as: the name given, else the run's agent, else the shell's user.
-fn writer(named: Option<String>) -> String {
+// Who the run writes as: the name given, else the run's agent, else the shell's user. Where none of them names
+// anybody it is refused, naming all three.
+fn writer(named: Option<String>) -> Result<String, String> {
+  let set = |name: &str| std::env::var(name).ok().filter(|value| !value.trim().is_empty());
+
   named
-    .or_else(|| std::env::var("BMO_TURN_AGENT").ok())
-    .or_else(|| std::env::var("USER").ok())
-    .unwrap_or_default()
+    .filter(|name| !name.trim().is_empty())
+    .or_else(|| set("BMO_TURN_AGENT"))
+    .or_else(|| set("USER"))
+    .ok_or_else(|| {
+      "nobody is named as the writer: no --by, and neither BMO_TURN_AGENT nor USER is set".to_owned()
+    })
 }
 
 // What the run was told to stop by: the signals a run and its pane are ended with, heard from this call on.
@@ -453,8 +459,13 @@ fn told(
 
 async fn closed(args: JobCloseArgs, todo: Option<i64>) -> u8 {
   let stop = stop_heard();
-  let root = std::env::current_dir().unwrap_or_default();
-  let data_root = data_root();
+  let (root, data_root) = match working_directory().and_then(|root| Ok((root, data_root()?))) {
+    Ok(found) => found,
+    Err(why) => {
+      eprintln!("job-close: refused — {why}");
+      return 1;
+    }
+  };
   let repository = job_close::repository_of(&root);
   let item = close_item(todo);
   let runtime = tokio::runtime::Handle::current();
@@ -506,15 +517,17 @@ async fn standing_of(item: Option<&(JobClient, i64, bool)>, stop: &dyn Fn() -> S
 
 async fn closed_checkouts(args: JobCloseArgs, todo: Option<i64>, paths: Vec<PathBuf>) -> u8 {
   let stop = stop_heard();
-  let from = std::env::current_dir().unwrap_or_default();
-  let roots = match job_close::checkout_roots(&from, &paths) {
-    Ok(roots) => roots,
+  let found = working_directory().and_then(|from| {
+    let roots = job_close::checkout_roots(&from, &paths)?;
+    Ok((from, roots, data_root()?))
+  });
+  let (from, roots, data_root) = match found {
+    Ok(found) => found,
     Err(why) => {
       eprintln!("job-close: refused — {why}");
       return 1;
     }
   };
-  let data_root = data_root();
   let item = close_item(todo);
   let runtime = tokio::runtime::Handle::current();
   let written = item.clone();
@@ -854,7 +867,7 @@ async fn job_ask(
     return ExitCode::FAILURE;
   }
 
-  let reached = todo_cli::client().and_then(|client| Ok((client, Receiver::of_process(&data_root())?)));
+  let reached = todo_cli::client().and_then(|client| Ok((client, Receiver::of_process(&data_root()?)?)));
   let (client, receiver) = match reached {
     Ok(reached) => reached,
     Err(why) => {
@@ -890,7 +903,13 @@ async fn job_ask(
         options,
         recommend,
         why: why.unwrap_or_default(),
-        by: std::env::var("BMO_RUN_NAME").unwrap_or_else(|_| writer(None)),
+        by: match std::env::var("BMO_RUN_NAME").or_else(|_| writer(None)) {
+          Ok(by) => by,
+          Err(why) => {
+            eprintln!("ask: {why}");
+            return ExitCode::FAILURE;
+          }
+        },
       };
 
       job_ask::ask(&client, &receiver, &asked, stop).await
@@ -1073,7 +1092,10 @@ async fn main() -> ExitCode {
         report,
         unfinished,
         by,
-      } => ended(job_account(item, report, unfinished, writer(by)).await),
+      } => ended(match writer(by) {
+        Ok(by) => job_account(item, report, unfinished, by).await,
+        Err(why) => Err(why),
+      }),
       JobVerb::Add {
         title,
         goal,
@@ -1082,19 +1104,22 @@ async fn main() -> ExitCode {
         raised_by,
         repositories,
         by,
-      } => {
-        let args = AddArgs {
-          title: title.unwrap_or_default(),
-          goal: goal.unwrap_or_default(),
-          background,
-          raised_by: None,
-          repositories,
-          from_todo,
-          by: writer(by),
-        };
+      } => ended(match writer(by) {
+        Ok(by) => {
+          let args = AddArgs {
+            title: title.unwrap_or_default(),
+            goal: goal.unwrap_or_default(),
+            background,
+            raised_by: None,
+            repositories,
+            from_todo,
+            by,
+          };
 
-        ended(job_add(args, raised_by).await)
-      }
+          job_add(args, raised_by).await
+        }
+        Err(why) => Err(why),
+      }),
       JobVerb::Set {
         items,
         waiting,
@@ -1110,7 +1135,7 @@ async fn main() -> ExitCode {
           let args = StopHereArgs {
             item,
             report,
-            by: writer(by),
+            by: writer(by)?,
           };
 
           for line in todo_cli::stop_here(&client, &args).await? {
@@ -1196,7 +1221,10 @@ async fn main() -> ExitCode {
         .to_owned()
     })),
     Verb::Serve => ended(match Settings::load(&Settings::place()) {
-      Ok(settings) => bmo_job::serve(settings, PlatformMode::read(&data_root())).await,
+      Ok(settings) => match data_root() {
+        Ok(data_root) => bmo_job::serve(settings, PlatformMode::read(&data_root)).await,
+        Err(why) => Err(why),
+      },
       Err(why) => Err(why),
     }),
     Verb::Mcp {
@@ -1235,28 +1263,30 @@ async fn main() -> ExitCode {
       service,
       token_file,
     } => {
-      let env = data_root().join("env");
-      ended(
+      let settled = data_root().and_then(|root| {
+        let env = root.join("env");
+
         bmo_job::settle_settings::settle(
           &settings.unwrap_or_else(|| env.join("bmo-job.toml")),
           &service.unwrap_or_else(|| env.join("web.env")),
           &token_file.unwrap_or_else(|| env.join("web.token")),
         )
-        .map(|settled| {
-          for key in &settled.dropped {
-            println!("settings: took out {key}, which this release no longer reads");
-          }
-          match settled.accounts {
-            Accounts::Stood => println!("accounts: the settings name the account service already"),
-            Accounts::Added => println!("accounts: added"),
-            Accounts::NoService(why) => println!("accounts: no account service to name, {why}"),
-          }
-          match settled.kept {
-            Some(kept) => println!("settings: settled; as they stood they are kept as {}", kept.display()),
-            None => println!("settings: they read as they stand"),
-          }
-        }),
-      )
+      });
+
+      ended(settled.map(|settled| {
+        for key in &settled.dropped {
+          println!("settings: took out {key}, which this release no longer reads");
+        }
+        match settled.accounts {
+          Accounts::Stood => println!("accounts: the settings name the account service already"),
+          Accounts::Added => println!("accounts: added"),
+          Accounts::NoService(why) => println!("accounts: no account service to name, {why}"),
+        }
+        match settled.kept {
+          Some(kept) => println!("settings: settled; as they stood they are kept as {}", kept.display()),
+          None => println!("settings: they read as they stand"),
+        }
+      }))
     }
     Verb::Import {
       export,
@@ -1270,12 +1300,16 @@ async fn main() -> ExitCode {
   }
 }
 
-/// The platform's data root: the one the environment names, else the one under the home directory.
-fn data_root() -> PathBuf {
-  std::env::var_os("BMO_DATA_DIR").map(PathBuf::from).unwrap_or_else(|| {
-    std::env::var_os("HOME")
-      .map(PathBuf::from)
-      .unwrap_or_default()
-      .join(".local/share/bmo/data")
-  })
+/// The platform's data root: the one the environment names, else the platform's default under the home directory.
+/// Where neither variable is set it is refused, naming both.
+fn data_root() -> Result<PathBuf, String> {
+  std::env::var_os("BMO_DATA_DIR")
+    .map(PathBuf::from)
+    .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share/bmo/data")))
+    .ok_or_else(|| "the data root is set nowhere: neither BMO_DATA_DIR nor HOME is set".to_owned())
+}
+
+/// The directory the command runs in, refused where it cannot be read.
+fn working_directory() -> Result<PathBuf, String> {
+  std::env::current_dir().map_err(|why| format!("the working directory cannot be read: {why}"))
 }

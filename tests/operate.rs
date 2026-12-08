@@ -406,3 +406,28 @@ async fn every_other_form_of_the_command_reads_and_changes_what_it_names() {
   assert_eq!(client.queue("todo").await.unwrap().state, QueueState::Paused);
   assert_eq!(client.item(item.id).await.unwrap().state, ItemState::Open);
 }
+
+// A title names an unfinished item alone: once the only item it matches is finished, the title is refused and the
+// item is still named by its number.
+#[tokio::test]
+async fn a_title_names_no_finished_item() {
+  let service = Service::start().await;
+  let reach = reached(&service);
+  let item = service.open_item("todo", "a title once open").await;
+
+  let found = tool_call::item_named(&reach, "once open").await.expect("found while open");
+  assert_eq!(found["id"].as_i64(), Some(item.id));
+
+  let drop = Change {
+    state: Some("dropped".to_owned()),
+    ..Change::default()
+  };
+  item_changes::change(&reach, &read(&reach, item.id).await, &drop)
+    .await
+    .expect("dropped");
+
+  let refused = tool_call::item_named(&reach, "once open").await.expect_err("a finished item by title");
+  assert!(refused.sentence.contains("by its number"), "{refused}");
+  let by_number = tool_call::item_named(&reach, &item.id.to_string()).await.expect("found by number");
+  assert_eq!(by_number["id"].as_i64(), Some(item.id));
+}

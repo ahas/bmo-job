@@ -203,16 +203,18 @@ pub fn token_file(path: &Path) -> Option<String> {
     .filter(|text| !text.is_empty())
 }
 
-/// The data root: the record's, else this process's, else the deployment's conventional one under the home the
-/// host passes through.
-pub fn data_root(session: &Session) -> PathBuf {
+/// The data root: the record's, else this process's, else the platform's default under the home the host passes
+/// through. Where neither names it and no home is set, the call is refused naming both variables.
+pub fn data_root(session: &Session) -> Result<PathBuf, String> {
   session
     .variables
     .get(DATA_ROOT_VARIABLE)
     .map(PathBuf::from)
     .or_else(|| std::env::var(DATA_ROOT_VARIABLE).ok().map(PathBuf::from))
     .or_else(|| std::env::var("HOME").ok().map(|home| PathBuf::from(home).join(".local/share/bmo/data")))
-    .unwrap_or_else(|| PathBuf::from("/nonexistent"))
+    .ok_or_else(|| {
+      format!("the data root is set nowhere: no {DATA_ROOT_VARIABLE} in the session's record or the environment, and no HOME")
+    })
 }
 
 /// An address under a listen setting, `127.0.0.1:13103` read as `http://127.0.0.1:13103`.
@@ -240,8 +242,8 @@ pub fn turn_room(session: &Session) -> Option<i64> {
 }
 
 /// The queue a filed item waits in: the first the deployment names, `todo` otherwise.
-pub fn queue_name(session: &Session) -> String {
-  queue_name_of(&data_root(session))
+pub fn queue_name(session: &Session) -> Result<String, String> {
+  Ok(queue_name_of(&data_root(session)?))
 }
 
 fn queue_name_of(root: &Path) -> String {
@@ -294,7 +296,7 @@ impl Service {
 /// one, since filing and approving are the chat agent's acts. Its calls act for the account the session acts for,
 /// so the account service's relations judge what they reach.
 pub fn job_service(session: &Session) -> Result<Service, String> {
-  let root = data_root(session);
+  let root = data_root(session)?;
   let settings: toml::Table = std::fs::read_to_string(root.join("env/bmo-job.toml"))
     .ok()
     .and_then(|text| text.parse().ok())
@@ -339,7 +341,7 @@ pub fn owner_account(session: &Session) -> Result<Option<i64>, String> {
 
 /// The agency's control port, from its own environment file.
 pub fn agency_service(session: &Session) -> Result<Service, String> {
-  let root = data_root(session);
+  let root = data_root(session)?;
   let file = env_file(&root.join("env/agency.env"));
   let url = variable("BMO_AGENCY_URL", &file)
     .or_else(|| variable("AGENCY_CONTROL_PORT", &file).map(|port| address(&format!("127.0.0.1:{port}"))));
@@ -353,21 +355,24 @@ pub fn agency_service(session: &Session) -> Result<Service, String> {
 
 /// The receiver, from its own environment file.
 pub fn receiver_service(session: &Session) -> Result<Service, String> {
-  let root = data_root(session);
-  let agency = env_file(&root.join("env/agency.env"));
+  let root = data_root(session)?;
   let file = env_file(&root.join("env/receiver.env"));
   let url = std::env::var("BMO_RECEIVER_URL")
     .ok()
     .filter(|url| !url.is_empty())
     .or_else(|| variable("RECEIVER_ADDRESS", &file))
-    .ok_or_else(|| "the receiver's address is set nowhere".to_owned())?;
+    .ok_or_else(|| {
+      "the receiver's address is set nowhere: no BMO_RECEIVER_URL in the environment and no RECEIVER_ADDRESS in env/receiver.env under the data root"
+        .to_owned()
+    })?;
   let token = std::env::var("RECEIVER_TOKEN")
     .ok()
     .filter(|token| !token.is_empty())
     .or_else(|| variable("RECEIVER_TOKEN", &file))
-    .or_else(|| variable("BMO_RECEIVER_TOKEN_FILE", &agency).and_then(|path| token_file(Path::new(&path))))
-    .or_else(|| token_file(&root.join("env/receiver.token")))
-    .ok_or_else(|| "the receiver's token is set nowhere".to_owned())?;
+    .ok_or_else(|| {
+      "the receiver's token is set nowhere: no RECEIVER_TOKEN in the environment or in env/receiver.env under the data root"
+        .to_owned()
+    })?;
 
   Ok(Service::new(url, token))
 }
@@ -377,15 +382,13 @@ pub const GATE_URL_VARIABLE: &str = "BMO_GATE_URL";
 /// The variable of the record naming the file the gate's token stands in.
 pub const GATE_TOKEN_FILE_VARIABLE: &str = "BMO_GATE_TOKEN_FILE";
 
-/// The gate the record names, by its address and its token file, else this process's environment; none where
-/// either is set nowhere or the token file holds nothing.
+/// The gate the record names, by its address and its token file; none where the record names either nowhere or
+/// the token file holds nothing.
 pub fn gate_service(session: &Session) -> Option<Service> {
   let named = |name: &str| {
     session
       .variables
       .get(name)
-      .cloned()
-      .or_else(|| std::env::var(name).ok())
       .map(|value| value.trim().to_owned())
       .filter(|value| !value.is_empty())
   };
@@ -558,7 +561,7 @@ pub async fn delete(service: &Service, path: &str) -> Result<Value, Refused> {
 }
 
 /// The item a call names: its number, with or without a leading `#`, where what was said is one, else the first
-/// unfinished item whose title holds the words and, where none is, the first item that does.
+/// unfinished item whose title holds the words. A finished item is named by its number alone.
 pub async fn item_named(service: &Service, said: &str) -> Result<Value, Refused> {
   let trimmed = said.trim();
 
@@ -570,12 +573,11 @@ pub async fn item_named(service: &Service, said: &str) -> Result<Value, Refused>
   let items = found.get("items").and_then(Value::as_array).cloned().unwrap_or_default();
   let unfinished = |item: &&Value| !finished(item);
 
-  items
-    .iter()
-    .find(unfinished)
-    .or_else(|| items.first())
-    .cloned()
-    .ok_or_else(|| Refused::unanswered(format!("there is no item {said:?} in the queue")))
+  items.iter().find(unfinished).cloned().ok_or_else(|| {
+    Refused::unanswered(format!(
+      "there is no unfinished item whose title holds {said:?}; a finished item is named by its number"
+    ))
+  })
 }
 
 /// Whether an item stands in one of the final states, `done`, `dropped` or `merged`.

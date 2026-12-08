@@ -6,7 +6,7 @@ agent's. All answer out of the job service.
 ## Naming an item
 
 `item` takes the item's number, or words of its title. Words find the first unfinished item whose title holds
-them, else the first item that does. Pass the number wherever you have it.
+them; a finished item is named by its number alone. Pass the number wherever you have it.
 
 ## Reading: todo_list and todo_show
 
@@ -240,7 +240,9 @@ An answer with `isError: true` is a refusal; its text says why, and where it say
 
 | Refusal | What to do |
 |---|---|
-| `there is no item "..." in the queue` / `not-found` | Read `bmo/todo_list` with `all: true` and pass the item's number. |
+| `there is no unfinished item whose title holds "..."` / `not-found` | Read `bmo/todo_list` with `all: true` and pass the item's number. |
+| `todo_append: nobody is named as the words' writer` | This session names no agent. Pass `by`, whose words they are. |
+| `the data root is set nowhere` | The session's record and the tool's environment name no `BMO_DATA_DIR` and no `HOME`. Say the queue could not be reached. |
 | `<entry>: missing field ...` or another argument error | Pass the argument the text names, in the schema's type. |
 | `the job service's address is set nowhere` / `... token is set nowhere` / `... could not be reached` | The job service is down or not set up here. Say the queue could not be reached. |
 | `label_value_unknown` | The text lists the allowed values. Pass one of them as `model`. |

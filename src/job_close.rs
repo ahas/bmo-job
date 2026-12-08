@@ -629,7 +629,7 @@ fn read_checkout(
   let head =
     git(root, &["rev-parse", "HEAD"]).map_err(|why| format!("the checkout is on no commit: {why}"))?;
   let deploys = names_deploy_tree(root)?;
-  let deployed = deployed_commit_of(root, data_root);
+  let deployed = deployed_commit_of(root, data_root)?;
 
   // A commit its deployment already records as live runs nothing and ends clean.
   if deployed.as_deref() == Some(head.as_str()) {
@@ -1303,9 +1303,10 @@ fn merged_list(own: &[OwnCommit]) -> String {
 
 /// The commit the checkout's own deployment last put live (docs/deploy.md, "A job closes"): the record under
 /// the deploy root its declaration names (`testbed.toml`, `[deploy] root`), else the platform's own record
-/// under the data root where the checkout declares no root.
-pub fn deployed_commit_of(root: &Path, data_root: &Path) -> Option<String> {
-  match declared_deploy_root(root) {
+/// under the data root where the checkout declares no root. None where no `deployed.json` stands there; a record
+/// that stands and cannot be read, or a declared root under a home that is not set, is refused.
+pub fn deployed_commit_of(root: &Path, data_root: &Path) -> Result<Option<String>, String> {
+  match declared_deploy_root(root)? {
     Some(deploy_root) => deployed_commit_under(&deploy_root),
     None => deployed_commit_under(data_root),
   }
@@ -1401,41 +1402,34 @@ fn declaration(root: &Path) -> Option<Declaration> {
 
 // The deploy root the checkout's declaration names, a bare `~` or `~/` standing for the home and a relative
 // path taken from the checkout; none where it declares none or its declaration does not read.
-fn declared_deploy_root(root: &Path) -> Option<PathBuf> {
-  let named = declaration(root)?.deploy?.root?;
+fn declared_deploy_root(root: &Path) -> Result<Option<PathBuf>, String> {
+  let Some(named) = declaration(root).and_then(|declared| declared.deploy?.root) else {
+    return Ok(None);
+  };
   let expanded = if named == "~" {
-    home()
+    home()?
   } else if let Some(rest) = named.strip_prefix("~/") {
-    home().join(rest)
+    home()?.join(rest)
   } else {
     PathBuf::from(&named)
   };
 
-  Some(if expanded.is_absolute() { expanded } else { root.join(expanded) })
+  Ok(Some(if expanded.is_absolute() { expanded } else { root.join(expanded) }))
 }
 
-// The commit recorded as live under a deploy root: `deployed.json` where it reads, else the last line of
-// `deployed.log`, which names the commit after the moment the deployment was made.
-fn deployed_commit_under(deploy_root: &Path) -> Option<String> {
-  read_deployed_json(deploy_root).or_else(|| last_deployed_commit(deploy_root))
-}
+// The commit recorded as live under a deploy root, read from its `deployed.json`; none where that file does not
+// stand.
+fn deployed_commit_under(deploy_root: &Path) -> Result<Option<String>, String> {
+  let path = deploy_root.join("deployed.json");
+  let text = match std::fs::read_to_string(&path) {
+    Ok(text) => text,
+    Err(why) if why.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+    Err(why) => return Err(format!("the deployment record {} cannot be read: {why}", path.display())),
+  };
+  let record: Record = serde_json::from_str(&text)
+    .map_err(|why| format!("the deployment record {} does not read: {why}", path.display()))?;
 
-fn read_deployed_json(deploy_root: &Path) -> Option<String> {
-  let text = std::fs::read_to_string(deploy_root.join("deployed.json")).ok()?;
-  let record: Record = serde_json::from_str(&text).ok()?;
-
-  Some(record.commit)
-}
-
-fn last_deployed_commit(deploy_root: &Path) -> Option<String> {
-  let log = std::fs::read_to_string(deploy_root.join("deployed.log")).ok()?;
-
-  log.lines().rev().find_map(|line| {
-    let commit = line.split_whitespace().nth(1)?;
-
-    (commit.len() == 40 && commit.chars().all(|letter| letter.is_ascii_hexdigit()))
-      .then(|| commit.to_owned())
-  })
+  Ok(Some(record.commit))
 }
 
 fn own_commits(root: &Path, base: &str) -> Result<Vec<OwnCommit>, String> {
@@ -1455,11 +1449,11 @@ fn own_commits(root: &Path, base: &str) -> Result<Vec<OwnCommit>, String> {
   Ok(commits)
 }
 
-fn remote_branch(root: &Path) -> String {
+// The remote branch the checkout's branch follows, where it follows one.
+fn remote_branch(root: &Path) -> Option<String> {
   git(root, &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"])
     .ok()
     .filter(|branch| !branch.is_empty() && branch != "@{upstream}")
-    .unwrap_or_else(|| "origin/main".to_owned())
 }
 
 fn is_ancestor(root: &Path, ancestor: &str, descendant: &str) -> bool {
@@ -1501,7 +1495,7 @@ fn landing_ref(root: &Path) -> Option<String> {
     }
 
     if branch != "main" && branch != "master" {
-      for name in ["main", "master", remote.as_str()] {
+      for name in ["main", "master"].into_iter().chain(remote.as_deref()) {
         if resolves(root, name) {
           return Some(name.to_owned());
         }
@@ -1509,7 +1503,7 @@ fn landing_ref(root: &Path) -> Option<String> {
     }
   }
 
-  if resolves(root, &remote) {
+  if let Some(remote) = remote.filter(|remote| resolves(root, remote)) {
     return Some(remote);
   }
 
@@ -1680,11 +1674,12 @@ fn log_paths(kept: &[String]) -> Vec<String> {
 pub fn local_log(named: &str, data_root: &Path, from: &Path) -> PathBuf {
   let opened = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
 
+  // A `~` path under a home that is not set is answered as the check named it.
   if named == "~" {
-    return opened(&home());
+    return home().map_or_else(|_| PathBuf::from(named), |home| opened(&home));
   }
   if let Some(rest) = named.strip_prefix("~/") {
-    return opened(&home().join(rest));
+    return home().map_or_else(|_| PathBuf::from(named), |home| opened(&home.join(rest)));
   }
 
   let said = Path::new(named);
@@ -1784,8 +1779,10 @@ fn hangul(text: &str) -> bool {
   text.chars().any(|letter| ('가'..='힣').contains(&letter))
 }
 
-fn home() -> PathBuf {
-  std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default()
+fn home() -> Result<PathBuf, String> {
+  std::env::var_os("HOME")
+    .map(PathBuf::from)
+    .ok_or_else(|| "HOME is not set, so a path opening with ~ names no folder".to_owned())
 }
 
 #[derive(Deserialize)]

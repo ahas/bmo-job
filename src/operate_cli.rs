@@ -218,7 +218,7 @@ pub fn ended(verb: &str, result: Result<Vec<String>, Refused>) -> ExitCode {
 }
 
 /// `bmo-job queue`.
-pub async fn queue(verb: QueueVerb, by: impl FnOnce(Option<String>) -> String) -> ExitCode {
+pub async fn queue(verb: QueueVerb, by: impl FnOnce(Option<String>) -> Result<String, String>) -> ExitCode {
   let (name, result) = match verb {
     QueueVerb::List => ("queue list", queues_list().await),
     QueueVerb::Show { queue } => ("queue show", queue_show(&queue).await),
@@ -230,7 +230,13 @@ pub async fn queue(verb: QueueVerb, by: impl FnOnce(Option<String>) -> String) -
         until,
         by: named,
       },
-    } => ("queue hold add", hold_add(&queue, &reason, &by(named), until).await),
+    } => (
+      "queue hold add",
+      match by(named) {
+        Ok(by) => hold_add(&queue, &reason, &by, until).await,
+        Err(why) => Err(Refused::unanswered(why)),
+      },
+    ),
     QueueVerb::Hold {
       verb: HoldVerb::Remove { queue, hold },
     } => ("queue hold remove", hold_remove(&queue, hold).await),

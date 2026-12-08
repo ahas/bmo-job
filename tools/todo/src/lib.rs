@@ -882,10 +882,14 @@ async fn add(service: &Service, account: Option<i64>, arguments: &Value, handed:
   let scope = args.chat.or_else(|| turn_room(&handed.session)).map(|chat| chat.to_string());
   let requester = args.requester.or_else(|| turn_agent(&handed.session));
   let labels = filed_labels(args.model, account);
+  let queue = match queue_name(&handed.session) {
+    Ok(queue) => queue,
+    Err(why) => return Answer::refusal(format!("todo_add: {why}")),
+  };
   let mut body = json!({
     "title": args.title,
     "goal": goal,
-    "queueName": queue_name(&handed.session),
+    "queueName": queue,
     "requesterName": requester,
     "scope": scope,
     "labels": labels,
@@ -916,15 +920,16 @@ async fn append(service: &Service, arguments: &Value, handed: &Handed) -> Answer
     Ok(args) => args,
     Err(why) => return Answer::refusal(format!("todo_append: {why}")),
   };
+  let Some(actor) = args.by.or_else(|| turn_agent(&handed.session)) else {
+    return Answer::refusal(
+      "todo_append: nobody is named as the words' writer: this session names no agent. Pass `by`, whose words they are.",
+    );
+  };
   let item = match resolve(service, &args.item).await {
     Ok(item) => item,
     Err(why) => return Answer::refusal(why),
   };
   let id = item.get("id").and_then(Value::as_i64).unwrap_or(0);
-  let actor = args
-    .by
-    .or_else(|| turn_agent(&handed.session))
-    .unwrap_or_else(|| "agent-session".to_owned());
   let body = json!({ "text": args.text, "actorName": actor });
 
   match tool_call::post(service, &format!("/items/{id}/notes"), &body).await {

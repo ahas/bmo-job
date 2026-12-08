@@ -409,27 +409,37 @@ fn the_deploy_record_is_read_under_the_root_the_checkout_declares() {
   declare_deploy_root(repo.path(), deploy_root.path());
   record_at(deploy_root.path(), deployed);
 
-  assert_eq!(deployed_commit_of(repo.path(), data.path()), Some(deployed.to_owned()));
+  assert_eq!(deployed_commit_of(repo.path(), data.path()), Ok(Some(deployed.to_owned())));
 }
 
 #[test]
-fn the_deploy_log_names_the_live_commit_where_no_record_file_stands() {
+fn a_deploy_log_without_a_record_file_names_no_live_commit() {
   let repo = tempfile::tempdir().expect("a repository");
   let data = tempfile::tempdir().expect("a data root");
   let deploy_root = tempfile::tempdir().expect("a deploy root");
-  let (older, newest) =
-    ("665efe7d02cb60f6a3215cc98b15bd20a1a81134", "c9c5dfed79cf545265c6f5f140b019f1ff4cd381");
+  let newest = "c9c5dfed79cf545265c6f5f140b019f1ff4cd381";
 
   declare_deploy_root(repo.path(), deploy_root.path());
   fs::write(
     deploy_root.path().join("deployed.log"),
-    format!(
-      "2026-10-27T01:30:54.590Z {older}  Hold a row to its kind\n2026-10-28T03:05:16.778Z {newest}  Run the migrations\n"
-    ),
+    format!("2026-10-28T03:05:16.778Z {newest}  Run the migrations\n"),
   )
   .expect("the log");
 
-  assert_eq!(deployed_commit_of(repo.path(), data.path()), Some(newest.to_owned()));
+  assert_eq!(deployed_commit_of(repo.path(), data.path()), Ok(None));
+}
+
+#[test]
+fn a_record_file_that_does_not_read_is_refused() {
+  let repo = tempfile::tempdir().expect("a repository");
+  let data = tempfile::tempdir().expect("a data root");
+  let deploy_root = tempfile::tempdir().expect("a deploy root");
+
+  declare_deploy_root(repo.path(), deploy_root.path());
+  fs::write(deploy_root.path().join("deployed.json"), "not a record").expect("the record");
+
+  let refused = deployed_commit_of(repo.path(), data.path()).expect_err("a broken record is refused");
+  assert!(refused.contains("deployed.json"), "{refused}");
 }
 
 #[test]
@@ -446,7 +456,7 @@ fn a_checkout_with_no_declaration_reads_the_platform_s_record() {
   )
   .expect("the platform record");
 
-  assert_eq!(deployed_commit_of(repo.path(), data.path()), Some(deployed.to_owned()));
+  assert_eq!(deployed_commit_of(repo.path(), data.path()), Ok(Some(deployed.to_owned())));
 }
 
 #[test]
@@ -463,7 +473,9 @@ fn an_old_commit_before_the_deployed_one_is_not_read_as_the_job_s_own() {
   declare_deploy_root(repo.path(), deploy_root.path());
   record_at(deploy_root.path(), &deployed);
 
-  let base = deployed_commit_of(repo.path(), data.path()).expect("the record names the deployed commit");
+  let base = deployed_commit_of(repo.path(), data.path())
+    .expect("the record reads")
+    .expect("the record names the deployed commit");
   assert_eq!(base, deployed);
   assert_eq!(commits_refusal(repo.path(), &base, "main").expect("reads"), None);
 

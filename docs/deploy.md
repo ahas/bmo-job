@@ -72,7 +72,9 @@ bmo-testbed's. This document states what the declaration says of this service.
   (`~/.local/share/bmo-job`), holding the commit it put live, and appends a line to `deployed.log` beside it,
   its last line naming that commit too. A checkout with no `[deploy] root` reads the platform's own
   `deployed.json` under the data root.
-- **What a close reads of the record.** A commit the record already names as live runs nothing and ends clean.
+- **What a close reads of the record.** It reads `deployed.json` alone: where none stands, no record names the
+  live commit, and one that cannot be read refuses the close naming the file. A commit the record already names as
+  live runs nothing and ends clean.
   Where the job's commits already stand on main, so nothing is left to push, the record's commit is where the
   job's own commits begin: those past it are read for their language and checked.
 - **A record commit the repository does not hold.** Where the record's commit is absent from the repository the
