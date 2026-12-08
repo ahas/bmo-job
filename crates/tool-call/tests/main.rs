@@ -46,11 +46,29 @@ fn an_env_file_is_read_by_its_key_value_lines() {
   let dir = tempfile::tempdir().unwrap();
   let path = dir.path().join("service.env");
   std::fs::write(&path, "# a note\nADDRESS=http://[::1]:1\nTOKEN=abc\n").unwrap();
-  let file = tool_call::env_file(&path);
+  let file = tool_call::env_file(&path).unwrap();
 
   assert_eq!(variable("ADDRESS", &file).as_deref(), Some("http://[::1]:1"));
   assert_eq!(variable("TOKEN", &file).as_deref(), Some("abc"));
   assert_eq!(variable("NOTHING", &file), None);
+}
+
+#[test]
+fn an_env_file_that_stands_and_does_not_read_is_refused_naming_it() {
+  let dir = tempfile::tempdir().unwrap();
+  let path = dir.path().join("service.env");
+  std::fs::create_dir(&path).unwrap();
+
+  let refused = tool_call::env_file(&path).unwrap_err();
+
+  assert!(refused.starts_with(&format!("{} does not read", path.display())), "{refused}");
+}
+
+#[test]
+fn an_env_file_that_does_not_stand_names_nothing() {
+  let dir = tempfile::tempdir().unwrap();
+
+  assert!(tool_call::env_file(&dir.path().join("absent.env")).unwrap().is_empty());
 }
 
 #[test]

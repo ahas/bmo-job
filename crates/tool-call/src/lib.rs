@@ -182,17 +182,20 @@ pub fn variable(name: &str, file: &BTreeMap<String, String>) -> Option<String> {
     .filter(|value| !value.is_empty())
 }
 
-/// The `KEY=value` lines of an env file, none where it does not stand.
-pub fn env_file(path: &Path) -> BTreeMap<String, String> {
-  std::fs::read_to_string(path)
-    .map(|text| {
+/// The `KEY=value` lines of an env file, none where it does not stand. A file that stands and does not read is
+/// refused naming it, rather than read as one naming nothing.
+pub fn env_file(path: &Path) -> Result<BTreeMap<String, String>, String> {
+  match std::fs::read_to_string(path) {
+    Ok(text) => Ok(
       text
         .lines()
         .filter_map(|line| line.split_once('='))
         .map(|(key, value)| (key.trim().to_owned(), value.trim().to_owned()))
-        .collect()
-    })
-    .unwrap_or_default()
+        .collect(),
+    ),
+    Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(BTreeMap::new()),
+    Err(error) => Err(format!("{} does not read: {error}", path.display())),
+  }
 }
 
 /// The text a token file holds, trimmed, or none where it does not stand.
@@ -243,14 +246,16 @@ pub fn turn_room(session: &Session) -> Option<i64> {
 
 /// The queue a filed item waits in: the first the deployment names, `todo` otherwise.
 pub fn queue_name(session: &Session) -> Result<String, String> {
-  Ok(queue_name_of(&data_root(session)?))
+  queue_name_of(&data_root(session)?)
 }
 
-fn queue_name_of(root: &Path) -> String {
-  let file = env_file(&root.join("env/agency.env"));
-  variable("BMO_JOB_QUEUES", &file)
-    .and_then(|queues| queues.split(',').map(str::trim).find(|one| !one.is_empty()).map(str::to_owned))
-    .unwrap_or_else(|| "todo".to_owned())
+fn queue_name_of(root: &Path) -> Result<String, String> {
+  let file = env_file(&root.join("env/agency.env"))?;
+  Ok(
+    variable("BMO_JOB_QUEUES", &file)
+      .and_then(|queues| queues.split(',').map(str::trim).find(|one| !one.is_empty()).map(str::to_owned))
+      .unwrap_or_else(|| "todo".to_owned()),
+  )
 }
 
 /// One service a tool reaches: its base address, its bearer, and the person its calls act for, where they act for
@@ -297,10 +302,14 @@ impl Service {
 /// so the account service's relations judge what they reach.
 pub fn job_service(session: &Session) -> Result<Service, String> {
   let root = data_root(session)?;
-  let settings: toml::Table = std::fs::read_to_string(root.join("env/bmo-job.toml"))
-    .ok()
-    .and_then(|text| text.parse().ok())
-    .unwrap_or_default();
+  let settings_path = root.join("env/bmo-job.toml");
+  let settings: toml::Table = match std::fs::read_to_string(&settings_path) {
+    Ok(text) => text
+      .parse()
+      .map_err(|error| format!("{} does not read as TOML: {error}", settings_path.display()))?,
+    Err(error) if error.kind() == std::io::ErrorKind::NotFound => toml::Table::new(),
+    Err(error) => return Err(format!("{} does not read: {error}", settings_path.display())),
+  };
   let listen = settings
     .get("server")
     .and_then(|server| server.get("listen"))
@@ -342,7 +351,7 @@ pub fn owner_account(session: &Session) -> Result<Option<i64>, String> {
 /// The agency's control port, from its own environment file.
 pub fn agency_service(session: &Session) -> Result<Service, String> {
   let root = data_root(session)?;
-  let file = env_file(&root.join("env/agency.env"));
+  let file = env_file(&root.join("env/agency.env"))?;
   let url = variable("BMO_AGENCY_URL", &file)
     .or_else(|| variable("AGENCY_CONTROL_PORT", &file).map(|port| address(&format!("127.0.0.1:{port}"))));
   let url = url.ok_or_else(|| "the agency's address is set nowhere".to_owned())?;
@@ -356,7 +365,7 @@ pub fn agency_service(session: &Session) -> Result<Service, String> {
 /// The receiver, from its own environment file.
 pub fn receiver_service(session: &Session) -> Result<Service, String> {
   let root = data_root(session)?;
-  let file = env_file(&root.join("env/receiver.env"));
+  let file = env_file(&root.join("env/receiver.env"))?;
   let url = std::env::var("BMO_RECEIVER_URL")
     .ok()
     .filter(|url| !url.is_empty())
