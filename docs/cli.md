@@ -5,7 +5,7 @@ The binary `bmo-job` carries these commands.
 | Command | Does |
 |---|---|
 | `bmo-job nouns` | Every noun this unit carries (`job`, `job ask`, `todo`, `queue` and `lease`), one a line, `job ask` marked `home` after a tab, which `bmo` reads to find the commands it hands this unit |
-| `bmo-job serve` | Serves the API by the settings file (docs/settings.md) until it is told to stop by an interrupt or a termination signal; every open event stream ends then, so the stop is not held. Once it listens it prints one line, `bmo-job: listening on <address>:<port>`, naming the port it took |
+| `bmo-job serve` | Serves the API by the settings file (docs/settings.md), judging as the platform mode the data root's `env/platform-mode` names (docs/api.md, "Access"), until it is told to stop by an interrupt or a termination signal; every open event stream ends then, so the stop is not held. Once it listens it prints one line, `bmo-job: listening on <address>:<port>`, naming the port it took |
 | `bmo-job mcp --service <url>` | Serves the harness plugin's MCP server on standard input and output, reaching the service at the address (docs/api.md, "The harness plugin") |
 | `bmo-job job close` | Checks what the job changed, merges its commits onto the remote's main and leaves the item waiting for its repository's batch deployment (「`bmo-job job close`」) |
 | `bmo-job job ask` | Puts a question to the job's supervisor in the middle of a job, which settles it or puts it to the owner, and waits for it to be settled (「`bmo-job job ask`」) |

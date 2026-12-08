@@ -317,9 +317,24 @@ pub fn job_service(session: &Session) -> Result<Service, String> {
     .or_else(|| token_file(&root.join("env/job-chat.token")))
     .or_else(|| token_file(&root.join("env/job.token")))
     .ok_or_else(|| "the job service's token is set nowhere".to_owned())?;
-  let acting = session.owner_account.as_deref().and_then(|account| account.trim().parse().ok());
+  let acting = owner_account(session)?;
 
   Ok(Service { url, token, acting })
+}
+
+/// The account the session's record says it acts for: none where the record names none, the deployment's own
+/// caller. One it names that is no positive account is refused rather than read as the platform's own.
+pub fn owner_account(session: &Session) -> Result<Option<i64>, String> {
+  let Some(named) = session.owner_account.as_deref().map(str::trim).filter(|named| !named.is_empty())
+  else {
+    return Ok(None);
+  };
+  match named.parse::<i64>() {
+    Ok(account) if account > 0 => Ok(Some(account)),
+    _ => Err(format!(
+      "the session acts for {named:?}, which is no account, so no call is made for it"
+    )),
+  }
 }
 
 /// The agency's control port, from its own environment file.

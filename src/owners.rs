@@ -1,6 +1,7 @@
 //! The owners of items kept before items carried an account, written to the account service after the step that
-//! gave those items their accounts (docs/api.md, "Access"; docs/schema.md, version 17). Each is written once the
-//! account service answers, and the service tries again until every one is.
+//! gave those items their accounts (docs/api.md, "Access"; docs/schema.md, version 17), and of items raised in
+//! standalone mode, which writes no relation. Each is written once the account service answers, and the service
+//! tries again until every one is; it runs in console mode alone.
 
 use std::time::Duration;
 
@@ -26,12 +27,19 @@ pub async fn write_owners(store: &Store, relations: &Relations) -> Result<usize,
     };
     after = *last;
     for (id, account) in batch {
-      if let Some(account) = account
-        && let Err(refusal) = relations.write(&Tuple::person(account, OWNER, item_object(id))).await
-      {
-        eprintln!("bmo-job: item {id}'s owner is not written yet: {}", refusal.sentence);
-        left += 1;
-        continue;
+      if let Some(account) = account {
+        match relations.write(&Tuple::person(account, OWNER, item_object(id))).await {
+          Ok(true) => {}
+          Ok(false) => {
+            left += 1;
+            continue;
+          }
+          Err(refusal) => {
+            eprintln!("bmo-job: item {id}'s owner is not written yet: {}", refusal.sentence);
+            left += 1;
+            continue;
+          }
+        }
       }
       store.owner_written(id).await?;
     }

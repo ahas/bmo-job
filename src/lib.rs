@@ -17,6 +17,7 @@ pub mod job_close;
 pub mod operate_cli;
 pub mod outside;
 pub mod owners;
+pub mod platform_mode;
 pub mod refusal;
 pub mod relations;
 pub mod server;
@@ -34,6 +35,7 @@ use tokio::task::JoinHandle;
 pub use access::{Access, Caller};
 pub use clock::Clock;
 pub use delivery::DeliveryPolicy;
+pub use platform_mode::PlatformMode;
 pub use server::{App, router};
 pub use settings::{Questions, Settings, Unattended};
 pub use store::Store;
@@ -75,17 +77,20 @@ pub async fn serve_on(
   bmo_app_transport::serving(listener, router(app)).with_graceful_shutdown(stop).await
 }
 
-/// Serves the service by its settings until it is told to stop, by an interrupt or a termination signal, heard
-/// from its first moment. Once it listens it says the address on one line of its standard output, the port the
-/// system gave where the settings name port 0.
-pub async fn serve(settings: Settings) -> Result<(), String> {
+/// Serves the service by its settings, judging as `mode` says, until it is told to stop, by an interrupt or a
+/// termination signal, heard from its first moment. Once it listens it says the address on one line of its standard
+/// output, the port the system gave where the settings name port 0. Standalone mode reads no account service.
+pub async fn serve(settings: Settings, mode: PlatformMode) -> Result<(), String> {
   let stop = told_to_stop(&[SignalKind::interrupt(), SignalKind::terminate()]);
   let access = settings.access()?;
-  let accounts = settings.accounts()?;
-  let relations = match &accounts {
-    Some((address, token)) => relations::Relations::at(address, token),
-    None => relations::Relations::none(),
+  let accounts = match mode {
+    PlatformMode::Standalone => None,
+    PlatformMode::Console => settings.accounts()?,
   };
+  let relations = relations::Relations::of(
+    mode,
+    accounts.as_ref().map(|(address, token)| (address.as_str(), token.as_str())),
+  );
   let store = Store::open(&settings.database.url, Clock::System)
     .await
     .map_err(|refusal| refusal.sentence)?

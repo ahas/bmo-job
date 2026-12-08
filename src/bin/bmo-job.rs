@@ -6,12 +6,12 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
 
-use bmo_job::Settings;
 use bmo_job::close_watch::Running;
 use bmo_job::job_ask::{self, Ending, NewAsk, Receiver, Shown, TALK_EXIT, TalkAsk};
 use bmo_job::job_close::{self, Closing, JobCloseArgs, Standing, Stands};
 use bmo_job::settle_settings::Accounts;
 use bmo_job::todo_cli::{self, AddArgs, StopHereArgs, TodoArgs};
+use bmo_job::{PlatformMode, Settings};
 use bmo_job_client::JobClient;
 use bmo_job_plugin::Start;
 use clap::{Parser, Subcommand};
@@ -1196,7 +1196,7 @@ async fn main() -> ExitCode {
         .to_owned()
     })),
     Verb::Serve => ended(match Settings::load(&Settings::place()) {
-      Ok(settings) => bmo_job::serve(settings).await,
+      Ok(settings) => bmo_job::serve(settings, PlatformMode::read(&data_root())).await,
       Err(why) => Err(why),
     }),
     Verb::Mcp {

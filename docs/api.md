@@ -23,7 +23,7 @@ notices off (Items, "Held, and why" and "Notices switched off"), and who holds a
 
 - **Every route takes a bearer token** the settings name (docs/settings.md), `/health` included: the shared
   token, or the token of one of the callers the settings list. A request without one of them is answered 401
-  `unauthorized`, its `next` saying to send one of them as the bearer.
+  `unauthorized`, its `next` saying to send one of them as the bearer; an empty token matches none.
 - **The token names the caller.** A request with a caller's own token is that caller's, known to the service
   by the caller's name in the settings; a request with the shared token is no named caller's. Every route
   answers either alike but for six readings of who the caller is: the kind of an approval it gives (Items,
@@ -36,6 +36,14 @@ notices off (Items, "Held, and why" and "Notices switched off"), and who holds a
 - **A call is made for the platform or for a person.** A request carrying the header `Acting-Account`, a
   positive account id, is made for the person of that account; one without it is the platform's, and passes as
   its token lets it. A header that is not a positive integer is answered 400 `bad-request`.
+- **The platform mode decides whether anything is judged.** The service reads it once as it starts from the data
+  root's `env/platform-mode`, the bare word `standalone` or `console`; a file that is missing, unreadable, empty or
+  names another word is console mode, said in one line as it starts. In standalone mode no console stands: every
+  relation a call for a person needs is held without asking the account service, the lists are not narrowed, and no
+  relation is written, so an item raised then waits to have its owner written until the service starts in console
+  mode. In console mode a call for a person reaches only what the account service answers as held, and with no
+  account service named, a blank address or token, or no readable answer, it reaches nothing. Nothing else, the
+  account service's settings among them, decides the mode.
 - **What a person reaches is the account service's relations, and nothing the service keeps of its own.** Each
   item is the object `job/item:{itemId}`, each queue `job/queue:{queueName}`, and everything else the service
   holds the one object `job/service:root`. A call for a person needs `viewer` on what it touches to read and

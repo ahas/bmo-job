@@ -167,9 +167,12 @@ async fn the_service_serves_by_its_settings_and_stops_on_a_signal() {
     dir.path().join("job.db").display()
   );
   let settings = written(dir.path(), "settings.toml", &settings);
+  std::fs::create_dir(dir.path().join("env")).expect("the data root's env folder");
+  written(dir.path(), "env/platform-mode", "console\n");
   let mut child = Command::new(env!("CARGO_BIN_EXE_bmo-job"))
     .arg("serve")
     .env("BMO_JOB_SETTINGS", &settings)
+    .env("BMO_DATA_DIR", dir.path())
     .stdout(Stdio::piped())
     .kill_on_drop(true)
     .spawn()

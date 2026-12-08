@@ -109,3 +109,17 @@ fn a_change_of_labels_names_its_items_one_way_and_at_least_one_key() {
   assert!(merge_of(&json!({ "model": 3 })).is_err());
   assert_eq!(merge_of(&json!({ "model": "m", "follows": null })).unwrap().len(), 2);
 }
+
+#[test]
+fn an_owner_account_that_is_no_account_is_refused_rather_than_read_as_the_platform_s() {
+  let record = |owner: serde_json::Value| -> tool_call::Session {
+    serde_json::from_value(json!({ "ownerAccount": owner })).unwrap()
+  };
+
+  assert_eq!(tool_call::owner_account(&record(json!("7"))), Ok(Some(7)));
+  assert_eq!(tool_call::owner_account(&record(json!(null))), Ok(None), "the deployment's own caller");
+  assert_eq!(tool_call::owner_account(&record(json!(" "))), Ok(None), "a blank name names none");
+  for named in ["seven", "0", "-3"] {
+    assert!(tool_call::owner_account(&record(json!(named))).is_err(), "{named} is no account");
+  }
+}

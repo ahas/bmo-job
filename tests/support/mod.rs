@@ -104,6 +104,7 @@ pub struct Accounts {
   tuples: Arc<Mutex<BTreeSet<(String, String, String)>>>,
   governing: Arc<Mutex<BTreeSet<i64>>>,
   down: Arc<AtomicBool>,
+  asked: Arc<AtomicUsize>,
 }
 
 #[derive(serde::Deserialize, serde::Serialize, Clone)]
@@ -135,6 +136,7 @@ impl Accounts {
       headers: HeaderMap,
       axum::Json(asked): axum::Json<Checks>,
     ) -> Result<axum::Json<serde_json::Value>, StatusCode> {
+      accounts.asked.fetch_add(1, Ordering::SeqCst);
       if accounts.down.load(Ordering::SeqCst) {
         return Err(StatusCode::SERVICE_UNAVAILABLE);
       }
@@ -150,6 +152,7 @@ impl Accounts {
       headers: HeaderMap,
       axum::Json(tuple): axum::Json<TupleBody>,
     ) -> StatusCode {
+      accounts.asked.fetch_add(1, Ordering::SeqCst);
       if accounts.down.load(Ordering::SeqCst) {
         return StatusCode::SERVICE_UNAVAILABLE;
       }
@@ -167,6 +170,7 @@ impl Accounts {
       tuples: Arc::default(),
       governing: Arc::new(Mutex::new(BTreeSet::from([APPROVER_ACCOUNT]))),
       down: Arc::default(),
+      asked: Arc::default(),
     };
     let app = Router::new()
       .route("/relations/checks", post(checks))
@@ -223,10 +227,20 @@ impl Accounts {
     ))
   }
 
+  /// How many calls the service was made, checks and writes alike.
+  pub fn asked(&self) -> usize {
+    self.asked.load(Ordering::SeqCst)
+  }
+
   /// Answers every call 503 while `down`.
   pub fn set_down(&self, down: bool) {
     self.down.store(down, Ordering::SeqCst);
   }
+}
+
+/// Console mode asking the test's account service, as every test's service judges unless it says otherwise.
+pub fn asking(accounts: &Accounts) -> Relations {
+  Relations::at(&accounts.url, ACCOUNTS_TOKEN)
 }
 
 /// The service running in this process, taken down when it is dropped.
@@ -253,12 +267,18 @@ impl Service {
   }
 
   pub async fn start_with(policy: DeliveryPolicy) -> Self {
-    Self::start_on(policy, Unattended::default(), Questions::default(), access()).await
+    Self::start_on(policy, Unattended::default(), Questions::default(), access(), asking).await
+  }
+
+  /// The service whose calls made for a person are judged by the relations `judging` makes of the test's account
+  /// service.
+  pub async fn start_judging(judging: impl FnOnce(&Accounts) -> Relations) -> Self {
+    Self::start_on(quick_delivery(), Unattended::default(), Questions::default(), access(), judging).await
   }
 
   /// The service whose questions wait `wait_ms` on whoever holds them at the most.
   pub async fn start_with_question_wait(wait_ms: i64) -> Self {
-    Self::start_on(quick_delivery(), Unattended::default(), Questions { wait_ms }, access()).await
+    Self::start_on(quick_delivery(), Unattended::default(), Questions { wait_ms }, access(), asking).await
   }
 
   /// The service whose raised items open by themselves where they carry one of `labels`.
@@ -266,12 +286,12 @@ impl Service {
     let unattended = Unattended {
       labels: labels.iter().map(|label| (*label).to_owned()).collect(),
     };
-    Self::start_on(quick_delivery(), unattended, Questions::default(), access()).await
+    Self::start_on(quick_delivery(), unattended, Questions::default(), access(), asking).await
   }
 
   /// The service taking `access` in place of every test's tokens.
   pub async fn start_taking(access: Access) -> Self {
-    Self::start_on(quick_delivery(), Unattended::default(), Questions::default(), access).await
+    Self::start_on(quick_delivery(), Unattended::default(), Questions::default(), access, asking).await
   }
 
   async fn start_on(
@@ -279,6 +299,7 @@ impl Service {
     unattended: Unattended,
     questions: Questions,
     access: Access,
+    judging: impl FnOnce(&Accounts) -> Relations,
   ) -> Self {
     let dir = tempfile::tempdir().expect("a scratch directory");
     let url = format!("sqlite://{}?mode=rwc", dir.path().join("job.db").display());
@@ -288,9 +309,7 @@ impl Service {
       .expect("the store opens")
       .with_question_wait(questions.wait_ms);
     let (accounts, answering) = Accounts::start().await;
-    let app = App::new(store.clone(), access)
-      .relations(Relations::at(&accounts.url, ACCOUNTS_TOKEN))
-      .unattended(unattended);
+    let app = App::new(store.clone(), access).relations(judging(&accounts)).unattended(unattended);
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("a loopback port");
     let address = listener.local_addr().expect("the port's address");
     let mut tasks = bmo_job::spawn_background(store.clone(), policy);

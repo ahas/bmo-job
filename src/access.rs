@@ -90,11 +90,12 @@ impl Access {
     Ok(self)
   }
 
-  /// The caller `given` names, or none. Every token is compared in constant time, whichever matches.
+  /// The caller `given` names, or none. Every token is compared in constant time, whichever matches; an empty
+  /// token, given or taken, matches nothing.
   pub fn caller(&self, given: &str) -> Option<&Caller> {
     let mut found = None;
     for (token, caller) in &self.tokens {
-      if bool::from(given.as_bytes().ct_eq(token.as_bytes())) {
+      if !given.is_empty() && !token.is_empty() && bool::from(given.as_bytes().ct_eq(token.as_bytes())) {
         found = Some(caller);
       }
     }

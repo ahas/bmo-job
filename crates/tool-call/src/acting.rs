@@ -7,7 +7,7 @@
 
 use serde_json::{Value, json};
 
-use crate::{Refused, Service, Session, get, patch, receiver_service, turn_agent};
+use crate::{Refused, Service, Session, get, owner_account, patch, receiver_service, turn_agent};
 
 /// The account the agent's run acts as, as the receiver answers it.
 pub async fn agent_account(receiver: &Service, agent: &str) -> Result<i64, Refused> {
@@ -24,7 +24,7 @@ pub async fn agent_account(receiver: &Service, agent: &str) -> Result<i64, Refus
 /// The account the session's run acts as: the receiver's answer for the turn's agent, else the account the
 /// session's record names, else none.
 pub async fn run_account(session: &Session) -> Option<i64> {
-  let named = || session.owner_account.as_deref().and_then(|account| account.trim().parse().ok());
+  let named = || owner_account(session).ok().flatten();
   let Some(agent) = turn_agent(session) else {
     return named();
   };

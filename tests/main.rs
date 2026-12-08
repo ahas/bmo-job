@@ -20,6 +20,7 @@ mod leases;
 mod notes;
 mod openapi;
 mod operate;
+mod platform_mode;
 mod plugin;
 mod port;
 mod questions;

@@ -53,8 +53,9 @@ The account service the service asks who reaches what (docs/api.md, "Access").
 | `address` | The account service's base address |
 | `token_file` | The file holding the bearer token the account service takes for its relation routes, read as `[server] token_file` is |
 
-Left out, nothing is asked: every call made for a person is answered 503 `access-unchecked`, and the platform's
-calls pass as before.
+It is read in console mode alone (docs/api.md, "Access"). Left out there, nothing is asked: every call made for a
+person is answered 503 `access-unchecked`, and the platform's calls pass as before. In standalone mode the section
+is not read, its token file included.
 
 ### `[unattended]`
 

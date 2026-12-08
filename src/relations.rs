@@ -1,11 +1,14 @@
 //! Who reaches what, as the account service's relations answer it (docs/api.md, "Access"): the service names
 //! each thing it keeps as a relation object, writes the person an item is for as its owner, and asks whether the
 //! person a call acts for holds a relation on what the call touches. It keeps no permission rule of its own, and
-//! a check the account service does not answer allows nothing.
+//! a check the account service does not answer allows nothing. The platform mode decides here alone whether
+//! anything is judged: standalone holds every relation without asking and writes none; console asks the account
+//! service, and allows nothing it does not answer as held.
 
 use bmo_job_client::Code;
 use serde::{Deserialize, Serialize};
 
+use crate::platform_mode::PlatformMode;
 use crate::refusal::Refusal;
 
 /// Owning an item: written for the person its work is for.
@@ -53,10 +56,17 @@ impl Tuple {
   }
 }
 
-/// The account service, where the settings name one, and the client its calls travel on.
+/// How relations are judged: by nobody in standalone mode, by the account service in console mode, where the
+/// settings name one, and the client its calls travel on.
 #[derive(Debug, Clone)]
 pub struct Relations {
-  reach: Option<Reach>,
+  judging: Judging,
+}
+
+#[derive(Debug, Clone)]
+enum Judging {
+  Standalone,
+  Console(Option<Reach>),
 }
 
 #[derive(Debug, Clone)]
@@ -67,30 +77,56 @@ struct Reach {
 }
 
 impl Relations {
-  /// No account service: every call made for a person is answered as unchecked.
-  pub fn none() -> Self {
-    Self { reach: None }
+  /// The relations of `mode`: in console mode the account service `accounts` names, its address and token.
+  pub fn of(mode: PlatformMode, accounts: Option<(&str, &str)>) -> Self {
+    match (mode, accounts) {
+      (PlatformMode::Standalone, _) => Self::standalone(),
+      (PlatformMode::Console, Some((address, token))) => Self::at(address, token),
+      (PlatformMode::Console, None) => Self::none(),
+    }
   }
 
-  /// The account service at `address`, called with `token` on the road the transport gives that address.
+  /// Standalone mode: every relation holds without asking, and none is written.
+  pub fn standalone() -> Self {
+    Self {
+      judging: Judging::Standalone,
+    }
+  }
+
+  /// Console mode with no account service: every call made for a person is answered as unchecked.
+  pub fn none() -> Self {
+    Self {
+      judging: Judging::Console(None),
+    }
+  }
+
+  /// Console mode with the account service at `address`, called with `token` on the road the transport gives that
+  /// address. A blank address or token names no account service.
   pub fn at(address: &str, token: &str) -> Self {
-    let address = address.trim_end_matches('/').to_owned();
+    let address = address.trim().trim_end_matches('/').to_owned();
+    let token = token.trim().to_owned();
+    if address.is_empty() || token.is_empty() {
+      return Self::none();
+    }
     let http = bmo_app_transport::apply(reqwest::Client::builder().no_proxy(), &address)
       .build()
       .unwrap_or_default();
     Self {
-      reach: Some(Reach {
+      judging: Judging::Console(Some(Reach {
         address,
-        token: token.to_owned(),
+        token,
         http,
-      }),
+      })),
     }
   }
 
   fn reach(&self) -> Result<&Reach, Refusal> {
-    self.reach.as_ref().ok_or_else(|| {
-      unchecked("No account service is named in the settings ([accounts]), so no person's call is checked.")
-    })
+    match &self.judging {
+      Judging::Console(Some(reach)) => Ok(reach),
+      Judging::Console(None) | Judging::Standalone => Err(unchecked(
+        "No account service is named in the settings ([accounts]), so no person's call is checked.",
+      )),
+    }
   }
 
   /// Whether each relation holds, in the order asked.
@@ -105,6 +141,9 @@ impl Relations {
     }
     if asked.is_empty() {
       return Ok(Vec::new());
+    }
+    if let Judging::Standalone = self.judging {
+      return Ok(vec![true; asked.len()]);
     }
     let reach = self.reach()?;
     let answer = reach
@@ -154,8 +193,12 @@ impl Relations {
     Err(forbidden(account, relation, &object, what))
   }
 
-  /// Writes one relation; one that stands already changes nothing.
-  pub async fn write(&self, tuple: &Tuple) -> Result<(), Refusal> {
+  /// Writes one relation, and answers whether it was written: standalone mode keeps no relation and writes none.
+  /// One that stands already changes nothing.
+  pub async fn write(&self, tuple: &Tuple) -> Result<bool, Refusal> {
+    if let Judging::Standalone = self.judging {
+      return Ok(false);
+    }
     let reach = self.reach()?;
     reach
       .http
@@ -165,7 +208,7 @@ impl Relations {
       .send()
       .await
       .and_then(reqwest::Response::error_for_status)
-      .map(|_| ())
+      .map(|_| true)
       .map_err(|error| {
         unchecked(&format!(
           "The account service did not write that {} is {} of {}: {error}.",

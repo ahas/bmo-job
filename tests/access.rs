@@ -64,3 +64,15 @@ async fn an_unserved_route_and_a_misshapen_request_are_refused_in_the_error_shap
   let bad_limit = service.raw(reqwest::Method::GET, "/items?limit=0").send().await.expect("answered");
   assert_eq!(refusal(bad_limit).await, (400, "bad-request".to_owned()));
 }
+
+#[tokio::test]
+async fn an_empty_token_matches_nothing_even_where_an_empty_one_is_taken() {
+  let access = Access::shared("");
+  assert!(access.caller("").is_none());
+  let service = Service::start_taking(access).await;
+
+  let empty = service.client_with("").health().await.expect_err("an empty bearer");
+  assert_eq!((empty.status(), empty.code()), (Some(401), Some("unauthorized")));
+  let bare = reqwest::get(format!("{}/health", service.url)).await.expect("answered");
+  assert_eq!(bare.status().as_u16(), 401);
+}
