@@ -1,35 +1,13 @@
-//! Who may operate the queue from the agent road: change an item's state, place, words or notices, take a note
-//! back, move a work order or a task, pause a queue or hold it, and break a lease (bmo-job's `docs/tools.md`,
-//! 「Who may operate the queue」). The console lets the platform's administrator do it, and a person who may change
-//! its live screen; the agent road judges the first alone, from what the session's issuer wrote into its record,
-//! and refuses everyone else with who may and the next step.
+//! Who may operate the queue from a shell: change an item's state, place, words or notices, take a note back, move
+//! a work order or a task, pause a queue or hold it, and break a lease (bmo-job's `docs/tools.md`, 「Who may
+//! operate the queue」). Whether a person may is the account service's word, judged by the job service on the
+//! person a call acts for; a shell that names nobody it could judge is refused here first.
 
-use crate::{Refused, Session};
-
-/// The resource the issuer writes into the record of the platform's operator alone: a supervisor of no account and
-/// the administrator's own. The entries that operate the queue declare it as their grant, so the host refuses any
-/// other record before the tool runs.
-pub const OPERATOR_GRANT: &str = "node.admin";
+use crate::Refused;
 
 /// Who may operate the queue, as every refusal of this module says it.
-pub const WHO_MAY: &str = "the platform's administrator, whose supervisors' sessions hold the operator's grant \
-                           node.admin, or a person who may change the console's live screen";
-
-/// Whether the session's record holds the operator's grant; refused with who may and the next step where not.
-pub fn session_may(session: &Session, what: &str) -> Result<(), Refused> {
-  if session.holds_grant(OPERATOR_GRANT) {
-    return Ok(());
-  }
-
-  Err(Refused::judged(
-    format!(
-      "{what} operates the queue, and this session's record holds no operator's grant {OPERATOR_GRANT}, so who it acts \
-       for may not do it from here; nothing was changed"
-    ),
-    WHO_MAY,
-    "ask the platform's operator, or the person who asked for it, to do it in the console's live screen",
-  ))
-}
+pub const WHO_MAY: &str = "a person who holds editor on the item or queue in the account service, through a \
+                           supervisor's session that acts for them, the console, or their own shell";
 
 /// Whether this shell may operate the queue: a person's shell may, and a harness's or a job's, which sets any
 /// variable it likes and so names nobody the verb could judge, is refused with who may and the next step.

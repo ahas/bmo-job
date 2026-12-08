@@ -14,8 +14,9 @@ These rules hold every change to this repository.
 
 ## Boundaries
 
-- **The service is middleware:** it stores and serves, and never executes. It calls no other unit; its
-  one outgoing call is a delivery to the address a subscriber registered. The routes it serves are listed in
+- **The service is middleware:** it stores and serves, and never executes. Its outgoing calls are a delivery
+  to the address a subscriber registered and the account service's relation routes, which judge who reaches what.
+  It keeps no access rule of its own. The routes it serves are listed in
   its API document, and the OpenAPI document is generated from the client's types.
 - **Dependencies:** crates from the registry pinned in the workspace manifest, crates of this
   repository by a path inside it, and among other repositories only the base libraries

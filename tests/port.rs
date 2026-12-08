@@ -283,7 +283,7 @@ async fn the_open_items_are_read_in_the_ports_shape_oldest_first() {
   let waiting =
     approve(&service.approver(), item_in(&client, "project-7", "waiting", Some("runner-a")).await).await;
   let draft = item_in(&client, "project-7", "draft", None).await;
-  // The shared token is no approver: its approval is a recommendation, and the draft is not approved.
+  // The shared token acts for no person: its approval is a recommendation, and the draft is not approved.
   let recommended = approve(&client, item_in(&client, "project-7", "recommended", None).await).await;
   assert_eq!(recommended.state, ItemState::Draft);
   let held = moved(

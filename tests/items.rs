@@ -372,6 +372,7 @@ async fn a_typed_actor_name_has_no_effect() {
   let answer = reqwest::Client::new()
     .patch(format!("{}/items/{}", service.url, item.id))
     .bearer_auth(support::APPROVER_TOKEN)
+    .header(bmo_job_client::ACTING_HEADER, support::APPROVER_ACCOUNT.to_string())
     .json(&serde_json::json!({ "approval": { "actorName": "somebody-else" } }))
     .send()
     .await

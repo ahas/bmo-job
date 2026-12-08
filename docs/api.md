@@ -8,8 +8,9 @@ serves on them, and repeats none of it.
 The service is a todo kept as middleware, in the way Redis is one: it stores items, their notes, reports,
 reviews, the queues the items wait in, leases on items, questions and their replies,
 subscriptions, and the values a label key may take, and serves them through this API and nothing else. It never
-executes: it launches no process or run, calls no other unit and registers nothing anywhere. The one call it
-makes is a delivery to the address a subscriber registered. Who a member belongs to is opaque to it: `scope`,
+executes: it launches no process or run and registers nothing anywhere. It makes two kinds of call: a delivery to
+the address a subscriber registered, and a question to the account service of whether a person holds a relation,
+or a relation written there when a person's item is raised (Access). Who a member belongs to is opaque to it: `scope`,
 `assigneeName`, `requesterName`, `holderName`, `askerName` and `actorName` are the caller's strings, and `labels`
 the caller's metadata, none of which it reads but for two things: an item raised with a label the settings name
 unattended opens at once (Items, "Unattended labels"), and a label key a caller published a list of values for
@@ -32,9 +33,25 @@ notices off (Items, "Held, and why" and "Notices switched off"), and who holds a
   from an item"), whether it may settle a question put to the supervisor, ask a person, put a question to a
   person or take it back (Questions and replies, "The addressee"), and which moves of an item's close record it
   may make (Items, "Where its closes stand").
-- **No row is owned by a person or a unit.** Who calls is known by the token alone, and the names an item, a
-  lease, a question or a subscription keeps are the caller's strings or the caller's name in the settings: the
-  queue keeps no row owned by a person or a unit, so the delegation chain's reach has nothing to judge here.
+- **A call is made for the platform or for a person.** A request carrying the header `Acting-Account`, a
+  positive account id, is made for the person of that account; one without it is the platform's, and passes as
+  its token lets it. A header that is not a positive integer is answered 400 `bad-request`.
+- **What a person reaches is the account service's relations, and nothing the service keeps of its own.** Each
+  item is the object `job/item:{itemId}`, each queue `job/queue:{queueName}`, and everything else the service
+  holds the one object `job/service:root`. A call for a person needs `viewer` on what it touches to read and
+  `editor` to change it: a call naming an item, or a question or lease of one, is judged on that item; a question
+  of no item on the service; a call naming a queue on that queue; and every other route on the service. Whoever
+  governs the person holds those relations through the account service's own rules, and the service adds none. A call lacking the relation is answered 403 `forbidden`, `whoMay` naming who holds it and
+  `next` the step; a call the account service cannot be asked about is answered 503 `access-unchecked`, and
+  changes nothing.
+- **The lists hold what the person views.** `GET /items` and `GET /questions` for a person answer only the items,
+  and the questions of the items, the person holds `viewer` on; `GET /items?open=1` needs `viewer` on the
+  service; `PATCH /items` changes each item the person holds `editor` on and refuses the rest as `forbidden`.
+- **An item belongs to the account its work is for.** `account` is fixed when it is raised: the raise's own
+  `account`, else the person the call is made for, else the account of the item it is raised from, else none,
+  the platform's own work. The service writes that person as the item's `owner` in the account service before the
+  raise is kept, so a raise the account service refuses keeps nothing. A person raising for an account not
+  their own needs `editor` on the service, and a raise from an item needs `viewer` on that item.
 - **A refusal or failure is one body:** `code`, the code a machine reads, and `error`, one English sentence;
   where the refusal has them to say, `whoMay`, who may do what was refused, and `next`, the step the caller
   takes instead, each left out where there is none. This is the application SDK's refusal shape, and what a
@@ -77,11 +94,12 @@ asked for it and who is to take it, the caller's scope and labels, its approvals
 | `assigneeName` | Who alone may lease it, or null for anyone |
 | `requesterName` | Who asked for it, or null |
 | `scope`, `labels` | The caller's opaque scope, or null, and its metadata |
-| `approvals` | Each approval given, `kind`, `callerName` and `at`, oldest first (below) |
+| `approvals` | Each approval given, `kind`, `callerName`, `account` where it was a person's, and `at`, oldest first (below) |
 | `rejections` | How many times its work was sent back: the `rejection` entries of its review (Reviews), read and never written |
 | `closeRecord` | Where its closes stand, one entry per repository its work was closed in, in the order the change goes live (below); `[]` while nothing of it is merged or permitted |
 | `mergedInto` | The item a merged item was folded into, or null |
 | `raisedBy` | The item it was raised from, or null (below) |
+| `account` | The account whose person the work is for, fixed when it is raised, or null for the platform's own work (Access) |
 | `leaseId` | The lease standing on it, or null |
 | `hold` | Why it is held, while it is: `reason`, `callerName` and `at`, or null (below) |
 | `noticesOff` | Why notices of it are switched off, while they are: `reason`, `callerName` and `at`, or null (below) |
@@ -101,17 +119,18 @@ asked for it and who is to take it, the caller's scope and labels, its approvals
 - **An approval is given by a change carrying `approval`,** which holds at most `at`, the time it was given,
   the time of the change where left out. An `actorName` in it is read and has no effect.
 - **Who gave it is the caller the request's token names** (Access), recorded as `callerName`; an approval
-  given with the shared token, or recorded with no caller, has `callerName` null.
-- **Its `kind` is fixed when it is given,** by the settings the service runs with: `approval` where the caller
-  is one the settings mark as an approver (docs/settings.md, `[callers]`), and `recommendation` for any other
-  caller and for the shared token.
+  given with the shared token, or recorded with no caller, has `callerName` null. The person the call was made
+  for is recorded as `account`, left out where it was the platform's.
+- **Its `kind` is fixed when it is given,** by whom the call is made for: `approval` where it is made for a
+  person, who holds `editor` on the item since the call reached it (Access), and `recommendation` where it is the
+  platform's.
 - **Only an approval of the kind `approval` opens a draft.** A recommendation is recorded beside the others
-  and moves nothing: the item stays a draft until an approver's approval reaches it.
+  and moves nothing: the item stays a draft until a person's approval reaches it.
 - **An approval the store holds with no kind,** such as one imported, reads as `approval` with `callerName`
   null.
 - **An approval is withdrawn by a change carrying `state: "draft"`** on an item `open` or `held`: the item goes
   back to `draft`, every approval of the kind `approval` is taken off `approvals`, the recommendations stay, and a
-  hold it stood under is cleared. It waits for an approver's approval again, as any draft does, whatever labels
+  hold it stood under is cleared. It waits for a person's approval again, as any draft does, whatever labels
   it carries. The change is told as `item.changed` with `previousState` and `changedBy` (Events), which say whose
   withdrawal it was. Any caller may withdraw, as
   any may hold or drop.
@@ -129,8 +148,17 @@ asked for it and who is to take it, the caller's scope and labels, its approvals
 - **It carries a note saying so,** written as it is raised under the actor name `bmo-job`, with the label
   `opened` at `unattended`: that the item opened by itself, the label it matched and the setting that names it.
   The note is told as `note.created` after the item's `item.created`.
-- **Only the raise reads them.** Labels a later change gives a draft open nothing; that draft waits for an
-  approver's approval as any other does.
+- **Only the raise reads them.** Labels a later change gives a draft open nothing; that draft waits for a
+  person's approval as any other does.
+
+### Opened on its owner's word
+
+- **An item a person raises for their own account opens at once.** The raise is that person's approval: the item
+  is raised `open` with one approval of the kind `approval`, recorded with the caller's name and the person's
+  `account`.
+- **It carries a note saying so,** written under the actor name `bmo-job` with the label `opened` at `owner`, told
+  as `note.created` after the item's `item.created`. A raise for the platform, or for an account other than the
+  caller's person, opens only by an unattended label or a later approval.
 
 ### Raised from an item
 
@@ -290,7 +318,7 @@ An item a lease stands on keeps what its holder took it with until that lease en
 
 | From | To | By |
 |---|---|---|
-| `draft` | `open` | an approval of the kind `approval`: a change carrying `approval` from an approver, with or without `state: "open"` |
+| `draft` | `open` | an approval of the kind `approval`: a change carrying `approval` made for a person, with or without `state: "open"` |
 | `open`, `held` | `draft` | `state: "draft"`, the approval withdrawn (Approvals) |
 | `open` | `leased` | a lease, `POST /leases`, and by nothing else |
 | `leased` | `open` | the lease given back or run out |
@@ -313,7 +341,7 @@ to an item past `draft` is recorded beside the others and moves nothing.
 | Method and path | Does |
 |---|---|
 | `GET /items` | Items in queue order, filtered by `state`, `queueName`, `assigneeName`, `scope`, `label` (a key, or `key=value`), `ids`, `raisedBy` (the items raised from that item), `close` (the phases an entry of the record may stand at, comma-separated: `open`, `testing`, `waiting-batch` — an item is listed where any one of its entries stands at any one of them) and `q` (words found in the title, the brief or the goal, in any case) |
-| `POST /items` | Raises an item as a `draft`, or `open` where it carries an unattended label (above): `title`, `goal` and `queueName` required, `background`, `conversation`, `priority`, `assigneeName`, `requesterName`, `scope`, `labels` and `raisedBy` optional, `raisedBy` taken from the caller's one standing lease where it is left out (above). A raise naming `brief` is answered 400 `bad-request`, `next` saying to name those words as `goal` (Its three texts, above). A `raisedBy` naming no item is answered 422 `unknown-item`, and a label value off its key's list 422 `label_value_unknown` (Label values). Answers 201 and the item |
+| `POST /items` | Raises an item as a `draft`, or `open` where it carries an unattended label or is raised on its owner's word (above): `title`, `goal` and `queueName` required, `background`, `conversation`, `priority`, `assigneeName`, `requesterName`, `scope`, `labels`, `raisedBy` and `account` optional, `raisedBy` taken from the caller's one standing lease where it is left out (above). A raise naming `brief` is answered 400 `bad-request`, `next` saying to name those words as `goal` (Its three texts, above). A `raisedBy` naming no item is answered 422 `unknown-item`, and a label value off its key's list 422 `label_value_unknown` (Label values). Answers 201 and the item |
 | `GET /items/{itemId}` | One item, its three texts whole and its rewrites nowhere |
 | `PATCH /items` | Changes the labels of several items at once, `ids` (1 to 200 item numbers) and `labels`, a merge of label keys: a key given a value is set to it, a key given null is taken off, and every other key stands. Each item changes as `PATCH /items/{itemId}` changing its labels alone would, a leased one as "While leased" says, and one refused does not hold back the rest. Answers 200 with `changed`, the items as they now stand, and `refused`, each `itemId`, `code`, `error` and, where it has them, `whoMay` and `next`, as that item's own change would have been refused |
 | `PATCH /items/{itemId}` | Changes an item as a merge patch: `state` (`draft` withdraws its approval, above), `approval` (`at`, which is the time of the change where left out; the caller is the token's), `mergedInto`, `title`, `brief` (an old row's text, above), `queueName`, `priority`, `position`, `assigneeName`, `requesterName`, `scope`, `labels`, `reason` (with a move to `held`, above), `noticesOff` (above). A nullable field set to null is cleared. A change naming `background`, `goal` or `conversation` is answered 400 `bad-request`, `next` saying to rewrite the item (Its three texts, above). A label value new or changed off its key's list is answered 422 `label_value_unknown` (Label values). A leased item changes as "While leased" (above) says |
@@ -804,7 +832,8 @@ The crate `bmo-job-client` in `crates/client` is the contract in Rust: every bod
 as a call of `JobClient`, the event stream read as events, the webhook's signature checked, and the OpenAPI
 document generated from those types. The package `bmo-job-client` in `package/` is the same contract in
 TypeScript: the types `openapi-typescript` generates from `docs/openapi.json`, at the entry point and at the
-package's `./schema` subpath, and `jobClient(baseUrl, token)`, whose calls are the document's routes, each
+package's `./schema` subpath, and `jobClient(baseUrl, token, fetch?, actingAccount?)`, whose calls are the
+document's routes, made for the person of `actingAccount` where it is given (Access), each
 answer typed by the route and each refusal read in the error shape. A caller uses one of them and writes no
 client of its own.
 
@@ -822,9 +851,10 @@ client of its own.
 
 The plugin is `bmo-job`: the MCP server the service's own binary starts and the skill beside it in
 `crates/plugin/skills/bmo-job`. The server is started with the service's address and, from the environment,
-the token it calls with (docs/cli.md). Every call it makes is the caller's that token names, so an approval
-given through `job_item_update` is recorded under that caller and is of the kind `approval` only where the
-settings mark that caller as an approver (Items, "Approvals"); the tool takes no name of who approves.
+the token it calls with, and the account it acts for where one is named (docs/cli.md). Every call it makes is the
+caller's that token names, made for that account's person where one is named, so an approval given through
+`job_item_update` is recorded under that caller and is of the kind `approval` only where the server acts for a
+person (Items, "Approvals"); the tool takes no name of who approves.
 
 ### The tools
 

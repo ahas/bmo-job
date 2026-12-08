@@ -12,10 +12,7 @@ use tool_call::{Service as Reached, leases, operator, queues};
 use support::{START, Service, TOKEN};
 
 fn reached(service: &Service) -> Reached {
-  Reached {
-    url: service.url.clone(),
-    token: TOKEN.to_owned(),
-  }
+  Reached::new(service.url.clone(), TOKEN)
 }
 
 async fn read(service: &Reached, id: i64) -> Value {

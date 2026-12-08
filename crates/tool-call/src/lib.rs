@@ -250,15 +250,48 @@ fn queue_name_of(root: &Path) -> String {
     .unwrap_or_else(|| "todo".to_owned())
 }
 
-/// One service a tool reaches: its base address and its bearer.
+/// One service a tool reaches: its base address, its bearer, and the person its calls act for, where they act for
+/// one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Service {
   pub url: String,
   pub token: String,
+  /// The account of the person every call acts for, sent as the job service's `Acting-Account`; none where the
+  /// calls are the platform's own.
+  pub acting: Option<i64>,
+}
+
+impl Service {
+  /// A service reached with `token`, its calls the platform's own.
+  pub fn new(url: impl Into<String>, token: impl Into<String>) -> Self {
+    Self {
+      url: url.into(),
+      token: token.into(),
+      acting: None,
+    }
+  }
+
+  /// The same service, its calls the platform's own: a filing and an approval a session makes are its
+  /// supervisor's, never the word of the person it acts for.
+  pub fn for_platform(&self) -> Self {
+    Self {
+      acting: None,
+      ..self.clone()
+    }
+  }
+
+  fn authorized(&self, request: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
+    let request = request.bearer_auth(&self.token);
+    match self.acting {
+      Some(account) => request.header(bmo_job_client::ACTING_HEADER, account.to_string()),
+      None => request,
+    }
+  }
 }
 
 /// The job service: its settings under the data root, and the chat caller's token where the deployment keeps
-/// one, since filing and approving are the chat agent's acts.
+/// one, since filing and approving are the chat agent's acts. Its calls act for the account the session acts for,
+/// so the account service's relations judge what they reach.
 pub fn job_service(session: &Session) -> Result<Service, String> {
   let root = data_root(session);
   let settings: toml::Table = std::fs::read_to_string(root.join("env/bmo-job.toml"))
@@ -283,8 +316,9 @@ pub fn job_service(session: &Session) -> Result<Service, String> {
     .or_else(|| token_file(&root.join("env/job-chat.token")))
     .or_else(|| token_file(&root.join("env/job.token")))
     .ok_or_else(|| "the job service's token is set nowhere".to_owned())?;
+  let acting = session.owner_account.as_deref().and_then(|account| account.trim().parse().ok());
 
-  Ok(Service { url, token })
+  Ok(Service { url, token, acting })
 }
 
 /// The agency's control port, from its own environment file.
@@ -298,7 +332,7 @@ pub fn agency_service(session: &Session) -> Result<Service, String> {
     .or_else(|| variable("AGENCY_CONTROL_TOKEN_FILE", &file).and_then(|path| token_file(Path::new(&path))))
     .ok_or_else(|| "the agency's token is set nowhere".to_owned())?;
 
-  Ok(Service { url, token })
+  Ok(Service::new(url, token))
 }
 
 /// The receiver, from its own environment file.
@@ -319,7 +353,7 @@ pub fn receiver_service(session: &Session) -> Result<Service, String> {
     .or_else(|| token_file(&root.join("env/receiver.token")))
     .ok_or_else(|| "the receiver's token is set nowhere".to_owned())?;
 
-  Ok(Service { url, token })
+  Ok(Service::new(url, token))
 }
 
 /// The variable of the record naming the gate's address.
@@ -345,6 +379,7 @@ pub fn gate_service(session: &Session) -> Option<Service> {
   Some(Service {
     url: url.trim_end_matches('/').to_owned(),
     token,
+    acting: None,
   })
 }
 
@@ -460,9 +495,7 @@ fn unreached(service: &Service) -> impl FnOnce(reqwest::Error) -> Refused + '_ {
 
 /// A read of one service route.
 pub async fn get(service: &Service, path: &str, query: &[(&str, String)]) -> Result<Value, Refused> {
-  let mut request = client_for(&service.url)
-    .get(format!("{}{}", service.url, path))
-    .bearer_auth(&service.token);
+  let mut request = service.authorized(client_for(&service.url).get(format!("{}{}", service.url, path)));
 
   for (key, value) in query {
     request = request.query(&[(key, value)]);
@@ -475,9 +508,8 @@ pub async fn get(service: &Service, path: &str, query: &[(&str, String)]) -> Res
 
 /// A POST of one JSON body.
 pub async fn post(service: &Service, path: &str, body: &Value) -> Result<Value, Refused> {
-  let response = client_for(&service.url)
-    .post(format!("{}{}", service.url, path))
-    .bearer_auth(&service.token)
+  let response = service
+    .authorized(client_for(&service.url).post(format!("{}{}", service.url, path)))
     .json(body)
     .send()
     .await
@@ -488,9 +520,8 @@ pub async fn post(service: &Service, path: &str, body: &Value) -> Result<Value, 
 
 /// A PATCH of one JSON body.
 pub async fn patch(service: &Service, path: &str, body: &Value) -> Result<Value, Refused> {
-  let response = client_for(&service.url)
-    .patch(format!("{}{}", service.url, path))
-    .bearer_auth(&service.token)
+  let response = service
+    .authorized(client_for(&service.url).patch(format!("{}{}", service.url, path)))
     .json(body)
     .send()
     .await
@@ -501,9 +532,8 @@ pub async fn patch(service: &Service, path: &str, body: &Value) -> Result<Value,
 
 /// A DELETE of one route, answered with what it answers, null where it answers nothing.
 pub async fn delete(service: &Service, path: &str) -> Result<Value, Refused> {
-  let response = client_for(&service.url)
-    .delete(format!("{}{}", service.url, path))
-    .bearer_auth(&service.token)
+  let response = service
+    .authorized(client_for(&service.url).delete(format!("{}{}", service.url, path)))
     .send()
     .await
     .map_err(unreached(service))?;

@@ -54,8 +54,8 @@ bmo use bmo/todo_show --json '{"item": "<id>"}'
 
 ## bmo/todo_add
 
-Files a row through the job service. It is a draft until an approver approves it, unless the deployment opens
-its labels unattended.
+Files a row through the job service, for the account the session acts for. It is a draft until a person who holds
+editor on it approves it, unless the deployment opens its labels unattended.
 
 - `title` (required): the row's title.
 - `goal` (required): what the row is to reach, in the words the work is to answer to. Say the outcome, not the
@@ -132,7 +132,7 @@ To move the work of an item a job is running, use `bmo/job_reassign`.
 
 ### One item beyond its labels
 
-These change one item, named by `item`, and only the operator may make them ("Who may operate the queue"):
+These change one item, named by `item`, where the person the session acts for may ("Who may operate the queue"):
 
 - `state`: `held` with `reason` (a sentence), `open` to release it, `draft` to withdraw its approval, `dropped`
   to close it, `merged` with `mergedInto`. `done` is refused: an item closes by its final report and its orderer's review.
@@ -159,7 +159,7 @@ stopped and its run goes on to its end.
 
 ## bmo/todo_note_remove
 
-Takes one note of an item back: `item` and `note`, the number `todo_show` shows as `(note <id>)`. Only the operator.
+Takes one note of an item back: `item` and `note`, the number `todo_show` shows as `(note <id>)`. Where the person the session acts for may.
 
 ## bmo/queue_list and bmo/queue_show
 
@@ -169,13 +169,13 @@ line, then `- hold <id>: <reason> · <holder> · until <ms>` or `· until releas
 ## bmo/queue_set
 
 `queue` and `state`, `paused` or `open`. A paused queue gives no next lease; items already leased keep their leases
-and their work runs on, which the answer says. Only the operator.
+and their work runs on, which the answer says. Where the person the session acts for may.
 
 ## bmo/queue_hold_add and bmo/queue_hold_remove
 
 `queue_hold_add`: `queue`, `reason`, and `until` (epoch milliseconds) where the hold ends by itself; the turn's agent
 holds it. `queue_hold_remove`: `queue` and `hold`, the number `queue_show` shows; the other holds stand. A hold is
-added and released one at a time, never the list whole. Only the operator.
+added and released one at a time, never the list whole. Where the person the session acts for may.
 
 ```
 bmo use bmo/queue_hold_add --json '{"queue": "todo", "reason": "<why>"}'
@@ -186,15 +186,14 @@ bmo use bmo/queue_hold_remove --json '{"queue": "todo", "hold": <id>}'
 
 `lease_list`, narrowed by `holder` or `queue`: `lease <id> · #<item> <title> · held by <holder> · queue <q> · runs
 out at <ms>`. `lease_show` with `lease`: that line and what it holds fixed and why. `lease_remove` with `lease` breaks
-it: its item is open again for the next lease, and the holder's run is not stopped. Only the operator.
+it: its item is open again for the next lease, and the holder's run is not stopped. Where the person the session acts for may.
 
 ## Who may operate the queue
 
-A state, place, title, brief or notices change, a note taken back, a queue paused or
-held, and a lease broken are the operator's: the platform's administrator, whose supervisors' sessions hold the
-grant `node.admin`, or a person who may change the console's live screen. Another session is refused before
-anything changes: the host answers `the session holds no grant for node.admin`, and `todo_set`'s own refusal says who
-may and the next step. Do not retry; ask the platform's operator, or the person who asked for it, to make it in the console's live screen.
+A state, place, title, brief or notices change, a note taken back, a queue paused or held, and a lease broken are
+made for the person the session acts for, and the job service lets each through only where that person holds editor
+on the item or the queue it touches. Otherwise it is refused `forbidden`, nothing changed, with who may and the next
+step. Do not retry; ask the person who asked for it, or whoever governs them, to make it.
 
 ## bmo/todo_approve
 
@@ -206,7 +205,7 @@ Approves an item under the chat caller's token, or withdraws its approval.
   again, its approvals taken off.
 
 The answer is `id` and `state`. After an approval, `state` still `draft` means the approval was recorded as a
-recommendation: this caller is no approver, and the item waits for one. After a withdrawal, `state` is `draft`.
+recommendation: a supervisor's approval is the platform's word, and the item waits for its person's own. After a withdrawal, `state` is `draft`.
 
 A withdrawal is refused on an item a lease stands on: a job is working it. The refusal names the lease and its
 holder, and its `Next:` says the way on: withdraw once the lease has ended, or hold the item first, which ends the
@@ -229,7 +228,8 @@ An answer with `isError: true` is a refusal; its text says why, and where it say
 | `<n> waiting items carry ..., more than the 200 one change takes` | Nothing changed. Narrow the label, e.g. `key=value` in place of `key`, or name the items by their numbers, 200 at most a call. |
 | `no waiting item carries ...` | Nothing matched. Read `bmo/todo_list` with `all: true` and name the items. |
 | `conflict` | The item's state does not allow it. Read it with `bmo/todo_show` and act on its state. |
-| `the session holds no grant for node.admin` (the host's), or `... holds no operator's grant node.admin` | Not this session's to do. Ask the platform's operator, or the person who asked, to do it in the console's live screen. |
+| `forbidden` | The person the session acts for holds no relation that lets them make it. Not this session's to do: ask the person who asked for it, or whoever governs them, to make it. |
+| `access-unchecked` | The account service could not be asked. Nothing changed; say the account service could not be reached. |
 | `an item moves to done only by its close` | The job's close and its orderer's review close it. |
 | `reason_required` / `reason_without_hold` | A move to `held` carries `reason`; give `reason` with `held` alone. |
 | `unknown-item` | `mergedInto` names no item. Read `bmo/todo_list` with `all: true`. |

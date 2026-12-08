@@ -67,7 +67,7 @@ mod scopes;
 mod signature;
 mod subscriptions;
 
-pub use client::{ClientFailure, JobClient};
+pub use client::{ACTING_HEADER, ClientFailure, JobClient};
 pub use codes::{Code, ErrorBody};
 pub use events::{Event, EventKind, EventQuery, NewEvent};
 pub use fields::Labels;

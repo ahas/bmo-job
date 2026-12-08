@@ -45,9 +45,9 @@ name = "job.review"
 file = "job/tokens/review.token"
 
 # The settings each release links to as settings.toml. The agency carries the supervisors' token, so it alone
-# supervises; the console is where the owner approves, so its approval opens a draft; the receiver answers the
-# owner's questions in their chat and the review files items, both for a person. An item the owner asked for, and
-# the review of the owner's own pull request, open by themselves.
+# supervises. Who reaches what is the account service's relations, asked with the web server's own bearer: a person a
+# caller acts for opens a draft where they hold editor on it, and an item filed on its owner's own word opens at once.
+# The review of a pull request opens by itself.
 [[settings]]
 file = "env/bmo-job.toml"
 text = '''
@@ -61,7 +61,6 @@ supervises = true
 
 [callers.console]
 token_file = "{{data_root}}/job/tokens/console.token"
-approves = true
 
 [callers.receiver]
 token_file = "{{data_root}}/job/tokens/receiver.token"
@@ -70,14 +69,17 @@ token_file = "{{data_root}}/job/tokens/receiver.token"
 token_file = "{{data_root}}/job/tokens/review.token"
 
 [unattended]
-labels = ["asked-by=owner", "lane=pr-review"]
+labels = ["lane=pr-review"]
+
+[accounts]
+address = "{{value.web.address}}"
+token_file = "{{data_root}}/env/web.token"
 
 [database]
 url = "sqlite://{{data_root}}/job/job.db?mode=rwc"
 '''
 
-# The console reaches the service with its own caller token, so an approval given there is recorded as the
-# console's.
+# The console reaches the service with its own caller token, and names the signed-in person it acts for.
 [[line]]
 file = "env/web-console.env"
 key = "JOB_ADDRESS"

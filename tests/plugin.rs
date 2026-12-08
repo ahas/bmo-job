@@ -197,15 +197,19 @@ async fn the_server_lists_exactly_the_drafts_tools() {
 #[tokio::test]
 async fn a_tool_calls_its_route_and_a_refusal_is_a_tool_error() {
   let service = Service::start().await;
-  let mut server = Server::started(&service.url, APPROVER_TOKEN, &[]).await;
+  let account = support::APPROVER_ACCOUNT.to_string();
+  let mut server = Server::started(&service.url, APPROVER_TOKEN, &["--account", &account]).await;
   let created = server
     .call(
       "job_item_create",
-      json!({ "title": "parser", "goal": "write it", "queueName": "build" }),
+      json!({ "title": "parser", "goal": "write it", "queueName": "build", "account": 9 }),
     )
     .await;
   let item_id = created["structuredContent"]["id"].as_i64().expect("the item's key");
-  assert_eq!(created["structuredContent"]["state"], "draft");
+  assert_eq!(
+    created["structuredContent"]["state"], "draft",
+    "filed for another person, it waits on approval"
+  );
   let approved = server.call("job_item_update", json!({ "itemId": item_id, "approval": {} })).await;
   assert_eq!(approved["structuredContent"]["state"], "open");
   assert_eq!(approved["structuredContent"]["approvals"][0]["callerName"], APPROVER);
@@ -379,6 +383,7 @@ async fn recorder() -> (String, mpsc::UnboundedReceiver<Value>, tokio::task::Joi
           rejections: 0,
           merged_into: None,
           raised_by: None,
+          account: None,
           lease_id: None,
           hold: None,
           notices_off: None,

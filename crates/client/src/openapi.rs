@@ -82,7 +82,8 @@ pub fn document(generator: &mut SchemaGenerator) -> Map<String, Value> {
   document
 }
 
-/// Adds the component schemas every part of the document refers to, the error shape and the bearer scheme.
+/// Adds the component schemas every part of the document refers to, the error shape, the bearer scheme and the
+/// header naming the person a call acts for.
 pub fn with_definitions(generator: &mut SchemaGenerator, document: &mut Map<String, Value>) {
   let error = generator.subschema_for::<crate::codes::ErrorBody>().to_value();
   let schemas = generator.take_definitions(true);
@@ -90,6 +91,17 @@ pub fn with_definitions(generator: &mut SchemaGenerator, document: &mut Map<Stri
     "components".into(),
     json!({
       "securitySchemes": { "bearer": { "type": "http", "scheme": "bearer" } },
+      "parameters": {
+        "Acting": {
+          "name": crate::client::ACTING_HEADER,
+          "in": "header",
+          "required": false,
+          "description": "The account of the person the call is made for, a positive integer. Left out, the call is \
+                          the platform's and passes as its token lets it; named, it reaches only what the account \
+                          service relates that person to, and is refused forbidden otherwise.",
+          "schema": { "type": "integer", "format": "int64", "minimum": 1 },
+        }
+      },
       "responses": {
         "Error": {
           "description": "a failure, in the common error shape",
@@ -112,7 +124,7 @@ fn tags() -> Value {
 }
 
 fn operation(route: &Route, generator: &mut SchemaGenerator) -> Value {
-  let mut parameters = Vec::new();
+  let mut parameters = vec![json!({ "$ref": "#/components/parameters/Acting" })];
   for name in path_parameters(route.path) {
     parameters.push(json!({
       "name": name,

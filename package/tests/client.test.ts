@@ -2,7 +2,7 @@
 
 import { expect, test } from "bun:test";
 
-import { type Item, type JobFetch, jobClient } from "bmo-job-client";
+import { ACTING_HEADER, type Item, type JobFetch, jobClient } from "bmo-job-client";
 
 const item: Item = {
   id: 7,
@@ -19,10 +19,11 @@ const item: Item = {
   requesterName: null,
   scope: null,
   labels: {},
-  approvals: [{ kind: "approval", callerName: "qa-admin", at: 1 }],
+  approvals: [{ kind: "approval", callerName: "tester", account: 41, at: 1 }],
   rejections: 0,
   mergedInto: null,
   raisedBy: null,
+  account: 41,
   leaseId: null,
   hold: null,
   noticesOff: null,
@@ -43,6 +44,18 @@ test("a call reaches its route with the token and reads the answer", async () =>
   expect(data?.state).toBe("open");
   expect(asked[0].url).toBe("http://job.test/items/7");
   expect(asked[0].headers.get("Authorization")).toBe("Bearer the-token");
+  expect(asked[0].headers.get(ACTING_HEADER)).toBeNull();
+});
+
+test("a client made for a person names their account on every call", async () => {
+  const asked: Request[] = [];
+  const fetch: JobFetch = async (input) => {
+    asked.push(input);
+    return new Response(JSON.stringify(item), { headers: { "Content-Type": "application/json" } });
+  };
+  const client = jobClient("http://job.test", "the-token", fetch, 41);
+  await client.GET("/items/{itemId}", { params: { path: { itemId: 7 } } });
+  expect(asked[0].headers.get(ACTING_HEADER)).toBe("41");
 });
 
 test("a refusal is read in the error shape", async () => {

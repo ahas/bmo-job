@@ -83,11 +83,16 @@ impl ClientFailure {
   }
 }
 
-/// A client of one job service, at its address and with its token.
+/// The header naming the person a call acts for, by their account's id; a call naming none acts for the platform
+/// (docs/api.md, "Access").
+pub const ACTING_HEADER: &str = "Acting-Account";
+
+/// A client of one job service, at its address and with its token, acting for the platform or for one person.
 #[derive(Debug, Clone)]
 pub struct JobClient {
   base: Url,
   token: String,
+  acting: Option<i64>,
   http: reqwest::Client,
 }
 
@@ -112,8 +117,26 @@ impl JobClient {
     Ok(Self {
       base,
       token: token.into(),
+      acting: None,
       http,
     })
+  }
+
+  /// The same client acting for the person of `account`, whose relations judge every call it makes.
+  pub fn acting_for(self, account: i64) -> Self {
+    Self {
+      acting: Some(account),
+      ..self
+    }
+  }
+
+  /// The request with the bearer token and, where the client acts for a person, that person's account.
+  fn authorized(&self, request: RequestBuilder) -> RequestBuilder {
+    let request = request.header(AUTHORIZATION, format!("Bearer {}", self.token));
+    match self.acting {
+      Some(account) => request.header(ACTING_HEADER, account.to_string()),
+      None => request,
+    }
   }
 
   /// The address of the route whose path is `segments`, each written as one path segment.
@@ -128,10 +151,7 @@ impl JobClient {
   }
 
   fn request(&self, method: reqwest::Method, segments: &[&str]) -> RequestBuilder {
-    self
-      .http
-      .request(method, self.url(segments))
-      .header(AUTHORIZATION, format!("Bearer {}", self.token))
+    self.authorized(self.http.request(method, self.url(segments)))
   }
 
   fn get(&self, segments: &[&str]) -> RequestBuilder {
@@ -168,9 +188,7 @@ impl JobClient {
     last_event_id: Option<i64>,
   ) -> Result<impl Stream<Item = Result<Event, ClientFailure>> + Send + 'static, ClientFailure> {
     let mut request = self
-      .http
-      .get(self.url(&["events"]))
-      .header(AUTHORIZATION, format!("Bearer {}", self.token))
+      .authorized(self.http.get(self.url(&["events"])))
       .header(ACCEPT, "text/event-stream")
       .query(query);
     if let Some(id) = last_event_id {

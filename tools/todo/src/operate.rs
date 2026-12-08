@@ -1,13 +1,14 @@
 //! The entries that read the queues and the leases, and those that operate the queue: an item's state, place, words
 //! and notices, a note taken back, a queue paused or opened, a hold added or released, and a lease broken
-//! (docs/tools.md, 「Items」 and 「The queue, its holds and its leases」). Each change is judged by the session's record first (`tool_call::operator`), then made through the
-//! shared operations `bmo-job` also makes.
+//! (docs/tools.md, 「Items」 and 「The queue, its holds and its leases」). Each is made through the shared operations
+//! `bmo-job` also makes, for the person the session acts for, and the job service judges it by that person's
+//! relations.
 
 use serde::Deserialize;
 use serde_json::Value;
 
 use tool_call::item_changes::{self, Change, Place};
-use tool_call::{Answer, Handed, Refused, Service, item_named, leases, operator, queues, turn_agent};
+use tool_call::{Answer, Handed, Refused, Service, item_named, leases, queues, turn_agent};
 
 /// The entries this module answers, as the manifest declares them.
 pub const ENTRIES: [&str; 9] = [
@@ -133,25 +134,21 @@ pub async fn answer(service: &Service, name: &str, handed: &Handed) -> Answer {
 
 async fn run(service: &Service, name: &str, handed: &Handed) -> Result<Vec<String>, Refused> {
   let arguments = &handed.arguments;
-  let operating = |what: &str| operator::session_may(&handed.session, what);
 
   match name {
     "queue_list" => queues::list(service).await,
     "queue_show" => queues::show(service, &args::<QueueArgs>(name, arguments)?.queue).await,
     "queue_set" => {
       let args: QueueSetArgs = args(name, arguments)?;
-      operating("pausing or opening a queue")?;
       queues::set_state(service, &args.queue, &args.state).await
     }
     "queue_hold_add" => {
       let args: HoldAddArgs = args(name, arguments)?;
-      operating("holding a queue")?;
       let actor = turn_agent(&handed.session).unwrap_or_else(|| "agent-session".to_owned());
       queues::add_hold(service, &args.queue, &args.reason, &actor, args.until).await
     }
     "queue_hold_remove" => {
       let args: HoldRemoveArgs = args(name, arguments)?;
-      operating("releasing a queue's hold")?;
       queues::remove_hold(service, &args.queue, args.hold).await
     }
     "lease_list" => {
@@ -161,12 +158,10 @@ async fn run(service: &Service, name: &str, handed: &Handed) -> Result<Vec<Strin
     "lease_show" => leases::show(service, args::<LeaseArgs>(name, arguments)?.lease).await,
     "lease_remove" => {
       let args: LeaseArgs = args(name, arguments)?;
-      operating("breaking a lease")?;
       leases::remove(service, args.lease).await
     }
     "todo_note_remove" => {
       let args: NoteRemoveArgs = args(name, arguments)?;
-      operating("taking a note back")?;
       item_changes::remove_note(service, item_id(service, &args.item).await?, args.note).await
     }
     other => Err(Refused::unanswered(format!("this executable holds no entry {other}"))),

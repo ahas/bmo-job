@@ -4,8 +4,7 @@
 
 - **The service provides three tools to the tool host,** each a folder under `tools/` with its `tool.toml`,
   the executable it runs and the schemas its entries name: `todo`, the queue's readings, its filing, the words
-  added to a row, its labels and its approval, and the operator's changes of items, queues, holds and
-  leases; `state`, the chat agent's readings of what runs, a room's job runs
+  added to a row, its labels and its approval, and the changes of items, queues, holds and leases; `state`, the chat agent's readings of what runs, a room's job runs
   and a room's archived messages; and `launch`, a research sent out and an item's work moved
   to another agent or model.
 - **Each is declared in the tool host's manifest format,** protocol 1, and placed and registered by this
@@ -14,11 +13,9 @@
   arguments, its answer and each refusal with what to do next. The host hands it to a session with the entry's
   first call. The `description` is one line of what the entry does.
 - **The owner of an entry is the capability a session must hold:** the worker's two queue readings ask for
-  `queue.read`, and every entry of the chat agent's `bmo` namespace asks for `room.tools`. The job service's own
-  caller tokens decide what a filing and an approval are, and the agency's route decides whether the turn may file
-  an item.
-- **The entries that operate the queue declare the operator's grant** (「Who may operate the queue」), and no other
-  entry declares one.
+  `queue.read`, and every entry of the chat agent's `bmo` namespace asks for `room.tools`. What a session's call
+  reaches is judged by the job service by the relations of the person it acts for (「Who may operate the queue」),
+  and the agency's route decides whether the turn may file an item. No entry declares a grant.
 - **Every refusal says who may act and what to do next:** the entry's manual lists each with its next step, and a
   refusal an entry makes itself carries both in its own words.
 
@@ -61,8 +58,9 @@
   requester and, where named, its model. It files no brief and glues no parts into one text: the two fields go to
   the service as the two fields they are. A row with nothing in its `goal` is refused before anything is filed,
   its next step naming the one thing the row asks for. A session that acts for an account, a person's own
-  supervisor's, files the row under it as its `account` label, so the row is that account's to read and work in
-  the console. A row filed this way is a draft until an approver approves it.
+  supervisor's, files the row for it as the item's `account` and its `account` label, so the row is that account's
+  to read and work in the console. A row is filed as the platform's, so it is a draft until a person who holds
+  `editor` on it approves it.
 - **`bmo/todo_append`** adds words to an item as a note, so a running job reads them before it reports. Its answer
   says what the note does and what it does not: the words reach the job as what their writer added, they widen no
   step of the plan the job runs in and move no text of the item, and where they make the stage under way wrong the
@@ -89,17 +87,15 @@
 
 ## Who may operate the queue
 
-- **The console lets the platform's administrator operate the queue, and a person who may change its live
-  screen;** the agent road judges the first alone. Operating the queue is moving an item's state, its place, its
-  title, brief or notices, taking a note back, pausing or opening a queue, adding or
-  releasing a hold, and breaking a lease.
-- **A hosted entry judges it by the session's record.** Each entry that operates the queue declares the grant
-  `node.admin`, the resource the issuer writes into the record of the platform's operator alone, a supervisor of no
-  account and the administrator's own, so the host refuses any other session before the tool runs, naming the
-  grant. `bmo/todo_set` declares none, since its labels are anyone's, and judges a change beyond them by the same
-  grant in the record before it asks the service. A person's supervisor, a role agent and a job hold no such grant,
-  so the change is refused: who may is the administrator or a person who may change the console's live screen, and
-  the next step is to ask the platform's operator, or the person who asked for it, to make it in the console's live screen.
+- **Operating the queue is moving an item's state, its place, its title, brief or notices, taking a note back,
+  pausing or opening a queue, adding or releasing a hold, and breaking a lease.**
+- **A hosted entry acts for the person of its session's account,** and the job service judges each change by that
+  person's relations in the account service (docs/api.md, "Access"): `editor` on the item, or on the queue, the
+  change touches. The tool judges nothing of its own and declares no grant; a change the person may not make comes
+  back `forbidden`, naming who holds the relation and the next step. A session that acts for no account makes the
+  platform's calls.
+- **A hosted filing and approval are the platform's,** whatever account the session acts for: a supervisor's word
+  is a recommendation, and only the person's own approval, given where the call is made for them, opens a draft.
 - **A shell judges it by whose shell it is.** The verbs of the command line (docs/cli.md, 「Operating the queue」)
   make a change from a person's shell alone. A harness's shell, one naming `CLAUDE_PID`, and a job's run, one naming
   `BMO_RUN_NAME`, set any variable they like and so name nobody a verb could judge: the change is refused with who

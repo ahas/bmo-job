@@ -1,5 +1,18 @@
 {
   "components": {
+    "parameters": {
+      "Acting": {
+        "description": "The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise.",
+        "in": "header",
+        "name": "Acting-Account",
+        "required": false,
+        "schema": {
+          "format": "int64",
+          "minimum": 1,
+          "type": "integer"
+        }
+      }
+    },
     "responses": {
       "Error": {
         "content": {
@@ -14,8 +27,16 @@
     },
     "schemas": {
       "Approval": {
-        "description": "One approval given to an item: what it counts as, the caller the request's token named, and when.",
+        "description": "One approval given to an item: what it counts as, the caller the request's token named, the person it acted\nfor, and when.",
         "properties": {
+          "account": {
+            "description": "The account of the person the call acted for; null where it acted for the platform.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "at": {
             "description": "Epoch milliseconds.",
             "format": "int64",
@@ -30,7 +51,7 @@
           },
           "kind": {
             "$ref": "#/components/schemas/ApprovalKind",
-            "description": "`approval` where the caller is an approver, which opens a draft; `recommendation` otherwise."
+            "description": "`approval` where the call acted for a person who holds editor on the item, which opens a draft;\n`recommendation` where it acted for the platform."
           }
         },
         "required": [
@@ -56,16 +77,16 @@
         "type": "object"
       },
       "ApprovalKind": {
-        "description": "What an approval counts as, fixed when it is given by whether its caller is an approver.",
+        "description": "What an approval counts as, fixed when it is given by whom the call acts for.",
         "oneOf": [
           {
             "const": "approval",
-            "description": "Given by a caller the deployment marks as an approver; it opens a draft.",
+            "description": "Given for a person who holds editor on the item in the account service; it opens a draft.",
             "type": "string"
           },
           {
             "const": "recommendation",
-            "description": "Given by any other caller, or with the shared token; it is recorded and moves nothing.",
+            "description": "Given for the platform, by a call naming no person; it is recorded and moves nothing.",
             "type": "string"
           }
         ]
@@ -409,6 +430,15 @@
       "Item": {
         "description": "One piece of work. States and moves: draft to open (an approval of the kind approval), open or held to draft (the approval withdrawn), open to leased (a lease), leased to open (the lease given back or run out), open or leased to held and held to open, leased to done, and any state but done, dropped and merged to dropped or merged.",
         "properties": {
+          "account": {
+            "default": null,
+            "description": "The account whose person the item's work is for, fixed when it is raised: that person holds the item in the\naccount service, and its questions and notices go to that account. Null where the work is the platform's own\n(docs/api.md, \"Access\").",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "approvals": {
             "items": {
               "$ref": "#/components/schemas/Approval"
@@ -597,6 +627,7 @@
           "rejections",
           "mergedInto",
           "raisedBy",
+          "account",
           "leaseId",
           "hold",
           "noticesOff",
@@ -1197,6 +1228,14 @@
         "additionalProperties": false,
         "description": "An item raised. Its own words are three: `conversation`, `background` and `goal`; only the goal is required,\nand a raise naming a `brief` is refused, since nothing writes one any more (docs/api.md, Items,\n\"Its three texts\").",
         "properties": {
+          "account": {
+            "description": "The account whose person the work is for. Left out, it is the person the call acts for, else the account of\nthe item it is raised from, else none: the platform's own work. A person naming another account than their\nown needs editor on the service (docs/api.md, \"Access\").",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "assigneeName": {
             "type": [
               "string",
@@ -2697,6 +2736,9 @@
         "operationId": "listEvents",
         "parameters": [
           {
+            "$ref": "#/components/parameters/Acting"
+          },
+          {
             "description": "The number of the last event read; the stream continues past it.",
             "in": "query",
             "name": "after",
@@ -2770,6 +2812,8 @@
         ],
         "x-codes": [
           "unauthorized",
+          "forbidden",
+          "access-unchecked",
           "bad-request",
           "not-found",
           "conflict",
@@ -2778,6 +2822,11 @@
       },
       "post": {
         "operationId": "createEvents",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Acting"
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -2809,6 +2858,8 @@
         ],
         "x-codes": [
           "unauthorized",
+          "forbidden",
+          "access-unchecked",
           "bad-request"
         ]
       }
@@ -2816,6 +2867,11 @@
     "/health": {
       "get": {
         "operationId": "listHealth",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Acting"
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -2836,7 +2892,9 @@
           "health"
         ],
         "x-codes": [
-          "unauthorized"
+          "unauthorized",
+          "forbidden",
+          "access-unchecked"
         ]
       }
     },
@@ -2844,6 +2902,9 @@
       "get": {
         "operationId": "listItems",
         "parameters": [
+          {
+            "$ref": "#/components/parameters/Acting"
+          },
           {
             "description": "The key of the last item read; the page continues past its place in queue order.",
             "in": "query",
@@ -2965,11 +3026,18 @@
         ],
         "x-codes": [
           "unauthorized",
+          "forbidden",
+          "access-unchecked",
           "bad-request"
         ]
       },
       "patch": {
         "operationId": "relabelItems",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Acting"
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -3001,11 +3069,18 @@
         ],
         "x-codes": [
           "unauthorized",
+          "forbidden",
+          "access-unchecked",
           "bad-request"
         ]
       },
       "post": {
         "operationId": "createItems",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Acting"
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -3037,6 +3112,8 @@
         ],
         "x-codes": [
           "unauthorized",
+          "forbidden",
+          "access-unchecked",
           "bad-request",
           "unknown-item",
           "label_value_unknown"
@@ -3047,6 +3124,9 @@
       "get": {
         "operationId": "readItemsByItemId",
         "parameters": [
+          {
+            "$ref": "#/components/parameters/Acting"
+          },
           {
             "in": "path",
             "name": "itemId",
@@ -3078,12 +3158,17 @@
         ],
         "x-codes": [
           "unauthorized",
+          "forbidden",
+          "access-unchecked",
           "not-found"
         ]
       },
       "patch": {
         "operationId": "changeItemsByItemId",
         "parameters": [
+          {
+            "$ref": "#/components/parameters/Acting"
+          },
           {
             "in": "path",
             "name": "itemId",
@@ -3119,12 +3204,14 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "summary": "Change an item: its state (approve, withdraw the approval, hold, release, done, drop, merge), priority, position, assignee, brief, labels, and whether notices of it are switched off. An approval is recorded under the caller the token names; it opens a draft only where that caller is an approver, and is otherwise a recommendation that leaves the item a draft. State draft withdraws the approval of an open or held item; a leased item is refused with the next step. A hold carries its reason in the same change, which the item keeps and writes as its held report.",
+        "summary": "Change an item: its state (approve, withdraw the approval, hold, release, done, drop, merge), priority, position, assignee, brief, labels, and whether notices of it are switched off. An approval is recorded under the caller the token names; it opens a draft only where the call is made for a person, and is otherwise a recommendation that leaves the item a draft. State draft withdraws the approval of an open or held item; a leased item is refused with the next step. A hold carries its reason in the same change, which the item keeps and writes as its held report.",
         "tags": [
           "items"
         ],
         "x-codes": [
           "unauthorized",
+          "forbidden",
+          "access-unchecked",
           "bad-request",
           "reason_required",
           "reason_without_hold",
@@ -3140,6 +3227,9 @@
       "get": {
         "operationId": "listItemsClosesByItemId",
         "parameters": [
+          {
+            "$ref": "#/components/parameters/Acting"
+          },
           {
             "in": "path",
             "name": "itemId",
@@ -3174,12 +3264,17 @@
         ],
         "x-codes": [
           "unauthorized",
+          "forbidden",
+          "access-unchecked",
           "not-found"
         ]
       },
       "post": {
         "operationId": "createItemsClosesByItemId",
         "parameters": [
+          {
+            "$ref": "#/components/parameters/Acting"
+          },
           {
             "in": "path",
             "name": "itemId",
@@ -3224,6 +3319,8 @@
         ],
         "x-codes": [
           "unauthorized",
+          "forbidden",
+          "access-unchecked",
           "bad-request",
           "not-found",
           "conflict",
@@ -3236,6 +3333,9 @@
       "get": {
         "operationId": "listItemsNotesByItemId",
         "parameters": [
+          {
+            "$ref": "#/components/parameters/Acting"
+          },
           {
             "in": "path",
             "name": "itemId",
@@ -3297,6 +3397,8 @@
         ],
         "x-codes": [
           "unauthorized",
+          "forbidden",
+          "access-unchecked",
           "bad-request",
           "not-found"
         ]
@@ -3304,6 +3406,9 @@
       "post": {
         "operationId": "createItemsNotesByItemId",
         "parameters": [
+          {
+            "$ref": "#/components/parameters/Acting"
+          },
           {
             "in": "path",
             "name": "itemId",
@@ -3345,6 +3450,8 @@
         ],
         "x-codes": [
           "unauthorized",
+          "forbidden",
+          "access-unchecked",
           "bad-request",
           "not-found"
         ]
@@ -3354,6 +3461,9 @@
       "delete": {
         "operationId": "deleteItemsNotesByItemIdNoteId",
         "parameters": [
+          {
+            "$ref": "#/components/parameters/Acting"
+          },
           {
             "in": "path",
             "name": "itemId",
@@ -3387,6 +3497,8 @@
         ],
         "x-codes": [
           "unauthorized",
+          "forbidden",
+          "access-unchecked",
           "not-found"
         ]
       }
@@ -3395,6 +3507,9 @@
       "get": {
         "operationId": "listItemsReportsByItemId",
         "parameters": [
+          {
+            "$ref": "#/components/parameters/Acting"
+          },
           {
             "in": "path",
             "name": "itemId",
@@ -3446,6 +3561,8 @@
         ],
         "x-codes": [
           "unauthorized",
+          "forbidden",
+          "access-unchecked",
           "bad-request",
           "not-found"
         ]
@@ -3453,6 +3570,9 @@
       "post": {
         "operationId": "createItemsReportsByItemId",
         "parameters": [
+          {
+            "$ref": "#/components/parameters/Acting"
+          },
           {
             "in": "path",
             "name": "itemId",
@@ -3494,6 +3614,8 @@
         ],
         "x-codes": [
           "unauthorized",
+          "forbidden",
+          "access-unchecked",
           "bad-request",
           "not-found"
         ]
@@ -3503,6 +3625,9 @@
       "get": {
         "operationId": "listItemsReviewsByItemId",
         "parameters": [
+          {
+            "$ref": "#/components/parameters/Acting"
+          },
           {
             "in": "path",
             "name": "itemId",
@@ -3563,6 +3688,8 @@
         ],
         "x-codes": [
           "unauthorized",
+          "forbidden",
+          "access-unchecked",
           "bad-request",
           "not-found"
         ]
@@ -3570,6 +3697,9 @@
       "post": {
         "operationId": "createItemsReviewsByItemId",
         "parameters": [
+          {
+            "$ref": "#/components/parameters/Acting"
+          },
           {
             "in": "path",
             "name": "itemId",
@@ -3611,6 +3741,8 @@
         ],
         "x-codes": [
           "unauthorized",
+          "forbidden",
+          "access-unchecked",
           "bad-request",
           "not-found"
         ]
@@ -3620,6 +3752,9 @@
       "get": {
         "operationId": "listItemsRewritesByItemId",
         "parameters": [
+          {
+            "$ref": "#/components/parameters/Acting"
+          },
           {
             "in": "path",
             "name": "itemId",
@@ -3681,6 +3816,8 @@
         ],
         "x-codes": [
           "unauthorized",
+          "forbidden",
+          "access-unchecked",
           "bad-request",
           "not-found"
         ]
@@ -3688,6 +3825,9 @@
       "post": {
         "operationId": "createItemsRewritesByItemId",
         "parameters": [
+          {
+            "$ref": "#/components/parameters/Acting"
+          },
           {
             "in": "path",
             "name": "itemId",
@@ -3729,6 +3869,8 @@
         ],
         "x-codes": [
           "unauthorized",
+          "forbidden",
+          "access-unchecked",
           "bad-request",
           "not-found",
           "conflict"
@@ -3739,6 +3881,9 @@
       "get": {
         "operationId": "listLabelValues",
         "parameters": [
+          {
+            "$ref": "#/components/parameters/Acting"
+          },
           {
             "description": "The key of the last list read; the page continues past it.",
             "in": "query",
@@ -3780,6 +3925,8 @@
         ],
         "x-codes": [
           "unauthorized",
+          "forbidden",
+          "access-unchecked",
           "bad-request"
         ]
       }
@@ -3788,6 +3935,9 @@
       "delete": {
         "operationId": "deleteLabelValuesByKey",
         "parameters": [
+          {
+            "$ref": "#/components/parameters/Acting"
+          },
           {
             "in": "path",
             "name": "key",
@@ -3811,12 +3961,17 @@
         ],
         "x-codes": [
           "unauthorized",
+          "forbidden",
+          "access-unchecked",
           "not-found"
         ]
       },
       "get": {
         "operationId": "readLabelValuesByKey",
         "parameters": [
+          {
+            "$ref": "#/components/parameters/Acting"
+          },
           {
             "in": "path",
             "name": "key",
@@ -3847,12 +4002,17 @@
         ],
         "x-codes": [
           "unauthorized",
+          "forbidden",
+          "access-unchecked",
           "not-found"
         ]
       },
       "put": {
         "operationId": "putLabelValuesByKey",
         "parameters": [
+          {
+            "$ref": "#/components/parameters/Acting"
+          },
           {
             "in": "path",
             "name": "key",
@@ -3893,6 +4053,8 @@
         ],
         "x-codes": [
           "unauthorized",
+          "forbidden",
+          "access-unchecked",
           "bad-request"
         ]
       }
@@ -3901,6 +4063,9 @@
       "get": {
         "operationId": "listLeases",
         "parameters": [
+          {
+            "$ref": "#/components/parameters/Acting"
+          },
           {
             "description": "The key of the last lease read; the page continues past it.",
             "in": "query",
@@ -3959,12 +4124,17 @@
         ],
         "x-codes": [
           "unauthorized",
+          "forbidden",
+          "access-unchecked",
           "bad-request"
         ]
       },
       "post": {
         "operationId": "createLeases",
         "parameters": [
+          {
+            "$ref": "#/components/parameters/Acting"
+          },
           {
             "description": "How long to wait for an open item where none waits, at most 60000.",
             "in": "query",
@@ -4010,6 +4180,8 @@
         ],
         "x-codes": [
           "unauthorized",
+          "forbidden",
+          "access-unchecked",
           "bad-request",
           "conflict",
           "unknown-item",
@@ -4021,6 +4193,9 @@
       "delete": {
         "operationId": "deleteLeasesByLeaseId",
         "parameters": [
+          {
+            "$ref": "#/components/parameters/Acting"
+          },
           {
             "in": "path",
             "name": "leaseId",
@@ -4045,6 +4220,8 @@
         ],
         "x-codes": [
           "unauthorized",
+          "forbidden",
+          "access-unchecked",
           "not-found",
           "gone"
         ]
@@ -4052,6 +4229,9 @@
       "get": {
         "operationId": "readLeasesByLeaseId",
         "parameters": [
+          {
+            "$ref": "#/components/parameters/Acting"
+          },
           {
             "in": "path",
             "name": "leaseId",
@@ -4083,6 +4263,8 @@
         ],
         "x-codes": [
           "unauthorized",
+          "forbidden",
+          "access-unchecked",
           "not-found",
           "gone"
         ]
@@ -4090,6 +4272,9 @@
       "patch": {
         "operationId": "changeLeasesByLeaseId",
         "parameters": [
+          {
+            "$ref": "#/components/parameters/Acting"
+          },
           {
             "in": "path",
             "name": "leaseId",
@@ -4131,6 +4316,8 @@
         ],
         "x-codes": [
           "unauthorized",
+          "forbidden",
+          "access-unchecked",
           "bad-request",
           "not-found",
           "gone"
@@ -4141,6 +4328,9 @@
       "get": {
         "operationId": "listQuestions",
         "parameters": [
+          {
+            "$ref": "#/components/parameters/Acting"
+          },
           {
             "description": "One addressee, or several comma-separated.",
             "in": "query",
@@ -4218,11 +4408,18 @@
         ],
         "x-codes": [
           "unauthorized",
+          "forbidden",
+          "access-unchecked",
           "bad-request"
         ]
       },
       "post": {
         "operationId": "createQuestions",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Acting"
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -4254,6 +4451,8 @@
         ],
         "x-codes": [
           "unauthorized",
+          "forbidden",
+          "access-unchecked",
           "bad-request",
           "unknown-item",
           "not-a-choice",
@@ -4265,6 +4464,9 @@
       "get": {
         "operationId": "readQuestionsByQuestionId",
         "parameters": [
+          {
+            "$ref": "#/components/parameters/Acting"
+          },
           {
             "in": "path",
             "name": "questionId",
@@ -4296,12 +4498,17 @@
         ],
         "x-codes": [
           "unauthorized",
+          "forbidden",
+          "access-unchecked",
           "not-found"
         ]
       },
       "patch": {
         "operationId": "changeQuestionsByQuestionId",
         "parameters": [
+          {
+            "$ref": "#/components/parameters/Acting"
+          },
           {
             "in": "path",
             "name": "questionId",
@@ -4343,6 +4550,8 @@
         ],
         "x-codes": [
           "unauthorized",
+          "forbidden",
+          "access-unchecked",
           "bad-request",
           "not-the-addressee",
           "not-found",
@@ -4357,6 +4566,9 @@
       "get": {
         "operationId": "listQuestionsRepliesByQuestionId",
         "parameters": [
+          {
+            "$ref": "#/components/parameters/Acting"
+          },
           {
             "in": "path",
             "name": "questionId",
@@ -4418,6 +4630,8 @@
         ],
         "x-codes": [
           "unauthorized",
+          "forbidden",
+          "access-unchecked",
           "bad-request",
           "not-found"
         ]
@@ -4425,6 +4639,9 @@
       "post": {
         "operationId": "createQuestionsRepliesByQuestionId",
         "parameters": [
+          {
+            "$ref": "#/components/parameters/Acting"
+          },
           {
             "in": "path",
             "name": "questionId",
@@ -4466,6 +4683,8 @@
         ],
         "x-codes": [
           "unauthorized",
+          "forbidden",
+          "access-unchecked",
           "bad-request",
           "not-the-addressee",
           "not-found",
@@ -4478,6 +4697,9 @@
       "get": {
         "operationId": "listQueues",
         "parameters": [
+          {
+            "$ref": "#/components/parameters/Acting"
+          },
           {
             "description": "The name of the last queue read; the page continues past it.",
             "in": "query",
@@ -4519,6 +4741,8 @@
         ],
         "x-codes": [
           "unauthorized",
+          "forbidden",
+          "access-unchecked",
           "bad-request"
         ]
       }
@@ -4527,6 +4751,9 @@
       "get": {
         "operationId": "readQueuesByQueueName",
         "parameters": [
+          {
+            "$ref": "#/components/parameters/Acting"
+          },
           {
             "in": "path",
             "name": "queueName",
@@ -4557,12 +4784,17 @@
         ],
         "x-codes": [
           "unauthorized",
+          "forbidden",
+          "access-unchecked",
           "not-found"
         ]
       },
       "patch": {
         "operationId": "changeQueuesByQueueName",
         "parameters": [
+          {
+            "$ref": "#/components/parameters/Acting"
+          },
           {
             "in": "path",
             "name": "queueName",
@@ -4603,6 +4835,8 @@
         ],
         "x-codes": [
           "unauthorized",
+          "forbidden",
+          "access-unchecked",
           "bad-request",
           "not-found"
         ]
@@ -4612,6 +4846,9 @@
       "post": {
         "operationId": "createQueuesHoldsByQueueName",
         "parameters": [
+          {
+            "$ref": "#/components/parameters/Acting"
+          },
           {
             "in": "path",
             "name": "queueName",
@@ -4652,6 +4889,8 @@
         ],
         "x-codes": [
           "unauthorized",
+          "forbidden",
+          "access-unchecked",
           "bad-request",
           "not-found"
         ]
@@ -4661,6 +4900,9 @@
       "delete": {
         "operationId": "deleteQueuesHoldsByQueueNameHoldId",
         "parameters": [
+          {
+            "$ref": "#/components/parameters/Acting"
+          },
           {
             "in": "path",
             "name": "queueName",
@@ -4700,6 +4942,8 @@
         ],
         "x-codes": [
           "unauthorized",
+          "forbidden",
+          "access-unchecked",
           "not-found"
         ]
       }
@@ -4708,6 +4952,9 @@
       "delete": {
         "operationId": "deleteScopesByScope",
         "parameters": [
+          {
+            "$ref": "#/components/parameters/Acting"
+          },
           {
             "in": "path",
             "name": "scope",
@@ -4747,6 +4994,8 @@
         ],
         "x-codes": [
           "unauthorized",
+          "forbidden",
+          "access-unchecked",
           "bad-request",
           "not-found"
         ]
@@ -4754,6 +5003,9 @@
       "get": {
         "operationId": "readScopesByScope",
         "parameters": [
+          {
+            "$ref": "#/components/parameters/Acting"
+          },
           {
             "in": "path",
             "name": "scope",
@@ -4784,6 +5036,8 @@
         ],
         "x-codes": [
           "unauthorized",
+          "forbidden",
+          "access-unchecked",
           "not-found"
         ]
       }
@@ -4792,6 +5046,9 @@
       "get": {
         "operationId": "listSubscriptions",
         "parameters": [
+          {
+            "$ref": "#/components/parameters/Acting"
+          },
           {
             "description": "The key of the last subscription read; the page continues past it.",
             "in": "query",
@@ -4851,11 +5108,18 @@
         ],
         "x-codes": [
           "unauthorized",
+          "forbidden",
+          "access-unchecked",
           "bad-request"
         ]
       },
       "post": {
         "operationId": "createSubscriptions",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Acting"
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -4887,6 +5151,8 @@
         ],
         "x-codes": [
           "unauthorized",
+          "forbidden",
+          "access-unchecked",
           "bad-request"
         ]
       }
@@ -4895,6 +5161,9 @@
       "delete": {
         "operationId": "deleteSubscriptionsBySubscriptionId",
         "parameters": [
+          {
+            "$ref": "#/components/parameters/Acting"
+          },
           {
             "in": "path",
             "name": "subscriptionId",
@@ -4919,6 +5188,8 @@
         ],
         "x-codes": [
           "unauthorized",
+          "forbidden",
+          "access-unchecked",
           "not-found",
           "gone"
         ]
@@ -4926,6 +5197,9 @@
       "get": {
         "operationId": "readSubscriptionsBySubscriptionId",
         "parameters": [
+          {
+            "$ref": "#/components/parameters/Acting"
+          },
           {
             "in": "path",
             "name": "subscriptionId",
@@ -4957,6 +5231,8 @@
         ],
         "x-codes": [
           "unauthorized",
+          "forbidden",
+          "access-unchecked",
           "not-found",
           "gone"
         ]
@@ -4964,6 +5240,9 @@
       "patch": {
         "operationId": "changeSubscriptionsBySubscriptionId",
         "parameters": [
+          {
+            "$ref": "#/components/parameters/Acting"
+          },
           {
             "in": "path",
             "name": "subscriptionId",
@@ -5005,6 +5284,8 @@
         ],
         "x-codes": [
           "unauthorized",
+          "forbidden",
+          "access-unchecked",
           "bad-request",
           "not-found",
           "conflict",
@@ -5203,6 +5484,14 @@
         "additionalProperties": false,
         "description": "An item raised. Its own words are three: `conversation`, `background` and `goal`; only the goal is required,\nand a raise naming a `brief` is refused, since nothing writes one any more (docs/api.md, Items,\n\"Its three texts\").",
         "properties": {
+          "account": {
+            "description": "The account whose person the work is for. Left out, it is the person the call acts for, else the account of\nthe item it is raised from, else none: the platform's own work. A person naming another account than their\nown needs editor on the service (docs/api.md, \"Access\").",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "assigneeName": {
             "type": [
               "string",
@@ -5303,7 +5592,7 @@
       "route": "GET /items/{itemId}"
     },
     {
-      "description": "Change an item: its state (approve, withdraw the approval, hold, release, done, drop, merge), priority, position, assignee, brief, labels, and whether notices of it are switched off (noticesOff with a reason, null to switch them on). A hold is state held with reason, why it waits, in the same change: the item keeps the reason and the change writes it as the item's held report; a hold without a reason is refused. An approval takes no name of who approves: it is recorded under the caller whose token this server holds, and opens a draft only where the deployment marks that caller as an approver; otherwise it is a recommendation, recorded for an approver to see, and the item stays a draft. State draft withdraws the approval of an open or held item, which waits for an approval again; a leased item is refused with the next step.",
+      "description": "Change an item: its state (approve, withdraw the approval, hold, release, done, drop, merge), priority, position, assignee, brief, labels, and whether notices of it are switched off (noticesOff with a reason, null to switch them on). A hold is state held with reason, why it waits, in the same change: the item keeps the reason and the change writes it as the item's held report; a hold without a reason is refused. An approval takes no name of who approves: it is recorded under the caller whose token this server holds, and opens a draft only where this server acts for a person's account who may change the item; otherwise it is a recommendation, recorded for such a person to see, and the item stays a draft. State draft withdraws the approval of an open or held item, which waits for an approval again; a leased item is refused with the next step.",
       "input": {
         "description": "A route's path key and the rest of its input together, as one tool's input.",
         "properties": {

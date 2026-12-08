@@ -88,10 +88,7 @@ fn the_gate_is_the_one_the_record_names_by_its_address_and_token_file() {
 
   assert_eq!(
     tool_call::gate_service(&record(&token)),
-    Some(tool_call::Service {
-      url: "http://127.0.0.1:1".to_owned(),
-      token: "secret".to_owned()
-    })
+    Some(tool_call::Service::new("http://127.0.0.1:1", "secret"))
   );
   assert_eq!(
     tool_call::gate_service(&record(&empty)),

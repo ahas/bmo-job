@@ -1,11 +1,14 @@
 //! What the root package's tests share: the root the repository's checks read from, and the service run in
 //! process on loopback over a scratch database, its clock moved by hand, taking the shared token and the
-//! tokens of three callers, one of them an approver and one supervising the work.
+//! tokens of three callers, one of them supervising the work, and asking an account service of the test's own
+//! what a person reaches.
 
+use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use bmo_job::relations::Relations;
 use bmo_job::{Access, App, Caller, Clock, DeliveryPolicy, Questions, Store, Unattended};
 use bmo_job_client::{
   ApprovalGiven, ConversationEntry, ConversationPiece, Item, ItemChange, ItemState, JobClient, NewItem,
@@ -20,11 +23,15 @@ pub const ROOT: &str = env!("CARGO_MANIFEST_DIR");
 /// The shared token every test's service takes, which names no caller.
 pub const TOKEN: &str = "test-token";
 
-/// The caller every test's service marks as an approver, and its token.
-pub const APPROVER: &str = "qa-admin";
-pub const APPROVER_TOKEN: &str = "approver-token";
+/// The caller a person approves through, and its token.
+pub const APPROVER: &str = "desk";
+pub const APPROVER_TOKEN: &str = "desk-token";
 
-/// A caller with a token of its own that is no approver, and its token.
+/// The person who approves through it: the test's account service has them govern every item, as it does a
+/// person who governs every owner.
+pub const APPROVER_ACCOUNT: i64 = 41;
+
+/// A caller with a token of its own, and its token.
 pub const CALLER: &str = "tester";
 pub const CALLER_TOKEN: &str = "caller-token";
 
@@ -56,9 +63,9 @@ pub fn entry(message: Option<i64>, speaker: &str, at: i64, text: &str) -> Conver
 /// The tokens every test's service takes.
 pub fn access() -> Access {
   Access::shared(TOKEN)
-    .with(APPROVER_TOKEN, Caller::named(APPROVER, true))
-    .and_then(|access| access.with(CALLER_TOKEN, Caller::named(CALLER, false)))
-    .and_then(|access| access.with(SUPERVISOR_TOKEN, Caller::named(SUPERVISOR, false).supervising()))
+    .with(APPROVER_TOKEN, Caller::named(APPROVER))
+    .and_then(|access| access.with(CALLER_TOKEN, Caller::named(CALLER)))
+    .and_then(|access| access.with(SUPERVISOR_TOKEN, Caller::named(SUPERVISOR).supervising()))
     .expect("the tokens differ")
 }
 
@@ -85,12 +92,150 @@ pub fn quick_delivery() -> DeliveryPolicy {
   }
 }
 
+/// The token the test's account service takes.
+pub const ACCOUNTS_TOKEN: &str = "accounts-token";
+
+/// An account service of the test's own, answering `/relations/checks` and `PUT /relations` the way the deployment's
+/// does: owning is also editing and editing also viewing, and a governing person holds editor and viewer on
+/// everything. Each relation written stands in memory; going down answers every call 503.
+#[derive(Clone)]
+pub struct Accounts {
+  pub url: String,
+  tuples: Arc<Mutex<BTreeSet<(String, String, String)>>>,
+  governing: Arc<Mutex<BTreeSet<i64>>>,
+  down: Arc<AtomicBool>,
+}
+
+#[derive(serde::Deserialize, serde::Serialize, Clone)]
+pub struct TupleBody {
+  pub subject: String,
+  pub relation: String,
+  pub object: String,
+}
+
+impl Accounts {
+  pub async fn start() -> (Self, JoinHandle<()>) {
+    use axum::Router;
+    use axum::extract::State;
+    use axum::http::{HeaderMap, StatusCode};
+    use axum::routing::{post, put};
+
+    fn bearer(headers: &HeaderMap) -> bool {
+      headers.get("authorization").and_then(|value| value.to_str().ok())
+        == Some(&format!("Bearer {ACCOUNTS_TOKEN}"))
+    }
+
+    #[derive(serde::Deserialize)]
+    struct Checks {
+      checks: Vec<TupleBody>,
+    }
+
+    async fn checks(
+      State(accounts): State<Accounts>,
+      headers: HeaderMap,
+      axum::Json(asked): axum::Json<Checks>,
+    ) -> Result<axum::Json<serde_json::Value>, StatusCode> {
+      if accounts.down.load(Ordering::SeqCst) {
+        return Err(StatusCode::SERVICE_UNAVAILABLE);
+      }
+      if !bearer(&headers) {
+        return Err(StatusCode::UNAUTHORIZED);
+      }
+      let allowed: Vec<bool> = asked.checks.iter().map(|tuple| accounts.holds(tuple)).collect();
+      Ok(axum::Json(serde_json::json!({ "allowed": allowed })))
+    }
+
+    async fn write(
+      State(accounts): State<Accounts>,
+      headers: HeaderMap,
+      axum::Json(tuple): axum::Json<TupleBody>,
+    ) -> StatusCode {
+      if accounts.down.load(Ordering::SeqCst) {
+        return StatusCode::SERVICE_UNAVAILABLE;
+      }
+      if !bearer(&headers) {
+        return StatusCode::UNAUTHORIZED;
+      }
+      accounts.grant_tuple(tuple);
+      StatusCode::NO_CONTENT
+    }
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("a loopback port");
+    let address = listener.local_addr().expect("the port's address");
+    let accounts = Self {
+      url: format!("http://{address}"),
+      tuples: Arc::default(),
+      governing: Arc::new(Mutex::new(BTreeSet::from([APPROVER_ACCOUNT]))),
+      down: Arc::default(),
+    };
+    let app = Router::new()
+      .route("/relations/checks", post(checks))
+      .route("/relations", put(write))
+      .with_state(accounts.clone());
+    let task = tokio::spawn(async move {
+      let _ = axum::serve(listener, app).await;
+    });
+    (accounts, task)
+  }
+
+  fn holds(&self, asked: &TupleBody) -> bool {
+    let Some(account) = asked.subject.strip_prefix("user:").and_then(|id| id.parse::<i64>().ok()) else {
+      return false;
+    };
+    if asked.relation != "owner" && self.governing.lock().expect("the governing").contains(&account) {
+      return true;
+    }
+    let reaching: &[&str] = match asked.relation.as_str() {
+      "viewer" => &["viewer", "editor", "owner"],
+      "editor" => &["editor", "owner"],
+      "owner" => &["owner"],
+      _ => &[],
+    };
+    let tuples = self.tuples.lock().expect("the relations");
+    reaching.iter().any(|relation| {
+      tuples.contains(&(asked.subject.clone(), (*relation).to_owned(), asked.object.clone()))
+    })
+  }
+
+  fn grant_tuple(&self, tuple: TupleBody) {
+    self
+      .tuples
+      .lock()
+      .expect("the relations")
+      .insert((tuple.subject, tuple.relation, tuple.object));
+  }
+
+  /// Writes that the person of `account` holds `relation` on `object`.
+  pub fn grant(&self, account: i64, relation: &str, object: &str) {
+    self.grant_tuple(TupleBody {
+      subject: format!("user:{account}"),
+      relation: relation.to_owned(),
+      object: object.to_owned(),
+    });
+  }
+
+  /// Whether the person of `account` is written as `relation` of `object`, as written and nothing implied.
+  pub fn written(&self, account: i64, relation: &str, object: &str) -> bool {
+    self.tuples.lock().expect("the relations").contains(&(
+      format!("user:{account}"),
+      relation.to_owned(),
+      object.to_owned(),
+    ))
+  }
+
+  /// Answers every call 503 while `down`.
+  pub fn set_down(&self, down: bool) {
+    self.down.store(down, Ordering::SeqCst);
+  }
+}
+
 /// The service running in this process, taken down when it is dropped.
 pub struct Service {
   pub url: String,
   pub clock: Clock,
   pub store: Store,
   pub app: App,
+  pub accounts: Accounts,
   _dir: TempDir,
   tasks: Vec<JoinHandle<()>>,
 }
@@ -142,10 +287,14 @@ impl Service {
       .await
       .expect("the store opens")
       .with_question_wait(questions.wait_ms);
-    let app = App::new(store.clone(), access).unattended(unattended);
+    let (accounts, answering) = Accounts::start().await;
+    let app = App::new(store.clone(), access)
+      .relations(Relations::at(&accounts.url, ACCOUNTS_TOKEN))
+      .unattended(unattended);
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("a loopback port");
     let address = listener.local_addr().expect("the port's address");
     let mut tasks = bmo_job::spawn_background(store.clone(), policy);
+    tasks.push(answering);
     let served = app.clone();
     tasks.push(tokio::spawn(async move {
       let _ = bmo_job::serve_on(listener, served, std::future::pending()).await;
@@ -155,6 +304,7 @@ impl Service {
       clock,
       store,
       app,
+      accounts,
       _dir: dir,
       tasks,
     }
@@ -165,17 +315,22 @@ impl Service {
     self.client_with(TOKEN)
   }
 
-  /// A client with the approver's token.
+  /// A client with the approver's token, acting for the person who approves through it.
   pub fn approver(&self) -> JobClient {
-    self.client_with(APPROVER_TOKEN)
+    self.client_with(APPROVER_TOKEN).acting_for(APPROVER_ACCOUNT)
   }
 
-  /// A client with `token`.
+  /// A client with the caller's token, acting for the person of `account`.
+  pub fn person(&self, account: i64) -> JobClient {
+    self.client_with(CALLER_TOKEN).acting_for(account)
+  }
+
   /// A client with the token of the caller that supervises the work.
   pub fn supervisor(&self) -> JobClient {
     self.client_with(SUPERVISOR_TOKEN)
   }
 
+  /// A client with `token`.
   pub fn client_with(&self, token: &str) -> JobClient {
     JobClient::new(&self.url, token).expect("the client takes the address")
   }
@@ -191,7 +346,7 @@ impl Service {
     self.store.sweep().await.expect("the sweep runs");
   }
 
-  /// Raises an item in `queue` and opens it with the approver's approval.
+  /// Raises an item in `queue` for the platform and opens it with the approver's approval.
   pub async fn open_item(&self, queue: &str, title: &str) -> Item {
     let client = self.client();
     let item = client

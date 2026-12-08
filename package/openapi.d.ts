@@ -72,7 +72,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Change an item: its state (approve, withdraw the approval, hold, release, done, drop, merge), priority, position, assignee, brief, labels, and whether notices of it are switched off. An approval is recorded under the caller the token names; it opens a draft only where that caller is an approver, and is otherwise a recommendation that leaves the item a draft. State draft withdraws the approval of an open or held item; a leased item is refused with the next step. A hold carries its reason in the same change, which the item keeps and writes as its held report. */
+        /** Change an item: its state (approve, withdraw the approval, hold, release, done, drop, merge), priority, position, assignee, brief, labels, and whether notices of it are switched off. An approval is recorded under the caller the token names; it opens a draft only where the call is made for a person, and is otherwise a recommendation that leaves the item a draft. State draft withdraws the approval of an open or held item; a leased item is refused with the next step. A hold carries its reason in the same change, which the item keeps and writes as its held report. */
         patch: operations["changeItemsByItemId"];
         trace?: never;
     };
@@ -480,8 +480,16 @@ export interface webhooks {
 }
 export interface components {
     schemas: {
-        /** @description One approval given to an item: what it counts as, the caller the request's token named, and when. */
+        /**
+         * @description One approval given to an item: what it counts as, the caller the request's token named, the person it acted
+         *     for, and when.
+         */
         Approval: {
+            /**
+             * Format: int64
+             * @description The account of the person the call acted for; null where it acted for the platform.
+             */
+            account?: number | null;
             /**
              * Format: int64
              * @description Epoch milliseconds.
@@ -489,7 +497,10 @@ export interface components {
             at: number;
             /** @description The caller the request's token named; null for the shared token or an approval recorded with no caller. */
             callerName: string | null;
-            /** @description `approval` where the caller is an approver, which opens a draft; `recommendation` otherwise. */
+            /**
+             * @description `approval` where the call acted for a person who holds editor on the item, which opens a draft;
+             *     `recommendation` where it acted for the platform.
+             */
             kind: components["schemas"]["ApprovalKind"];
         };
         /**
@@ -503,7 +514,7 @@ export interface components {
              */
             at?: number | null;
         };
-        /** @description What an approval counts as, fixed when it is given by whether its caller is an approver. */
+        /** @description What an approval counts as, fixed when it is given by whom the call acts for. */
         ApprovalKind: "approval" | "recommendation";
         /** @description One repository's entry of an item's close record: where its close stands and which commit it stands at. */
         Close: {
@@ -650,6 +661,14 @@ export interface components {
         };
         /** @description One piece of work. States and moves: draft to open (an approval of the kind approval), open or held to draft (the approval withdrawn), open to leased (a lease), leased to open (the lease given back or run out), open or leased to held and held to open, leased to done, and any state but done, dropped and merged to dropped or merged. */
         Item: {
+            /**
+             * Format: int64
+             * @description The account whose person the item's work is for, fixed when it is raised: that person holds the item in the
+             *     account service, and its questions and notices go to that account. Null where the work is the platform's own
+             *     (docs/api.md, "Access").
+             * @default null
+             */
+            account: number | null;
             approvals: components["schemas"]["Approval"][];
             assigneeName: string | null;
             /**
@@ -953,6 +972,13 @@ export interface components {
          *     "Its three texts").
          */
         NewItem: {
+            /**
+             * Format: int64
+             * @description The account whose person the work is for. Left out, it is the person the call acts for, else the account of
+             *     the item it is raised from, else none: the platform's own work. A person naming another account than their
+             *     own needs editor on the service (docs/api.md, "Access").
+             */
+            account?: number | null;
             assigneeName?: string | null;
             /** @description What stands around the work; left out, the item has no background. */
             background?: string | null;
@@ -1564,7 +1590,10 @@ export interface components {
             };
         };
     };
-    parameters: never;
+    parameters: {
+        /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+        Acting: number;
+    };
     requestBodies: never;
     headers: never;
     pathItems: never;
@@ -1584,7 +1613,10 @@ export interface operations {
                 /** @description The events a subscription without a url matches, the stream form of push. */
                 subscriptionId?: number;
             };
-            header?: never;
+            header?: {
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                "Acting-Account"?: components["parameters"]["Acting"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -1606,7 +1638,10 @@ export interface operations {
     createEvents: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                "Acting-Account"?: components["parameters"]["Acting"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -1631,7 +1666,10 @@ export interface operations {
     listHealth: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                "Acting-Account"?: components["parameters"]["Acting"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -1675,7 +1713,10 @@ export interface operations {
                 /** @description One state, or several comma-separated. */
                 state?: string;
             };
-            header?: never;
+            header?: {
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                "Acting-Account"?: components["parameters"]["Acting"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -1696,7 +1737,10 @@ export interface operations {
     createItems: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                "Acting-Account"?: components["parameters"]["Acting"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -1721,7 +1765,10 @@ export interface operations {
     relabelItems: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                "Acting-Account"?: components["parameters"]["Acting"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -1746,7 +1793,10 @@ export interface operations {
     readItemsByItemId: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                "Acting-Account"?: components["parameters"]["Acting"];
+            };
             path: {
                 itemId: number;
             };
@@ -1769,7 +1819,10 @@ export interface operations {
     changeItemsByItemId: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                "Acting-Account"?: components["parameters"]["Acting"];
+            };
             path: {
                 itemId: number;
             };
@@ -1796,7 +1849,10 @@ export interface operations {
     listItemsClosesByItemId: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                "Acting-Account"?: components["parameters"]["Acting"];
+            };
             path: {
                 itemId: number;
             };
@@ -1819,7 +1875,10 @@ export interface operations {
     createItemsClosesByItemId: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                "Acting-Account"?: components["parameters"]["Acting"];
+            };
             path: {
                 itemId: number;
             };
@@ -1853,7 +1912,10 @@ export interface operations {
                 /** @description How long to hold the answer open where nothing stands past the cursor, at most 60000. */
                 waitMs?: number;
             };
-            header?: never;
+            header?: {
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                "Acting-Account"?: components["parameters"]["Acting"];
+            };
             path: {
                 itemId: number;
             };
@@ -1876,7 +1938,10 @@ export interface operations {
     createItemsNotesByItemId: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                "Acting-Account"?: components["parameters"]["Acting"];
+            };
             path: {
                 itemId: number;
             };
@@ -1903,7 +1968,10 @@ export interface operations {
     deleteItemsNotesByItemIdNoteId: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                "Acting-Account"?: components["parameters"]["Acting"];
+            };
             path: {
                 itemId: number;
                 noteId: number;
@@ -1930,7 +1998,10 @@ export interface operations {
                 /** @description How many members at most, 50 where left out and at most 500. */
                 limit?: number;
             };
-            header?: never;
+            header?: {
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                "Acting-Account"?: components["parameters"]["Acting"];
+            };
             path: {
                 itemId: number;
             };
@@ -1953,7 +2024,10 @@ export interface operations {
     createItemsReportsByItemId: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                "Acting-Account"?: components["parameters"]["Acting"];
+            };
             path: {
                 itemId: number;
             };
@@ -1987,7 +2061,10 @@ export interface operations {
                 /** @description One run's entries alone. */
                 ref?: string;
             };
-            header?: never;
+            header?: {
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                "Acting-Account"?: components["parameters"]["Acting"];
+            };
             path: {
                 itemId: number;
             };
@@ -2010,7 +2087,10 @@ export interface operations {
     createItemsReviewsByItemId: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                "Acting-Account"?: components["parameters"]["Acting"];
+            };
             path: {
                 itemId: number;
             };
@@ -2044,7 +2124,10 @@ export interface operations {
                 /** @description How long to hold the answer open where nothing stands past the cursor, at most 60000. */
                 waitMs?: number;
             };
-            header?: never;
+            header?: {
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                "Acting-Account"?: components["parameters"]["Acting"];
+            };
             path: {
                 itemId: number;
             };
@@ -2067,7 +2150,10 @@ export interface operations {
     createItemsRewritesByItemId: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                "Acting-Account"?: components["parameters"]["Acting"];
+            };
             path: {
                 itemId: number;
             };
@@ -2099,7 +2185,10 @@ export interface operations {
                 /** @description How many lists at most, 50 where left out and at most 500. */
                 limit?: number;
             };
-            header?: never;
+            header?: {
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                "Acting-Account"?: components["parameters"]["Acting"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -2120,7 +2209,10 @@ export interface operations {
     readLabelValuesByKey: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                "Acting-Account"?: components["parameters"]["Acting"];
+            };
             path: {
                 key: string;
             };
@@ -2143,7 +2235,10 @@ export interface operations {
     putLabelValuesByKey: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                "Acting-Account"?: components["parameters"]["Acting"];
+            };
             path: {
                 key: string;
             };
@@ -2170,7 +2265,10 @@ export interface operations {
     deleteLabelValuesByKey: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                "Acting-Account"?: components["parameters"]["Acting"];
+            };
             path: {
                 key: string;
             };
@@ -2198,7 +2296,10 @@ export interface operations {
                 limit?: number;
                 queueName?: string;
             };
-            header?: never;
+            header?: {
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                "Acting-Account"?: components["parameters"]["Acting"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -2222,7 +2323,10 @@ export interface operations {
                 /** @description How long to wait for an open item where none waits, at most 60000. */
                 waitMs?: number;
             };
-            header?: never;
+            header?: {
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                "Acting-Account"?: components["parameters"]["Acting"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -2254,7 +2358,10 @@ export interface operations {
     readLeasesByLeaseId: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                "Acting-Account"?: components["parameters"]["Acting"];
+            };
             path: {
                 leaseId: number;
             };
@@ -2277,7 +2384,10 @@ export interface operations {
     deleteLeasesByLeaseId: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                "Acting-Account"?: components["parameters"]["Acting"];
+            };
             path: {
                 leaseId: number;
             };
@@ -2298,7 +2408,10 @@ export interface operations {
     changeLeasesByLeaseId: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                "Acting-Account"?: components["parameters"]["Acting"];
+            };
             path: {
                 leaseId: number;
             };
@@ -2336,7 +2449,10 @@ export interface operations {
                 /** @description One state, or several comma-separated. */
                 state?: string;
             };
-            header?: never;
+            header?: {
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                "Acting-Account"?: components["parameters"]["Acting"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -2357,7 +2473,10 @@ export interface operations {
     createQuestions: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                "Acting-Account"?: components["parameters"]["Acting"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -2382,7 +2501,10 @@ export interface operations {
     readQuestionsByQuestionId: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                "Acting-Account"?: components["parameters"]["Acting"];
+            };
             path: {
                 questionId: number;
             };
@@ -2405,7 +2527,10 @@ export interface operations {
     changeQuestionsByQuestionId: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                "Acting-Account"?: components["parameters"]["Acting"];
+            };
             path: {
                 questionId: number;
             };
@@ -2439,7 +2564,10 @@ export interface operations {
                 /** @description How long to hold the answer open where nothing stands past the cursor, at most 60000. */
                 waitMs?: number;
             };
-            header?: never;
+            header?: {
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                "Acting-Account"?: components["parameters"]["Acting"];
+            };
             path: {
                 questionId: number;
             };
@@ -2462,7 +2590,10 @@ export interface operations {
     createQuestionsRepliesByQuestionId: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                "Acting-Account"?: components["parameters"]["Acting"];
+            };
             path: {
                 questionId: number;
             };
@@ -2494,7 +2625,10 @@ export interface operations {
                 /** @description How many queues at most, 50 where left out and at most 500. */
                 limit?: number;
             };
-            header?: never;
+            header?: {
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                "Acting-Account"?: components["parameters"]["Acting"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -2515,7 +2649,10 @@ export interface operations {
     readQueuesByQueueName: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                "Acting-Account"?: components["parameters"]["Acting"];
+            };
             path: {
                 queueName: string;
             };
@@ -2538,7 +2675,10 @@ export interface operations {
     changeQueuesByQueueName: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                "Acting-Account"?: components["parameters"]["Acting"];
+            };
             path: {
                 queueName: string;
             };
@@ -2565,7 +2705,10 @@ export interface operations {
     createQueuesHoldsByQueueName: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                "Acting-Account"?: components["parameters"]["Acting"];
+            };
             path: {
                 queueName: string;
             };
@@ -2592,7 +2735,10 @@ export interface operations {
     deleteQueuesHoldsByQueueNameHoldId: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                "Acting-Account"?: components["parameters"]["Acting"];
+            };
             path: {
                 queueName: string;
                 holdId: number;
@@ -2616,7 +2762,10 @@ export interface operations {
     readScopesByScope: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                "Acting-Account"?: components["parameters"]["Acting"];
+            };
             path: {
                 scope: string;
             };
@@ -2642,7 +2791,10 @@ export interface operations {
                 /** @description Lets nothing go and answers what would go. */
                 dryRun?: boolean;
             };
-            header?: never;
+            header?: {
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                "Acting-Account"?: components["parameters"]["Acting"];
+            };
             path: {
                 scope: string;
             };
@@ -2673,7 +2825,10 @@ export interface operations {
                 /** @description One state, or several comma-separated. */
                 state?: string;
             };
-            header?: never;
+            header?: {
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                "Acting-Account"?: components["parameters"]["Acting"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -2694,7 +2849,10 @@ export interface operations {
     createSubscriptions: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                "Acting-Account"?: components["parameters"]["Acting"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -2719,7 +2877,10 @@ export interface operations {
     readSubscriptionsBySubscriptionId: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                "Acting-Account"?: components["parameters"]["Acting"];
+            };
             path: {
                 subscriptionId: number;
             };
@@ -2742,7 +2903,10 @@ export interface operations {
     deleteSubscriptionsBySubscriptionId: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                "Acting-Account"?: components["parameters"]["Acting"];
+            };
             path: {
                 subscriptionId: number;
             };
@@ -2763,7 +2927,10 @@ export interface operations {
     changeSubscriptionsBySubscriptionId: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                "Acting-Account"?: components["parameters"]["Acting"];
+            };
             path: {
                 subscriptionId: number;
             };

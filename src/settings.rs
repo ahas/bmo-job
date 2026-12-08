@@ -27,6 +27,20 @@ pub struct Settings {
   /// How long a question waits on whoever holds it.
   #[serde(default)]
   pub questions: Questions,
+  /// The account service, which answers who reaches what.
+  #[serde(default)]
+  pub accounts: Option<Accounts>,
+}
+
+/// The account service: its relations judge every call made for a person and hold who owns each item
+/// (docs/settings.md, `[accounts]`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Accounts {
+  /// The service's address, `http://` and its host and port.
+  pub address: String,
+  /// The file holding the service's bearer token.
+  pub token_file: PathBuf,
 }
 
 /// How long a question waits on whoever holds it (docs/settings.md, `[questions]`).
@@ -90,9 +104,6 @@ pub struct Server {
 pub struct CallerSettings {
   /// The file holding the caller's bearer token.
   pub token_file: PathBuf,
-  /// Whether the caller is an approver, whose approval opens a draft.
-  #[serde(default)]
-  pub approves: bool,
   /// Whether the caller supervises the work: it settles a question put to the supervisor or puts one to a
   /// person, permits a merge, and changes a leased item's plan ahead of the work.
   #[serde(default)]
@@ -161,11 +172,20 @@ impl Settings {
   pub fn access(&self) -> Result<Access, String> {
     let mut access = Access::shared(&self.token()?);
     for (name, caller) in &self.callers {
-      let named = Caller::named(name, caller.approves);
+      let named = Caller::named(name);
       let named = if caller.supervises { named.supervising() } else { named };
       access = access.with(&read_token(&caller.token_file)?, named)?;
     }
     Ok(access)
+  }
+
+  /// The account service as the settings name it, its token read from its file; none where they name none.
+  pub fn accounts(&self) -> Result<Option<(String, String)>, String> {
+    self
+      .accounts
+      .as_ref()
+      .map(|accounts| Ok((accounts.address.clone(), read_token(&accounts.token_file)?)))
+      .transpose()
   }
 }
 

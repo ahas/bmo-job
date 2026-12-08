@@ -1,8 +1,8 @@
 //! The queue's entries for the tool host, in the worker namespace and in the chat agent's `bmo`: the two
 //! readings, the filing of a row, the words added to one and its approval. Each answers out of the job
-//! service's own routes, with the caller token the deployment keeps for the chat agent so an approval is an
-//! approver's (bmo-job's `docs/api.md`, 「Items」). The worker's readings show each title in the worker's language
-//! (`titles`).
+//! service's own routes, with the caller token the deployment keeps for the chat agent, made for the person the
+//! session acts for; a filing and an approval are the platform's (bmo-job's `docs/api.md`, 「Access」). The
+//! worker's readings show each title in the worker's language (`titles`).
 
 pub mod operate;
 pub mod titles;
@@ -650,7 +650,13 @@ async fn add(service: &Service, arguments: &Value, handed: &Handed) -> Answer {
     body["background"] = json!(background);
   }
 
-  match tool_call::post(service, "/items", &body).await {
+  // The row is the account's the session acts for, filed as its supervisor's and never as that person's own word,
+  // so it stays a draft until a person holding editor on it approves it (docs/tools.md, 「The todo tool」).
+  if let Some(account) = service.acting {
+    body["account"] = json!(account);
+  }
+
+  match tool_call::post(&service.for_platform(), "/items", &body).await {
     Ok(item) => {
       let id = item.get("id").and_then(Value::as_i64).unwrap_or(0);
       let state = text(&item, "state").unwrap_or_default();
@@ -739,9 +745,7 @@ pub async fn set(service: &Service, handed: &Handed) -> Answer {
   };
 
   if change.names_anything() {
-    return match change_one(service, handed, args.item, args.items, args.waiting, args.labels, &change)
-      .await
-    {
+    return match change_one(service, args.item, args.items, args.waiting, args.labels, &change).await {
       Ok(lines) => Answer::lines(lines),
       Err(refused) => Answer::refusal(refused.to_string()),
     };
@@ -778,11 +782,10 @@ pub async fn set(service: &Service, handed: &Handed) -> Answer {
   Answer::lines(changed.into_iter().chain(refused).collect())
 }
 
-/// One item's state, place, words or notices changed, by the operator alone, and then its labels where the call
-/// names them too.
+/// One item's state, place, words or notices changed, where the account service lets the person the session acts
+/// for change it, and then its labels where the call names them too.
 async fn change_one(
   service: &Service,
-  handed: &Handed,
   item: Option<String>,
   items: Option<Vec<i64>>,
   waiting: Option<String>,
@@ -804,11 +807,6 @@ async fn change_one(
     .transpose()
     .map_err(tool_call::Refused::unanswered)?;
 
-  tool_call::operator::session_may(
-    &handed.session,
-    "changing an item's state, place, title, brief or notices",
-  )?;
-
   let item = tool_call::item_named(service, &one).await?;
   let mut lines = tool_call::item_changes::change(service, &item, change).await?;
 
@@ -827,7 +825,7 @@ fn members<'a>(answered: &'a Value, key: &str) -> &'a [Value] {
   answered.get(key).and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default()
 }
 
-/// `bmo/todo_approve`: the chat caller's approval of an item, or its withdrawal with `unapprove`.
+/// `bmo/todo_approve`: the chat caller's approval of an item, a recommendation, or its withdrawal with `unapprove`.
 pub async fn approve(service: &Service, arguments: &Value) -> Answer {
   let args: ApproveArgs = match serde_json::from_value(arguments.clone()) {
     Ok(args) => args,
@@ -845,11 +843,14 @@ pub async fn approve(service: &Service, arguments: &Value) -> Answer {
   } else {
     (json!({ "approval": {} }), "approval")
   };
-  match tool_call::patch(service, &format!("/items/{id}"), &change).await {
+  // The supervisor's approval is its own, never the word of the person its session acts for, so it is recorded as a
+  // recommendation (bmo-job's `docs/api.md`, 「Approvals」).
+  let supervisor = service.for_platform();
+  match tool_call::patch(&supervisor, &format!("/items/{id}"), &change).await {
     Ok(moved) => {
       if let Some(note) = args.note.filter(|note| !note.trim().is_empty()) {
         let _ = tool_call::post(
-          service,
+          &supervisor,
           &format!("/items/{id}/notes"),
           &json!({ "text": note, "actorName": actor }),
         )

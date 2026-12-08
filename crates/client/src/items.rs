@@ -27,23 +27,28 @@ impl ItemState {
 }
 
 wire_enum! {
-  /// What an approval counts as, fixed when it is given by whether its caller is an approver.
+  /// What an approval counts as, fixed when it is given by whom the call acts for.
   ApprovalKind {
-    /// Given by a caller the deployment marks as an approver; it opens a draft.
+    /// Given for a person who holds editor on the item in the account service; it opens a draft.
     Approval = "approval",
-    /// Given by any other caller, or with the shared token; it is recorded and moves nothing.
+    /// Given for the platform, by a call naming no person; it is recorded and moves nothing.
     Recommendation = "recommendation",
   }
 }
 
-/// One approval given to an item: what it counts as, the caller the request's token named, and when.
+/// One approval given to an item: what it counts as, the caller the request's token named, the person it acted
+/// for, and when.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Approval {
-  /// `approval` where the caller is an approver, which opens a draft; `recommendation` otherwise.
+  /// `approval` where the call acted for a person who holds editor on the item, which opens a draft;
+  /// `recommendation` where it acted for the platform.
   pub kind: ApprovalKind,
   /// The caller the request's token named; null for the shared token or an approval recorded with no caller.
   pub caller_name: Option<String>,
+  /// The account of the person the call acted for; null where it acted for the platform.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub account: Option<i64>,
   /// Epoch milliseconds.
   pub at: i64,
 }
@@ -198,6 +203,11 @@ pub struct Item {
   pub merged_into: Option<i64>,
   /// The item this one was raised from, fixed when it is raised; null where there is none.
   pub raised_by: Option<i64>,
+  /// The account whose person the item's work is for, fixed when it is raised: that person holds the item in the
+  /// account service, and its questions and notices go to that account. Null where the work is the platform's own
+  /// (docs/api.md, "Access").
+  #[serde(default)]
+  pub account: Option<i64>,
   pub lease_id: Option<i64>,
   /// Why it is held, while it is; null otherwise.
   #[serde(default)]
@@ -260,6 +270,11 @@ pub struct NewItem {
   /// names holds, where that caller holds exactly one, and none otherwise.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub raised_by: Option<i64>,
+  /// The account whose person the work is for. Left out, it is the person the call acts for, else the account of
+  /// the item it is raised from, else none: the platform's own work. A person naming another account than their
+  /// own needs editor on the service (docs/api.md, "Access").
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub account: Option<i64>,
 }
 
 /// An item as `item.created` and `item.changed` tell it: the item as a GET answers it, the state it left and who

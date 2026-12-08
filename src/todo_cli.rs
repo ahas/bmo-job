@@ -81,10 +81,7 @@ pub fn service() -> Result<Service, String> {
       .filter(|token| !token.is_empty())
       .ok_or("BMO_JOB_URL names the job service but no BMO_JOB_TOKEN or BMO_JOB_TOKEN_FILE does")?;
 
-    return Ok(Service {
-      url: url.trim_end_matches('/').to_owned(),
-      token,
-    });
+    return Ok(Service::new(url.trim_end_matches('/'), token));
   }
 
   let settings = Settings::load(&settings_place())?;
@@ -100,10 +97,7 @@ pub fn service() -> Result<Service, String> {
     format!("http://{listen}")
   };
 
-  Ok(Service {
-    url: base,
-    token: settings.token()?,
-  })
+  Ok(Service::new(base, settings.token()?))
 }
 
 /// The settings file: the one the environment names, else `settings.toml` in the working directory, else the
@@ -304,7 +298,7 @@ pub const REPOSITORIES_LABEL: &str = "repositories";
 /// when its supervisor files one. The service does not read it; whoever tells of the item speaks in that voice.
 pub const ORDERED_BY: &str = "ordered-by";
 
-/// The row raised in the queue and scope of the item it was raised from, a draft until an approver takes it,
+/// The row raised in the queue and scope of the item it was raised from, a draft until a person approves it,
 /// assigned to the first repository named, else to the raising item's own. Where two repositories or more are
 /// named, each once in the order given, the whole list is its label `repositories`, joined with commas.
 pub async fn add(client: &JobClient, args: &AddArgs) -> Result<String, String> {

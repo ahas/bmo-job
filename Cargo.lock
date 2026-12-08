@@ -2707,6 +2707,7 @@ name = "tool-call"
 version = "0.0.0"
 dependencies = [
  "bmo-app-transport",
+ "bmo-job-client",
  "reqwest",
  "serde",
  "serde_json",

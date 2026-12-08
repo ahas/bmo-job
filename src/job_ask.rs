@@ -60,9 +60,6 @@ const PRIVATE_ROOM_MISSING: &str = "private-room-missing";
 /// The label naming the account whose supervisor filed an item, agency's own (docs/cli.md, 「`bmo-job job ask`」).
 pub const ACCOUNT_LABEL: &str = "account";
 
-/// The label and value an item the receiver's owner asked for themselves carries, agency's own.
-pub const ASKED_BY_OWNER: (&str, &str) = ("asked-by", "owner");
-
 /// How a wait ended, as the job reads it. A question that cannot be answered any more is an `Err`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Ending {
@@ -239,23 +236,6 @@ impl Receiver {
       value("RECEIVER_TOKEN").ok_or_else(|| format!("{} names no RECEIVER_TOKEN", file.display()))?;
 
     Ok(Self::new(&url, &token))
-  }
-
-  /// The private room of the receiver's owner, as its `GET /owner` names it; none where it finds none.
-  pub async fn owner_room(&self) -> Result<Option<i64>, ReceiverFailure> {
-    let request = self.http.get(format!("{}/owner", self.url)).bearer_auth(&self.token);
-    let answer = receiver_answer(request, "GET /owner").await?;
-    let body = answer.bytes().await.map_err(|why| ReceiverFailure::Unanswered(why.to_string()))?;
-    let owner: Value = serde_json::from_slice(&body).map_err(|why| {
-      ReceiverFailure::Answered(format!("the receiver's GET /owner does not read: {why}"))
-    })?;
-
-    match &owner["room"] {
-      Value::Null => Ok(None),
-      room => room.as_i64().map(Some).ok_or_else(|| {
-        ReceiverFailure::Answered("the receiver's GET /owner names a room that is not a number".to_owned())
-      }),
-    }
   }
 
   /// An account's private room, as the receiver's `GET /accounts/{account}/private-room` names it; none where it
@@ -722,33 +702,30 @@ struct Orderer {
   asker: Asker,
 }
 
-/// Who asked for an item, as its labels say: the account its `account` label names, and whether its `asked-by`
-/// label names the owner. The item's `requesterName` is a caller's free string and names no account.
+/// Who asked for an item: the account that owns it, else the account its `account` label names. The item's
+/// `requesterName` is a caller's free string and names no account.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Asker {
   pub account: Option<i64>,
-  pub owner: bool,
 }
 
 impl Asker {
-  /// The asker an item's labels name.
+  /// The asker an item names.
   pub fn of(item: &Item) -> Self {
-    let label = |key: &str| item.labels.get(key).map(|value| value.trim());
+    let labelled = item.labels.get(ACCOUNT_LABEL).and_then(|account| account.trim().parse().ok());
 
     Self {
-      account: label(ACCOUNT_LABEL).and_then(|account| account.parse().ok()),
-      owner: label(ASKED_BY_OWNER.0) == Some(ASKED_BY_OWNER.1),
+      account: item.account.or(labelled),
     }
   }
 
   fn named(self) -> bool {
-    self.account.is_some() || self.owner
+    self.account.is_some()
   }
 }
 
-/// Where a question no item's room takes goes: the private room of the person who asked for the item, the owner's
-/// where its labels say they asked, else the account's its `account` label names; nowhere else. The error says why it
-/// has nowhere to go.
+/// Where a question no item's room takes goes: the private room of the person who asked for the item, the account
+/// that owns it, else the account its `account` label names; nowhere else. The error says why it has nowhere to go.
 pub async fn asker_room(
   receiver: &Receiver,
   asker: Asker,
@@ -758,17 +735,6 @@ pub async fn asker_room(
     Halt::Answered(why) => Halt::Answered(why.to_string()),
     Halt::Stopped => Halt::Stopped,
   };
-
-  if asker.owner {
-    return until_answered("ask", stop.as_mut(), || receiver.owner_room())
-      .await
-      .map_err(failed)?
-      .ok_or_else(|| {
-        Halt::Answered(
-          "the item stands in no room, and the owner, who asked for it, keeps no private room".to_owned(),
-        )
-      });
-  }
 
   if let Some(account) = asker.account {
     return until_answered("ask", stop.as_mut(), || receiver.private_room(account))

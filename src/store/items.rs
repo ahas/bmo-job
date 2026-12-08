@@ -22,7 +22,7 @@ use crate::refusal::Refusal;
 
 const ITEM_COLUMNS: &str = "id, title, brief, background, goal, conversation, state, queue_name, position, \
   priority, assignee_name, requester_name, scope, labels, approvals, close_record, merged_into, raised_by, \
-  lease_id, created_at, changed_at, ended_at, hold_reason, hold_caller_name, hold_at, notices_off_reason, \
+  account, lease_id, created_at, changed_at, ended_at, hold_reason, hold_caller_name, hold_at, notices_off_reason, \
   notices_off_caller_name, notices_off_at, \
   (SELECT COUNT(*) FROM reviews WHERE reviews.item_id = items.id AND reviews.kind = 'rejection') AS rejections";
 
@@ -35,6 +35,8 @@ struct HeldApproval {
   kind: ApprovalKind,
   #[serde(default)]
   caller_name: Option<String>,
+  #[serde(default)]
+  account: Option<i64>,
   at: i64,
 }
 
@@ -50,6 +52,7 @@ fn approvals_from(text: &str) -> Result<Vec<Approval>, Refusal> {
       .map(|held| Approval {
         kind: held.kind,
         caller_name: held.caller_name,
+        account: held.account,
         at: held.at,
       })
       .collect(),
@@ -101,6 +104,7 @@ fn item_from(row: &SqliteRow) -> Result<Item, Refusal> {
     rejections: row.try_get("rejections")?,
     merged_into: row.try_get("merged_into")?,
     raised_by: row.try_get("raised_by")?,
+    account: row.try_get("account")?,
     lease_id: row.try_get("lease_id")?,
     hold: hold_from(row)?,
     notices_off: notices_off_from(row)?,
@@ -236,14 +240,38 @@ fn may_move(from: ItemState, to: ItemState) -> bool {
   }
 }
 
+/// How a raised item opens (docs/api.md, "Approvals" and "Unattended labels").
+enum Opening<'a> {
+  /// As a draft, waiting on an approval.
+  Draft,
+  /// Open by itself, carrying a label the settings name unattended.
+  Unattended(&'a str),
+  /// Open on the word of the person it is for, whose raise is their approval.
+  OwnersWord(i64),
+}
+
+impl Opening<'_> {
+  fn state(&self) -> ItemState {
+    match self {
+      Self::Draft => ItemState::Draft,
+      Self::Unattended(_) | Self::OwnersWord(_) => ItemState::Open,
+    }
+  }
+}
+
 impl Store {
-  /// Raises an item for `caller` as a draft, or open where it carries `unattended`, a label the settings name
-  /// unattended, with a note saying it opened by itself (docs/api.md, "Unattended labels").
+  /// Raises an item for `caller` (docs/api.md, "Access", "Approvals" and "Unattended labels"). Its owner is the
+  /// account the raise names, else the person the call acts for, else the owner of the item it is raised from;
+  /// `own` writes that owner in the account service before the raise is kept, so an item whose owner is not
+  /// written is not raised. A raise a person makes for themselves is their approval and opens at once; one
+  /// carrying `unattended`, a label the settings name unattended, opens by itself; any other is a draft. Each
+  /// that opens says why in a note.
   pub async fn create_item(
     &self,
     new: NewItem,
     unattended: Option<&str>,
     caller: &Caller,
+    own: impl AsyncFnOnce(i64, i64) -> Result<(), Refusal>,
   ) -> Result<Item, Refusal> {
     filled("title", &new.title)?;
     filled("goal", &new.goal)?;
@@ -255,6 +283,25 @@ impl Store {
     let now = self.now();
     let mut tx = self.begin().await?;
     let raised_by = raised_from(&mut tx, new.raised_by, caller).await?;
+    let raiser_owner = match raised_by {
+      Some(id) => item_at(&mut tx, id).await?.account,
+      None => None,
+    };
+    let owner = new.account.or(caller.acting).or(raiser_owner);
+    let opening = match (caller.acting, unattended) {
+      (Some(person), _) if owner == Some(person) => Opening::OwnersWord(person),
+      (_, Some(label)) => Opening::Unattended(label),
+      _ => Opening::Draft,
+    };
+    let approvals = match opening {
+      Opening::OwnersWord(person) => vec![Approval {
+        kind: ApprovalKind::Approval,
+        caller_name: caller.name.clone(),
+        account: Some(person),
+        at: now,
+      }],
+      _ => Vec::new(),
+    };
     refuse_unknown_label_values(&mut tx, None, &new.labels).await?;
     ensure_queue(&mut tx, &new.queue_name, now).await?;
     let position: i64 =
@@ -265,14 +312,14 @@ impl Store {
     let id: i64 = sqlx::query_scalar(
       "INSERT INTO items (title, brief, background, goal, conversation, state, queue_name, position, priority, \
        assignee_name, requester_name, scope, \
-       labels, approvals, raised_by, created_at, changed_at) \
-       VALUES ($1, '', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, '[]', $13, $14, $14) RETURNING id",
+       labels, approvals, raised_by, account, created_at, changed_at) \
+       VALUES ($1, '', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $16) RETURNING id",
     )
     .bind(&new.title)
     .bind(&new.background)
     .bind(&new.goal)
     .bind(to_json(&pieces_into(new.conversation, now)))
-    .bind(if unattended.is_some() { ItemState::Open } else { ItemState::Draft }.as_str())
+    .bind(opening.state().as_str())
     .bind(&new.queue_name)
     .bind(position)
     .bind(new.priority.unwrap_or(0))
@@ -280,7 +327,9 @@ impl Store {
     .bind(&new.requester_name)
     .bind(&new.scope)
     .bind(to_json(&new.labels))
+    .bind(to_json(&approvals))
     .bind(raised_by)
+    .bind(owner)
     .bind(now)
     .fetch_one(&mut *tx)
     .await?;
@@ -291,8 +340,17 @@ impl Store {
       changed_by: caller.name.clone(),
     };
     emit(&mut tx, now, EventKind::ItemCreated.as_str(), &told, &item_keys(&item)).await?;
-    if let Some(label) = unattended {
-      super::notes::opened_unattended(&mut tx, now, &item, label).await?;
+    match opening {
+      Opening::Draft => {}
+      Opening::Unattended(label) => {
+        super::notes::opened_unattended(&mut tx, now, &item, label).await?;
+      }
+      Opening::OwnersWord(person) => {
+        super::notes::opened_on_owners_word(&mut tx, now, &item, person).await?;
+      }
+    }
+    if let Some(owner) = item.account {
+      own(item.id, owner).await?;
     }
     self.commit(tx).await?;
     Ok(item)
@@ -560,11 +618,13 @@ impl Store {
       None => {}
     }
 
-    let approved = change.approval.is_some() && caller.approves;
+    let kind = caller.approval_kind();
+    let approved = change.approval.is_some() && kind == ApprovalKind::Approval;
     if let Some(approval) = change.approval {
       item.approvals.push(Approval {
-        kind: caller.approval_kind(),
+        kind,
         caller_name: caller.name.clone(),
+        account: caller.acting,
         at: approval.at.unwrap_or(now),
       });
     }
@@ -614,7 +674,11 @@ impl Store {
         && target == ItemState::Open
         && !item.approvals.iter().any(|approval| approval.kind == ApprovalKind::Approval)
       {
-        return Err(Refusal::conflict("A draft opens with an approver's approval."));
+        return Err(
+          Refusal::conflict("A draft opens with the approval of a person who holds editor on it.")
+            .who_may("A person holding editor on the item in the account service: its owner, and whoever governs that owner.")
+            .next("Give the approval in a call acting for such a person, with the Acting-Account header."),
+        );
       }
       if target == ItemState::Merged {
         let Some(into) = change.merged_into else {
@@ -693,7 +757,7 @@ async fn refuse_withdrawal(tx: &mut Tx, item: &Item, approving: bool) -> Result<
 }
 
 // One item a change of several left as it stood, in the refusal its own change was refused in.
-fn refused(item_id: i64, refusal: Refusal) -> bmo_job_client::ItemRefused {
+pub(crate) fn refused(item_id: i64, refusal: Refusal) -> bmo_job_client::ItemRefused {
   bmo_job_client::ItemRefused {
     item_id,
     code: refusal.code.as_str().to_owned(),

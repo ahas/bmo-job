@@ -58,13 +58,7 @@ async fn gate(kept: &[(&str, &str)], answers: bool) -> (Service, Asked) {
 
   tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
 
-  (
-    Service {
-      url,
-      token: "gate-token".to_owned(),
-    },
-    asked,
-  )
+  (Service::new(url, "gate-token"), asked)
 }
 
 fn marked(title: &str) -> String {
@@ -102,10 +96,7 @@ async fn latin_titles_alone_ask_nothing_of_the_gate() {
 
 #[tokio::test]
 async fn with_no_gate_named_or_none_reached_a_title_in_another_script_is_marked() {
-  let unreached = Service {
-    url: "http://127.0.0.1:9".to_owned(),
-    token: "gate-token".to_owned(),
-  };
+  let unreached = Service::new("http://127.0.0.1:9", "gate-token");
 
   assert_eq!(Kept::read(None, &[GREEK]).await.shown(GREEK), marked(GREEK));
   assert_eq!(Kept::read(Some(&unreached), &[GREEK]).await.shown(GREEK), marked(GREEK));

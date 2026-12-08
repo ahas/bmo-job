@@ -207,9 +207,9 @@ pub fn tools() -> Vec<JobTool> {
        position, assignee, brief, labels, and whether notices of it are switched off (noticesOff with a reason, \
        null to switch them on). A hold is state held with reason, why it waits, in the same change: the item keeps the reason and the change \
        writes it as the item's held report; a hold without a reason is refused. An approval takes no name of who \
-       approves: it is recorded under the caller whose token this server holds, and opens a draft only where the \
-       deployment marks that caller as an approver; otherwise it is a recommendation, recorded for an approver to \
-       see, and the item stays a draft. State draft withdraws the approval of an open or held item, which waits for \
+       approves: it is recorded under the caller whose token this server holds, and opens a draft only where this \
+       server acts for a person's account who may change the item; otherwise it is a recommendation, recorded for \
+       such a person to see, and the item stays a draft. State draft withdraws the approval of an open or held item, which waits for \
        an approval again; a leased item is refused with the next step.",
       "PATCH /items/{itemId}",
       |harness, input| async move { harness.client.change_item(input.key.item_id, &input.rest).await },

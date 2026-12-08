@@ -31,7 +31,27 @@ pub(super) async fn opened_unattended(
     "This item opened by itself, with no approval: its label {label} is one the service's settings name \
      unattended ([unattended] labels)."
   );
-  let labels = Labels::from([("opened".to_owned(), "unattended".to_owned())]);
+  opened_note(tx, now, item, text, "unattended").await
+}
+
+/// The note on an item raised open by the person of `account` it is for, whose raise is their approval
+/// (docs/api.md, "Approvals").
+pub(super) async fn opened_on_owners_word(
+  tx: &mut Tx,
+  now: i64,
+  item: &Item,
+  account: i64,
+) -> Result<Note, Refusal> {
+  let text = format!(
+    "This item opened at once: it was raised for the person of account {account}, who owns it, so the raise is \
+     their approval."
+  );
+  opened_note(tx, now, item, text, "owner").await
+}
+
+/// A note saying why a raised item opened, labelled `opened` with `why`.
+async fn opened_note(tx: &mut Tx, now: i64, item: &Item, text: String, why: &str) -> Result<Note, Refusal> {
+  let labels = Labels::from([("opened".to_owned(), why.to_owned())]);
   let id: i64 = sqlx::query_scalar(
     "INSERT INTO notes (item_id, text, actor_name, labels, created_at) VALUES ($1, $2, $3, $4, $5) RETURNING id",
   )

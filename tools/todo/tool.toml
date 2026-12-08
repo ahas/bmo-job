@@ -1,5 +1,5 @@
 # The queue's entries for the tool host: the worker's two readings and the chat agent's readings, filing, words,
-# labels and approval, and the operator's changes of items, queues, holds and leases, each answered out
+# labels and approval, and the changes of items, queues, holds and leases, each answered out
 # of the job service's own routes (docs/tools.md).
 
 [tool]
@@ -119,9 +119,8 @@ output = "reading.json"
 hints = { read_only = true }
 capabilities = ["room.tools"]
 
-# The entries below operate the queue. Each declares the operator's grant, which the issuer writes into the record
-# of the platform's administrator alone, so the host refuses any other session before the tool runs (docs/tools.md,
-# 「Who may operate the queue」).
+# The entries below operate the queue. The job service judges each by the relations of the person the session acts
+# for (docs/tools.md, 「Who may operate the queue」).
 [[entry]]
 namespace = "bmo"
 name = "queue_set"
@@ -131,7 +130,6 @@ manual = "manual.md"
 output = "reading.json"
 hints = { idempotent = true }
 capabilities = ["room.tools"]
-grant = "node.admin"
 
 [[entry]]
 namespace = "bmo"
@@ -142,7 +140,6 @@ manual = "manual.md"
 output = "reading.json"
 hints = { idempotent = false }
 capabilities = ["room.tools"]
-grant = "node.admin"
 
 [[entry]]
 namespace = "bmo"
@@ -153,7 +150,6 @@ manual = "manual.md"
 output = "reading.json"
 hints = { idempotent = false }
 capabilities = ["room.tools"]
-grant = "node.admin"
 
 [[entry]]
 namespace = "bmo"
@@ -184,7 +180,6 @@ manual = "manual.md"
 output = "reading.json"
 hints = { destructive = true }
 capabilities = ["room.tools"]
-grant = "node.admin"
 
 [[entry]]
 namespace = "bmo"
@@ -195,4 +190,3 @@ manual = "manual.md"
 output = "reading.json"
 hints = { destructive = true }
 capabilities = ["room.tools"]
-grant = "node.admin"

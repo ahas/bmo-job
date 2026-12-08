@@ -24,6 +24,7 @@ mod plugin;
 mod port;
 mod questions;
 mod reassign;
+mod relations;
 mod reviews;
 mod road;
 mod scopes;

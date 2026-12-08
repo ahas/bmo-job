@@ -27,10 +27,7 @@ use support::{Service, TOKEN};
 const AGENT: &str = "the-supervisor";
 
 fn reached(service: &Service) -> Reached {
-  Reached {
-    url: service.url.clone(),
-    token: TOKEN.to_owned(),
-  }
+  Reached::new(service.url.clone(), TOKEN)
 }
 
 fn labelled(pairs: &[(&str, &str)]) -> ItemChange {
@@ -97,10 +94,7 @@ async fn agency(held: Agency) -> Reached {
 
   tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
 
-  Reached {
-    url,
-    token: "agency-token".to_owned(),
-  }
+  Reached::new(url, "agency-token")
 }
 
 fn stopping(stop: (StatusCode, Value)) -> Agency {

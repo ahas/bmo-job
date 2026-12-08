@@ -12,8 +12,8 @@ labels whose items open by themselves and the database it keeps its members in c
 
 ## What the file holds
 
-Two sections required, `[server]` and `[database]`, and three optional, `[callers]`, `[unattended]` and
-`[questions]`. A key the service does not know is refused, so a misspelt setting fails at start rather than
+Two sections required, `[server]` and `[database]`, and four optional, `[callers]`, `[accounts]`, `[unattended]`
+and `[questions]`. A key the service does not know is refused, so a misspelt setting fails at start rather than
 standing silently at a default.
 
 ### `[server]`
@@ -32,14 +32,10 @@ recorded under that name (docs/api.md, "Approvals").
 | Key | What it holds |
 |---|---|
 | `token_file` | The file holding the caller's bearer token, read as `[server] token_file` is; a token that is the shared one or another caller's is refused |
-| `approves` | Whether the caller's approval opens a draft: `true` makes it an approver, whose approval is of the kind `approval`; left out it is `false`, and the caller's approval is a recommendation |
 | `supervises` | Whether the caller supervises the work: `true` lets it settle a question put to the supervisor, ask a person, put such a question to a person instead and take one back, and bars it from settling a question put to a person (docs/api.md, 「The addressee」), lets it permit a merge and make a close of its own (docs/api.md, 「Where its closes stand」); left out it is `false`, the caller answers for a person, and a close it makes merges only a commit somebody permitted |
 
-A deployment marks as an approver the caller whose word alone puts work into a queue, and gives its token only to
-what acts on that word. A deployment that marks none opens no draft by an approval. Where a deployment marks the
-caller a chat agent's own token names, the agent's approval opens the draft it has read and judged sound; the rule
-for when to give it stands in the agent's own instructions, not here. A caller the deployment does not mark, and
-the shared token, record only a recommendation, which opens no draft.
+No caller is marked as an approver. An approval opens a draft where the call is made for a person who holds
+`editor` on the item, and is a recommendation where it is the platform's (docs/api.md, "Access").
 
 A deployment marks as supervising the caller whose token the supervisors of its work carry, and no other. Every
 caller it leaves unmarked, and the shared token, answers for a person: the console a person answers from among
@@ -47,6 +43,18 @@ them. A deployment that marks none has no caller that settles a question put to 
 every question waits with the supervisor until it is withdrawn, and no caller but a hand one permits a merge, so
 nothing any job wrote can reach a main branch. The caller a job's own run carries is never a marked one: the
 shared token is what a run is handed, and a worker's close is bound by it to what its review examined.
+
+### `[accounts]`
+
+The account service the service asks who reaches what (docs/api.md, "Access").
+
+| Key | What it holds |
+|---|---|
+| `address` | The account service's base address |
+| `token_file` | The file holding the bearer token the account service takes for its relation routes, read as `[server] token_file` is |
+
+Left out, nothing is asked: every call made for a person is answered 503 `access-unchecked`, and the platform's
+calls pass as before.
 
 ### `[unattended]`
 

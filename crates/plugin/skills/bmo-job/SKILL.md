@@ -64,7 +64,8 @@ field set to null is cleared. `labels` is the exception: it replaces the item's 
 the item keeps.
 
 - Approve a draft: `job_item_update` with `{"itemId": <itemId>, "approval": {}}`. The service records the approval under
-  your token's caller; it opens the draft only where the deployment marks that caller as an approver.
+  your token's caller; it opens the draft only where this server acts for a person's account who may change the item,
+  and is otherwise a recommendation.
 - Withdraw an approval: `job_item_update` with `{"itemId": <itemId>, "state": "draft"}`. An open or held item goes back
   to draft and its approvals are taken off. A leased item is refused `conflict` naming the lease and its holder, with
   `next`: withdraw once the lease ends, or hold the item first and then withdraw.

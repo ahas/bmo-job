@@ -39,9 +39,8 @@ struct Heard {
   withdrawn: Arc<Mutex<Vec<i64>>>,
   let_go: Arc<Mutex<Vec<i64>>>,
   delivered: Arc<Mutex<Vec<i64>>>,
-  owner_unavailable: Arc<AtomicUsize>,
+  room_unavailable: Arc<AtomicUsize>,
   orders_unavailable: Arc<AtomicUsize>,
-  owner_roomless: bool,
 }
 
 // Whether a route answers 503 this time, its count of such answers taken down by one.
@@ -51,18 +50,15 @@ fn unavailable(count: &AtomicUsize) -> bool {
     .is_ok()
 }
 
-async fn owner(State(heard): State<Heard>) -> (StatusCode, axum::Json<Value>) {
-  if unavailable(&heard.owner_unavailable) {
+// An account's private room: `ASKER`'s is `ROOM`, and no other account keeps one.
+async fn private_room(
+  State(heard): State<Heard>,
+  Path(account): Path<i64>,
+) -> (StatusCode, axum::Json<Value>) {
+  if unavailable(&heard.room_unavailable) {
     return (StatusCode::SERVICE_UNAVAILABLE, axum::Json(json!({})));
   }
 
-  let room = if heard.owner_roomless { Value::Null } else { json!(ROOM) };
-
-  (StatusCode::OK, axum::Json(json!({ "senderId": 1, "room": room })))
-}
-
-// An account's private room: `ASKER`'s is `ROOM`, and no other account keeps one.
-async fn private_room(Path(account): Path<i64>) -> (StatusCode, axum::Json<Value>) {
   if account == ASKER {
     return (StatusCode::OK, axum::Json(json!({ "account": account, "room": ROOM })));
   }
@@ -133,7 +129,6 @@ async fn receiver_letting_go(refuses: bool, let_go: &[i64]) -> (String, Heard) {
 
 async fn serve(heard: Heard) -> (String, Heard) {
   let app = Router::new()
-    .route("/owner", get(owner))
     .route("/accounts/{account}/private-room", get(private_room))
     .route("/instructions", post(instruct))
     .route("/instructions/{id}", get(order_state).delete(withdraw))
@@ -148,9 +143,25 @@ async fn serve(heard: Heard) -> (String, Heard) {
   (format!("http://{address}"), heard)
 }
 
-// An item in no room that the owner asked for himself, so its questions go to his private room.
+// An item in no room that the asker owns, so its questions go to his private room.
 async fn item(client: &JobClient) -> i64 {
-  item_labelled(client, &[("asked-by", "owner")]).await
+  owned(client, ASKER, &[]).await
+}
+
+// An item in no room owned by `account` and carrying `labels`.
+async fn owned(client: &JobClient, account: i64, labels: &[(&str, &str)]) -> i64 {
+  client
+    .create_item(&NewItem {
+      title: "an item asked about".to_owned(),
+      goal: "ask".to_owned(),
+      queue_name: "todo".to_owned(),
+      labels: labels.iter().map(|(key, value)| ((*key).to_owned(), (*value).to_owned())).collect(),
+      account: Some(account),
+      ..NewItem::default()
+    })
+    .await
+    .expect("the item")
+    .id
 }
 
 // An item in no room carrying `labels`.
@@ -388,7 +399,7 @@ async fn a_receiver_restarting_is_no_answer_and_the_question_goes_out_once() {
   let client = service.client();
   let (address, heard) = receiver(false).await;
 
-  heard.owner_unavailable.store(1, Ordering::SeqCst);
+  heard.room_unavailable.store(1, Ordering::SeqCst);
   heard.orders_unavailable.store(1, Ordering::SeqCst);
 
   let item = item(&client).await;
@@ -1704,11 +1715,7 @@ async fn the_question_goes_to_the_items_own_room_else_to_the_room_of_the_item_it
 async fn an_item_in_no_room_is_asked_about_in_the_private_room_of_the_account_that_asked_for_it() {
   let service = Service::start().await;
   let client = service.client();
-  let (address, heard) = serve(Heard {
-    owner_roomless: true,
-    ..Heard::default()
-  })
-  .await;
+  let (address, heard) = serve(Heard::default()).await;
   // The asker is read up the chain: the item asked about names none, the one it was raised from names the account.
   let parent = item_labelled(&client, &[("account", &ASKER.to_string())]).await;
   let item = client
@@ -1738,28 +1745,29 @@ async fn an_item_in_no_room_is_asked_about_in_the_private_room_of_the_account_th
 }
 
 #[tokio::test]
-async fn an_asker_who_keeps_no_private_room_leaves_no_question_and_nothing_goes_to_the_owner() {
+async fn an_asker_who_keeps_no_private_room_leaves_no_question_and_nothing_goes_elsewhere() {
   let service = Service::start().await;
   let client = service.client();
-  let (address, heard) = serve(Heard {
-    owner_roomless: true,
-    ..Heard::default()
-  })
-  .await;
+  let (address, heard) = serve(Heard::default()).await;
   let roomless = ROOMLESS.to_string();
   let asker = ASKER.to_string();
-  let cases: [(&[(&str, &str)], &str); 3] = [
-    (&[("account", &roomless)], "account 8, who asked for it, keeps no private room"),
-    // The owner asked: his room is the one asked for, never the account's of the supervisor that filed it.
+  type Case<'a> = (Option<i64>, &'a [(&'a str, &'a str)], &'a str);
+  let cases: [Case; 3] = [
+    (None, &[("account", &roomless)], "account 8, who asked for it, keeps no private room"),
+    // The item's owner asked: his room is the one asked for, never the account's of the supervisor that filed it.
     (
-      &[("asked-by", "owner"), ("account", &asker)],
-      "the owner, who asked for it, keeps no private room",
+      Some(ROOMLESS),
+      &[("account", &asker)],
+      "account 8, who asked for it, keeps no private room",
     ),
-    (&[], "names no account that asked for it"),
+    (None, &[], "names no account that asked for it"),
   ];
 
-  for (labels, why) in cases {
-    let item = item_labelled(&client, labels).await;
+  for (owner, labels, why) in cases {
+    let item = match owner {
+      Some(account) => owned(&client, account, labels).await,
+      None => item_labelled(&client, labels).await,
+    };
     let (code, out, err) = ended(asked(&service, &address, item)).await;
 
     assert_eq!((code, out.as_str()), (1, ""), "{err}");

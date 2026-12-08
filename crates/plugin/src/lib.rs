@@ -34,6 +34,9 @@ pub struct Start {
   pub service: String,
   /// The service's bearer token.
   pub token: String,
+  /// The account whose person every call is made for; left out, the calls are the platform's (docs/api.md,
+  /// "Access").
+  pub account: Option<i64>,
   /// The holder the queues named at the start are subscribed for.
   pub holder: Option<String>,
   /// Queues to be told of from the start.
@@ -59,6 +62,10 @@ pub async fn serve_stdio(start: Start) -> Result<(), String> {
     return Err(format!("--without names no tool of the plugin: {}", unknown.join(", ")));
   }
   let client = JobClient::new(&start.service, start.token).map_err(|failure| failure.to_string())?;
+  let client = match start.account {
+    Some(account) => client.acting_for(account),
+    None => client,
+  };
   let harness = Harness::new(client, start.channel);
   if !start.queues.is_empty() {
     let holder = start.holder.ok_or("queues named at the start need a holder name")?;

@@ -1,0 +1,187 @@
+//! A call made for a person reaches only what the account service relates them to (docs/api.md, "Access"): the
+//! owner relation an item is raised with, editor to change and approve it, viewer to read it, the lists narrowed to
+//! what the person views, and a refusal where the account service cannot be asked.
+
+use crate::support;
+
+use std::collections::BTreeMap;
+
+use bmo_job_client::{
+  ApprovalGiven, ApprovalKind, ItemChange, ItemQuery, ItemState, ItemsRelabel, NewItem, NewQuestion,
+  QuestionQuery, QuestionRecommendation, WaitQuery,
+};
+
+use support::Service;
+
+const OWNER: i64 = 7;
+const STRANGER: i64 = 8;
+
+fn raised(title: &str) -> NewItem {
+  NewItem {
+    title: title.to_owned(),
+    goal: format!("the goal of {title}"),
+    queue_name: "build".to_owned(),
+    ..NewItem::default()
+  }
+}
+
+fn owned_by(title: &str, account: i64) -> NewItem {
+  NewItem {
+    account: Some(account),
+    ..raised(title)
+  }
+}
+
+fn approval() -> ItemChange {
+  ItemChange {
+    approval: Some(ApprovalGiven::default()),
+    ..ItemChange::default()
+  }
+}
+
+#[tokio::test]
+async fn a_person_s_own_raise_opens_on_their_word_and_makes_them_its_owner() {
+  let service = Service::start().await;
+  let item = service.person(OWNER).create_item(&raised("tidy the shelf")).await.expect("raised");
+
+  assert_eq!((item.state, item.account), (ItemState::Open, Some(OWNER)));
+  assert_eq!(item.approvals.len(), 1);
+  assert_eq!(
+    (item.approvals[0].kind, item.approvals[0].account),
+    (ApprovalKind::Approval, Some(OWNER))
+  );
+  assert!(service.accounts.written(OWNER, "owner", &format!("job/item:{}", item.id)));
+
+  let notes = service.client().notes(item.id, &WaitQuery::default()).await.expect("notes");
+  let opened: Vec<_> = notes.items.iter().filter_map(|note| note.labels.get("opened")).collect();
+  assert_eq!(opened, ["owner"], "the opening is told in a note");
+}
+
+#[tokio::test]
+async fn a_platform_raise_for_an_owner_waits_on_a_person_who_holds_editor() {
+  let service = Service::start().await;
+  let item = service.client().create_item(&owned_by("mend the gate", OWNER)).await.expect("raised");
+  assert_eq!((item.state, item.account), (ItemState::Draft, Some(OWNER)));
+  assert!(service.accounts.written(OWNER, "owner", &format!("job/item:{}", item.id)));
+
+  let refused = service
+    .person(STRANGER)
+    .change_item(item.id, &approval())
+    .await
+    .expect_err("not theirs");
+  assert_eq!((refused.status(), refused.code()), (Some(403), Some("forbidden")));
+
+  let recommended = service.client().change_item(item.id, &approval()).await.expect("recommended");
+  assert_eq!(recommended.state, ItemState::Draft, "the platform's word is a recommendation");
+  assert_eq!(recommended.approvals[0].kind, ApprovalKind::Recommendation);
+
+  let opened = service.person(OWNER).change_item(item.id, &approval()).await.expect("approved");
+  assert_eq!(opened.state, ItemState::Open);
+  let given = opened.approvals.last().expect("the approval");
+  assert_eq!((given.kind, given.account), (ApprovalKind::Approval, Some(OWNER)));
+}
+
+#[tokio::test]
+async fn a_person_reads_and_changes_only_what_they_are_related_to() {
+  let service = Service::start().await;
+  let mine = service.person(OWNER).create_item(&raised("sort the mail")).await.expect("raised");
+
+  let read = service.person(STRANGER).item(mine.id).await.expect_err("not theirs to read");
+  assert_eq!((read.status(), read.code()), (Some(403), Some("forbidden")));
+
+  service.accounts.grant(STRANGER, "viewer", &format!("job/item:{}", mine.id));
+  service.person(STRANGER).item(mine.id).await.expect("a viewer reads it");
+  let held = ItemChange {
+    state: Some(ItemState::Held),
+    reason: Some("why".to_owned()),
+    ..ItemChange::default()
+  };
+  let changed = service
+    .person(STRANGER)
+    .change_item(mine.id, &held)
+    .await
+    .expect_err("a viewer only reads");
+  assert_eq!(changed.code(), Some("forbidden"));
+
+  let queue = service.person(STRANGER).queue("build").await.expect_err("the queue is not theirs");
+  assert_eq!(queue.code(), Some("forbidden"));
+}
+
+#[tokio::test]
+async fn the_lists_hold_what_the_person_views() {
+  let service = Service::start().await;
+  let mine = service.person(OWNER).create_item(&raised("water the plants")).await.expect("raised");
+  let theirs = service.person(STRANGER).create_item(&raised("feed the cat")).await.expect("raised");
+  for item in [mine.id, theirs.id] {
+    let question = NewQuestion {
+      item_id: Some(item),
+      asker_name: "tester".to_owned(),
+      text: format!("Which way for item {item}?"),
+      choices: vec!["Take the left road.".to_owned(), "Take the right road.".to_owned()],
+      recommendation: Some(QuestionRecommendation {
+        answer: "Take the left road.".to_owned(),
+        why: "It is the shorter one.".to_owned(),
+      }),
+      ..NewQuestion::default()
+    };
+    service.client().ask(&question).await.expect("asked");
+  }
+
+  let listed = service.person(OWNER).items(&ItemQuery::default()).await.expect("listed");
+  assert_eq!(listed.items.iter().map(|item| item.id).collect::<Vec<_>>(), [mine.id]);
+  let all = service.client().items(&ItemQuery::default()).await.expect("listed");
+  assert_eq!(all.items.len(), 2, "the platform sees every item");
+
+  let asked = service.person(OWNER).questions(&QuestionQuery::default()).await.expect("listed");
+  assert_eq!(asked.items.iter().map(|question| question.item_id).collect::<Vec<_>>(), [Some(mine.id)]);
+}
+
+#[tokio::test]
+async fn a_relabel_refuses_each_item_the_person_may_not_change() {
+  let service = Service::start().await;
+  let mine = service.person(OWNER).create_item(&raised("paint the door")).await.expect("raised");
+  let theirs = service.person(STRANGER).create_item(&raised("fix the tap")).await.expect("raised");
+
+  let relabel = ItemsRelabel {
+    ids: vec![mine.id, theirs.id],
+    labels: BTreeMap::from([("area".to_owned(), Some("home".to_owned()))]),
+  };
+  let answered = service.person(OWNER).relabel_items(&relabel).await.expect("answered");
+
+  assert_eq!(answered.changed.iter().map(|item| item.id).collect::<Vec<_>>(), [mine.id]);
+  assert_eq!(answered.refused.len(), 1);
+  assert_eq!(
+    (answered.refused[0].item_id, answered.refused[0].code.as_str()),
+    (theirs.id, "forbidden")
+  );
+}
+
+#[tokio::test]
+async fn a_person_s_call_is_refused_while_the_account_service_cannot_be_asked() {
+  let service = Service::start().await;
+  let item = service.client().create_item(&owned_by("sweep the yard", OWNER)).await.expect("raised");
+  service.accounts.set_down(true);
+
+  let refused = service.person(OWNER).item(item.id).await.expect_err("nothing judges it");
+  assert_eq!((refused.status(), refused.code()), (Some(503), Some("access-unchecked")));
+  service.client().item(item.id).await.expect("the platform's call asks nobody");
+}
+
+#[tokio::test]
+async fn a_person_files_for_another_account_only_with_editor_on_the_service() {
+  let service = Service::start().await;
+  let refused = service
+    .person(OWNER)
+    .create_item(&owned_by("call the plumber", STRANGER))
+    .await
+    .expect_err("not theirs");
+  assert_eq!((refused.status(), refused.code()), (Some(403), Some("forbidden")));
+
+  service.accounts.grant(OWNER, "editor", "job/service:root");
+  let filed = service
+    .person(OWNER)
+    .create_item(&owned_by("call the plumber", STRANGER))
+    .await
+    .expect("filed");
+  assert_eq!((filed.state, filed.account), (ItemState::Draft, Some(STRANGER)));
+}

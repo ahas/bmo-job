@@ -13,11 +13,11 @@ The binary `bmo-job` carries these commands.
 | `bmo-job job stop-here` | Leaves a run's account on the item it stops short on, for the run that picks the work up (「`bmo-job job stop-here`」) |
 | `bmo-job job account` | Leaves the account of an item's finished work on it from a shell outside a job (「The item's verbs」) |
 | `bmo-job job add` | Raises a new row out of a run's own work (「The item's verbs」) |
-| `bmo-job job set` | Sets labels on one item or many; and, the operator's, changes one item's state, place, words or notices (「The item's verbs」, 「Operating the queue」) |
-| `bmo-job job note` | The operator's: takes a note of an item back (「Operating the queue」) |
+| `bmo-job job set` | Sets labels on one item or many; and, from a person's shell, changes one item's state, place, words or notices (「The item's verbs」, 「Operating the queue」) |
+| `bmo-job job note` | From a person's shell: takes a note of an item back (「Operating the queue」) |
 | `bmo-job todo` | Refused in every form, naming the `job` verb that takes it (「The item's verbs」) |
-| `bmo-job queue` | Reads the queues and their holds; the operator's, pauses or opens a queue and adds or releases one hold (「Operating the queue」) |
-| `bmo-job lease` | Reads the leases standing; the operator's, breaks one (「Operating the queue」) |
+| `bmo-job queue` | Reads the queues and their holds; from a person's shell, pauses or opens a queue and adds or releases one hold (「Operating the queue」) |
+| `bmo-job lease` | Reads the leases standing; from a person's shell, breaks one (「Operating the queue」) |
 | `bmo-job openapi` | Prints the OpenAPI document, the one committed as `docs/openapi.json` |
 
 A command a stop ends, `serve`, `job close` and `job ask`, hears the stop from the moment it starts: a signal that
@@ -393,13 +393,12 @@ and their language; neither the service nor the verb ever puts it there as the j
   `raisedBy` up from item to item, at most 16 items, never past an item met twice nor one the service refuses
   to read; else the private room of the person who asked for the item. The room is the question's `scope`, so
   every notice of it, a wake, a talk and a withdrawal, goes to that same room.
-- **Who asked for an item** is read off its labels, agency's own, on the item asked about and else on the nearest
-  item up the same chain naming one: the receiver's owner where `asked-by` is `owner`, whose room is the receiver's
-  `GET /owner` `room`; else the account its `account` label names, the account whose supervisor filed it, whose
-  room is the receiver's `GET /accounts/{account}/private-room`. `requesterName` is a caller's free string and
-  names no account. Where the asker keeps no private room (`private-room-missing`, or `GET /owner`'s `room` null),
-  or the chain names no asker, the ask fails saying so and opens nothing; it never falls back to the receiver's
-  owner's room or any other.
+- **Who asked for an item** is the account its work is for: its `account` (docs/api.md, "Access"), else the
+  account its `account` label names, agency's own, the account whose supervisor filed it; on the item asked about
+  and else on the nearest item up the same chain naming one. That account's room is the receiver's
+  `GET /accounts/{account}/private-room`. `requesterName` is a caller's free string and names no account. Where the
+  asker keeps no private room (`private-room-missing`), or the chain names no asker, the ask fails saying so and
+  opens nothing; it never falls back to another room.
 - **Its voice is the orderer of that room.** Every order the verb hands — the question, a wake and a talk — names
   the `ordered-by` label of the item whose room the question stands in (agency's own label, the supervisor that
   filed it; bmo-agency's `docs/api.md`, 「assignments and jobs」) as the instruction's `agentName`, the item's own
@@ -529,7 +528,7 @@ service's own routes. The worker's run already names the job service in `BMO_JOB
 | Form | What it does |
 |---|---|
 | `job account <item> [--report <text>] [--unfinished <text>]` | Leaves the account of the finished work on the item: `--report` kept as a `final` report and `--unfinished` as a `held` one through `POST /items/{itemId}/reports`, the `held` one with the label `account` at `unfinished`, which tells the unfinished note from a hold's reason and a `job stop-here` account, both `held` reports with no labels. It moves no state: the item is done once whoever ordered the work takes it — its review, or, for an item whose commit waits on main for its repository's batch deployment (a label `close-phase:<repository>` reading `waiting-batch`, 「`bmo-job job close`」), whoever puts every such commit live. The verb prints one line saying what the item waits on: `deployment` with `commit`, the commit its label `close-commit` names, and `commits`, each waiting repository with its commit, `review`, or `orderer`. From a job's run, one carrying the job runner's mark `BMO_TASK_LOCKED`, it is refused before anything is written, naming `bmo job done`, the agency's word that a turn's work is done, which the job's review reads |
-| `job set <item>… [--label <key>=<value>]… [--unset <key>]…` or `job set --waiting <key>[=<value>] …` | Sets and takes off labels through `PATCH /items`, a merge: each `--label` set, each `--unset` taken off, every other label standing, `repositories` among them. It changes the items named by their numbers, or with `--waiting` every `draft`, `open` or `held` item carrying that label; a label more than 200 such items carry is refused whole with their count, nothing changed. It prints each item changed as JSON, then each refused as `itemId`, `code`, `error` and `next`, the step that mends it, and ends 1 where any was refused. An item a running job's lease holds fixed is refused: moving its work is `bmo-job job reassign`. One item's state, place, words and notices are the operator's flags of the same verb (「Operating the queue」) |
+| `job set <item>… [--label <key>=<value>]… [--unset <key>]…` or `job set --waiting <key>[=<value>] …` | Sets and takes off labels through `PATCH /items`, a merge: each `--label` set, each `--unset` taken off, every other label standing, `repositories` among them. It changes the items named by their numbers, or with `--waiting` every `draft`, `open` or `held` item carrying that label; a label more than 200 such items carry is refused whole with their count, nothing changed. It prints each item changed as JSON, then each refused as `itemId`, `code`, `error` and `next`, the step that mends it, and ends 1 where any was refused. An item a running job's lease holds fixed is refused: moving its work is `bmo-job job reassign`. One item's state, place, words and notices are the same verb's flags from a person's shell (「Operating the queue」) |
 | `job add --title <words> --goal <words> [--background <words>] --raised-by <item> [--repository <name>[,<name>]]… [--from-item <id>:<strand>[,<id>:<strand>]]` | Raises a draft in the queue and scope of the item it was raised from, the `--goal` as its own goal (what the row is to reach) and the `--background`, where given, as its background, the first `--repository` as its assignee (the repository its work is in), else the assignee of the item it was raised from, `--from-item` as its label `from-todo`, and that item's `ordered-by` as its own where it names one, and prints it. `--judgement` is the older spelling of `--goal`, and `--from-todo` of `--from-item`, and each is taken for it. The verb files no brief and joins no parts into one text, and a row with an empty `--goal` is refused before anything is filed. Where its work spans two repositories or more, named by `--repository` given again or by names joined with commas, the whole list, in the order given and each name once, is its label `repositories`, joined with commas |
 
 - **`--by <name>`** names who writes it: the run's `BMO_TURN_AGENT` where left out, then `USER`.
@@ -563,9 +562,9 @@ queue, its holds and its leases」). They reach the job service as the item's ve
 - **A reading is anyone's.** `queue list`, `queue show`, `lease list` and `lease show` read from any shell.
 - **A change is a person's shell's alone.** Every other form refuses a harness's shell, one naming `CLAUDE_PID`,
   and a job's run, one naming `BMO_RUN_NAME`, before anything is asked, since such a shell sets any variable it
-  likes and names nobody the verb could judge: the refusal says who may, the platform's administrator or a person
-  who may change the console's live screen, and the next step, the hosted entry for a supervisor and the console
-  for a person.
+  likes and names nobody the verb could judge: the refusal says who may, a person who holds `editor` on the item or
+  queue in the account service, and the next step, the hosted entry for a supervisor and the console or their own
+  shell for a person.
 - **It stops nothing.** A change that meets a leased item or a queue with leased items says the holder's run goes
   on to its end.
 - **How it ends:**
@@ -581,6 +580,7 @@ queue, its holds and its leases」). They reach the job service as the item's ve
 |---|---|
 | `--service <url>` | The base address the service's routes stand at; required |
 | `--token <token>` | The bearer token every call is made with: the shared token, or a caller's own, under whose name the service records an approval the server gives (docs/settings.md, `[callers]`); read from `BMO_JOB_TOKEN` where it is left out |
+| `--account <id>` | The account of the person every call is made for, sent as `Acting-Account` (docs/api.md, "Access"); read from `BMO_JOB_ACCOUNT` where it is left out, and the calls are the platform's where neither names one |
 | `--holder <name>` and `--queue <name>` | A holder name and the queues it is told of from the start, `--queue` given once for each; each needs the other |
 | `--channel <capability>` | The experimental capability each event is also pushed on as a message |
 | `--without <tools>` | Tools the server leaves out, their names comma-separated, the option given once or more; read from `BMO_JOB_MCP_WITHOUT` where it is left out. A tool left out is neither listed nor called; a name that is no tool of the plugin refuses the start |

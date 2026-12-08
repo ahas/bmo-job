@@ -41,6 +41,9 @@ enum Verb {
     /// The service's bearer token.
     #[arg(long, env = "BMO_JOB_TOKEN", hide_env_values = true)]
     token: String,
+    /// The account whose person every call is made for; left out, the calls are the platform's.
+    #[arg(long, value_name = "id", env = "BMO_JOB_ACCOUNT")]
+    account: Option<i64>,
     /// The holder the queues named here are subscribed for.
     #[arg(long, value_name = "name", requires = "queues")]
     holder: Option<String>,
@@ -1182,6 +1185,7 @@ async fn main() -> ExitCode {
     Verb::Mcp {
       service,
       token,
+      account,
       holder,
       queues,
       channel,
@@ -1190,6 +1194,7 @@ async fn main() -> ExitCode {
       bmo_job_plugin::serve_stdio(Start {
         service,
         token,
+        account,
         holder,
         queues,
         channel,

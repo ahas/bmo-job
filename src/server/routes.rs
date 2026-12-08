@@ -10,10 +10,10 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, patch, post};
 use bmo_job_client::{
-  ClosesMove, Health, ItemChange, ItemsRelabel, LabelValuesBody, LabelValuesQuery, LeaseAsk, LeaseQuery,
-  LeaseRenewal, LeaseWait, NewEvent, NewHold, NewItem, NewNote, NewQuestion, NewReply, NewReport,
-  NewReview, NewSubscription, Page, PageQuery, QuestionChange, QuestionQuery, QueueChange, QueueQuery,
-  ReviewQuery, ScopeDeletion, SubscriptionChange, SubscriptionQuery, WaitQuery,
+  ClosesMove, Health, ItemChange, ItemsRelabel, ItemsRelabeled, LabelValuesBody, LabelValuesQuery,
+  LeaseAsk, LeaseQuery, LeaseRenewal, LeaseWait, NewEvent, NewHold, NewItem, NewNote, NewQuestion,
+  NewReply, NewReport, NewReview, NewSubscription, Page, PageQuery, QuestionChange, QuestionQuery,
+  QueueChange, QueueQuery, ReviewQuery, ScopeDeletion, SubscriptionChange, SubscriptionQuery, WaitQuery,
 };
 use serde::Serialize;
 use tokio::time::Instant;
@@ -24,7 +24,8 @@ use super::port::{self, PortError};
 use super::stream;
 use crate::access::Caller;
 use crate::refusal::Refusal;
-use crate::store::{Store, wait_span};
+use crate::relations::{EDITOR, OWNER, SERVICE_OBJECT, Tuple, VIEWER, forbidden, item_object};
+use crate::store::{Store, refused, wait_span};
 use bmo_job_client::Code;
 use bmo_job_client::ItemRewrite;
 
@@ -126,10 +127,60 @@ async fn publish(State(app): State<App>, InBody(event): InBody<NewEvent>) -> Ans
   created(app.store.publish(&event.kind, event.data).await?)
 }
 
-async fn items(State(app): State<App>, InItemsQuery(query): InItemsQuery) -> Result<Response, PortError> {
+/// Which of `asked`, each an item or none for the service as a whole, the person of `account` holds
+/// `relation` on.
+async fn held(
+  app: &App,
+  account: i64,
+  relation: &'static str,
+  asked: &[Option<i64>],
+) -> Result<Vec<bool>, Refusal> {
+  let tuples: Vec<Tuple> = asked
+    .iter()
+    .map(|item| {
+      let object = item.map_or_else(|| SERVICE_OBJECT.to_owned(), item_object);
+      Tuple::person(account, relation, object)
+    })
+    .collect();
+  app.relations.checks(&tuples).await
+}
+
+/// The page narrowed to what the person the call acts for views, each entry judged by the item `item_of` names;
+/// a call made for the platform sees the page whole.
+async fn viewed<T>(
+  app: &App,
+  caller: &Caller,
+  mut page: Page<T>,
+  item_of: impl Fn(&T) -> Option<i64>,
+) -> Result<Page<T>, Refusal> {
+  let Some(account) = caller.acting else {
+    return Ok(page);
+  };
+  let asked: Vec<Option<i64>> = page.items.iter().map(&item_of).collect();
+  let mut views = held(app, account, VIEWER, &asked).await?.into_iter();
+  page.items.retain(|_| views.next().unwrap_or(false));
+  Ok(page)
+}
+
+async fn items(
+  State(app): State<App>,
+  Extension(caller): Extension<Caller>,
+  InItemsQuery(query): InItemsQuery,
+) -> Result<Response, PortError> {
   match query {
-    ItemsQuery::List(query) => Ok(Json(app.store.items(&query).await?).into_response()),
-    ItemsQuery::Open => port::open_items(State(app)).await,
+    ItemsQuery::List(query) => {
+      let page = viewed(&app, &caller, app.store.items(&query).await?, |item| Some(item.id)).await?;
+      Ok(Json(page).into_response())
+    }
+    ItemsQuery::Open => {
+      if let Some(account) = caller.acting {
+        app
+          .relations
+          .require(account, VIEWER, SERVICE_OBJECT.to_owned(), "the job service")
+          .await?;
+      }
+      port::open_items(State(app)).await
+    }
   }
 }
 
@@ -138,20 +189,61 @@ async fn create_item(
   Extension(caller): Extension<Caller>,
   InBody(item): InBody<NewItem>,
 ) -> Answer {
+  if let Some(account) = caller.acting {
+    if item.account.is_some_and(|owner| owner != account) {
+      app
+        .relations
+        .require(account, EDITOR, SERVICE_OBJECT.to_owned(), "the job service")
+        .await?;
+    }
+    if let Some(from) = item.raised_by {
+      app
+        .relations
+        .require(account, VIEWER, item_object(from), &format!("item {from}"))
+        .await?;
+    }
+  }
   let unattended = app.unattended.matched(&item.labels).map(str::to_owned);
-  created(app.store.create_item(item, unattended.as_deref(), &caller).await?)
+  let relations = &app.relations;
+  let own =
+    async |id: i64, owner: i64| relations.write(&Tuple::person(owner, OWNER, item_object(id))).await;
+  created(app.store.create_item(item, unattended.as_deref(), &caller, own).await?)
 }
 
 async fn item(State(app): State<App>, InPath(item_id): InPath<i64>) -> Answer {
   ok(app.store.item(item_id).await?)
 }
 
+// A person's relabel changes only the items they hold editor on; each other one is refused as forbidden.
 async fn relabel_items(
   State(app): State<App>,
   Extension(caller): Extension<Caller>,
-  InBody(relabel): InBody<ItemsRelabel>,
+  InBody(mut relabel): InBody<ItemsRelabel>,
 ) -> Answer {
-  ok(app.store.relabel_items(relabel, &caller).await?)
+  let Some(account) = caller.acting else {
+    return ok(app.store.relabel_items(relabel, &caller).await?);
+  };
+  let asked: Vec<Option<i64>> = relabel.ids.iter().copied().map(Some).collect();
+  let edits = held(&app, account, EDITOR, &asked).await?;
+  let mut allowed = Vec::new();
+  let mut denied = Vec::new();
+  for (id, edits) in relabel.ids.iter().copied().zip(edits) {
+    if edits {
+      allowed.push(id);
+    } else {
+      denied.push(refused(id, forbidden(account, EDITOR, &item_object(id), &format!("item {id}"))));
+    }
+  }
+  if allowed.is_empty() && !denied.is_empty() {
+    return ok(ItemsRelabeled {
+      changed: Vec::new(),
+      refused: denied,
+    });
+  }
+  relabel.ids = allowed;
+  let mut answered = app.store.relabel_items(relabel, &caller).await?;
+  answered.refused.extend(denied);
+  ok(answered)
 }
 
 async fn change_item(
@@ -390,15 +482,30 @@ async fn release_lease(
   none()
 }
 
-async fn questions(State(app): State<App>, InQuery(query): InQuery<QuestionQuery>) -> Answer {
-  ok(app.store.questions(&query).await?)
+async fn questions(
+  State(app): State<App>,
+  Extension(caller): Extension<Caller>,
+  InQuery(query): InQuery<QuestionQuery>,
+) -> Answer {
+  ok(viewed(&app, &caller, app.store.questions(&query).await?, |question| question.item_id).await?)
 }
 
+// A person asks about an item they hold editor on, or, of no item, on the service.
 async fn ask(
   State(app): State<App>,
   Extension(caller): Extension<Caller>,
   InBody(question): InBody<NewQuestion>,
 ) -> Answer {
+  if let Some(account) = caller.acting {
+    let edits = held(&app, account, EDITOR, &[question.item_id]).await?;
+    if !edits.first().copied().unwrap_or(false) {
+      let (object, what) = match question.item_id {
+        Some(id) => (item_object(id), format!("item {id}")),
+        None => (SERVICE_OBJECT.to_owned(), "the job service".to_owned()),
+      };
+      return Err(forbidden(account, EDITOR, &object, &what));
+    }
+  }
   created(app.store.ask(question, &caller).await?)
 }
 

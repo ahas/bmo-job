@@ -28,14 +28,22 @@ export type ScopeHolding = Schemas["ScopeHolding"];
 export type Event = Schemas["Event"];
 export type ErrorBody = Schemas["Error"];
 
+/** The header naming the account of the person a call is made for (docs/api.md, "Access"). */
+export const ACTING_HEADER = "Acting-Account";
+
 /**
  * A client of the job service at `baseUrl`, sending `token` as its bearer token. Each call is a route of the
- * OpenAPI document, typed by it.
+ * OpenAPI document, typed by it. With `actingAccount`, every call is made for the person of that account and
+ * reaches only what the account service relates them to; without it, the calls are the platform's.
  */
-export function jobClient(baseUrl: string, token: string, fetch?: JobFetch): Client<paths> {
+export function jobClient(baseUrl: string, token: string, fetch?: JobFetch, actingAccount?: number): Client<paths> {
+  const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
+  if (actingAccount !== undefined) {
+    headers[ACTING_HEADER] = String(actingAccount);
+  }
   return createClient<paths>({
     baseUrl,
-    headers: { Authorization: `Bearer ${token}` },
+    headers,
     ...(fetch ? { fetch } : {}),
   });
 }

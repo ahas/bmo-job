@@ -1,6 +1,6 @@
 //! `bmo-job serve` as a unit runs it: it reads its settings file, refuses one it cannot stand on, serves behind
-//! the tokens, records an approval as its caller's and of the kind the settings give that caller, and stops on a
-//! termination signal even with a stream open (docs/settings.md, docs/cli.md).
+//! the tokens, records an approval as its caller's and of the kind the account service's relations give the
+//! person it acts for, and stops on a termination signal even with a stream open (docs/settings.md, docs/cli.md).
 
 use crate::support;
 
@@ -13,7 +13,7 @@ use bmo_job_client::{ApprovalGiven, ApprovalKind, ItemChange, ItemState, JobClie
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
 
-use support::ROOT;
+use support::{ACCOUNTS_TOKEN, APPROVER_ACCOUNT, Accounts, ROOT};
 
 /// How long a test lets the service take to come up or go down before it fails; a guard, never a wait.
 const PATIENCE: Duration = Duration::from_secs(30);
@@ -104,14 +104,11 @@ fn the_question_wait_is_read_a_minute_where_left_out_and_one_out_of_range_is_ref
 #[test]
 fn the_callers_are_read_and_a_token_names_one_caller() {
   let example = Settings::load(&Path::new(ROOT).join("settings.example.toml")).expect("the example loads");
-  let approvers: Vec<&str> = example
-    .callers
-    .iter()
-    .filter(|(_, caller)| caller.approves)
-    .map(|(name, _)| name.as_str())
-    .collect();
-  assert_eq!(approvers, ["qa-admin"]);
-  assert!(!example.callers["tester"].approves, "a caller left unmarked is no approver");
+  let names: Vec<&str> = example.callers.keys().map(String::as_str).collect();
+  assert_eq!(names, ["lead", "tester"]);
+  assert!(example.callers["lead"].supervises && !example.callers["tester"].supervises);
+  let accounts = example.accounts.as_ref().expect("the account service");
+  assert_eq!(accounts.address, "http://127.0.0.1:3240");
 
   let dir = tempfile::tempdir().expect("a scratch directory");
   let shared = written(dir.path(), "shared", "shared-token\n");
@@ -135,14 +132,18 @@ fn the_callers_are_read_and_a_token_names_one_caller() {
   let unknown = written(dir.path(), "unknown.toml", &settings(&unknown));
   assert!(Settings::load(&unknown).expect_err("an unknown key").contains("owns"));
 
-  let approver = format!("[callers.qa-admin]\ntoken_file = \"{}\"\napproves = true\n", own.display());
-  let approver =
-    Settings::load(&written(dir.path(), "approver.toml", &settings(&approver))).expect("loads");
-  let access = approver.access().expect("the tokens differ");
+  // No caller approves by its settings: what opens a draft is a person's relation, never a caller's mark.
+  let approver = format!("[callers.tester]\ntoken_file = \"{}\"\napproves = true\n", own.display());
+  let approver = written(dir.path(), "approver.toml", &settings(&approver));
+  assert!(Settings::load(&approver).expect_err("no such key").contains("approves"));
+
+  let lead = format!("[callers.lead]\ntoken_file = \"{}\"\nsupervises = true\n", own.display());
+  let lead = Settings::load(&written(dir.path(), "lead.toml", &settings(&lead))).expect("loads");
+  let access = lead.access().expect("the tokens differ");
   let caller = access.caller("own-token").expect("the caller's token");
-  assert_eq!((caller.name.as_deref(), caller.approves), (Some("qa-admin"), true));
+  assert_eq!((caller.name.as_deref(), caller.supervises, caller.acting), (Some("lead"), true, None));
   let shared = access.caller("shared-token").expect("the shared token");
-  assert_eq!((shared.name.as_deref(), shared.approves), (None, false));
+  assert_eq!((shared.name.as_deref(), shared.supervises), (None, false));
   assert!(access.caller("another-token").is_none());
 }
 
@@ -150,20 +151,19 @@ fn the_callers_are_read_and_a_token_names_one_caller() {
 async fn the_service_serves_by_its_settings_and_stops_on_a_signal() {
   let dir = tempfile::tempdir().expect("a scratch directory");
   let token = written(dir.path(), "token", "served-token\n");
-  let approver = written(dir.path(), "approver", "approver-token\n");
   let caller = written(dir.path(), "caller", "caller-token\n");
-  let chat = written(dir.path(), "chat", "chat-token\n");
+  let accounts_token = written(dir.path(), "accounts", &format!("{ACCOUNTS_TOKEN}\n"));
+  let (accounts, _answering) = Accounts::start().await;
   // Port 0: the service takes the port the system gives it and says which, so no other socket can take it first.
   let settings = format!(
     "[server]\nlisten = \"127.0.0.1:0\"\ntoken_file = \"{}\"\n\
-     [callers.qa-admin]\ntoken_file = \"{}\"\napproves = true\n\
      [callers.tester]\ntoken_file = \"{}\"\n\
-     [callers.chat]\ntoken_file = \"{}\"\napproves = true\n\
+     [accounts]\naddress = \"{}\"\ntoken_file = \"{}\"\n\
      [database]\nurl = \"sqlite://{}?mode=rwc\"\n",
     token.display(),
-    approver.display(),
     caller.display(),
-    chat.display(),
+    accounts.url,
+    accounts_token.display(),
     dir.path().join("job.db").display()
   );
   let settings = written(dir.path(), "settings.toml", &settings);
@@ -181,8 +181,8 @@ async fn the_service_serves_by_its_settings_and_stops_on_a_signal() {
   let client = JobClient::new(&url, "served-token").expect("a client");
   assert!(client.health().await.expect("the service answers").ready);
 
-  // Whose approval opens a draft is the settings' word: the callers marked an approver open it, another
-  // caller's is a recommendation.
+  // Whose approval opens a draft is the account service's word: a call for the platform recommends, a person
+  // without editor on the item is refused, and one holding it opens the draft.
   let item = client
     .create_item(&NewItem {
       title: "served".to_owned(),
@@ -203,30 +203,26 @@ async fn the_service_serves_by_its_settings_and_stops_on_a_signal() {
     (recommended.approvals[0].kind, recommended.approvals[0].caller_name.as_deref()),
     (ApprovalKind::Recommendation, Some("tester"))
   );
-  let by_approver = JobClient::new(&url, "approver-token").expect("a client");
-  let approved = by_approver.change_item(item.id, &approval).await.expect("approved");
+  let stranger = by_caller
+    .clone()
+    .acting_for(9)
+    .change_item(item.id, &approval)
+    .await
+    .expect_err("no editor");
+  assert_eq!((stranger.status(), stranger.code()), (Some(403), Some("forbidden")));
+  let approved = by_caller
+    .acting_for(APPROVER_ACCOUNT)
+    .change_item(item.id, &approval)
+    .await
+    .expect("approved");
   assert_eq!(approved.state, ItemState::Open);
   assert_eq!(
-    (approved.approvals[1].kind, approved.approvals[1].caller_name.as_deref()),
-    (ApprovalKind::Approval, Some("qa-admin"))
-  );
-
-  // The chat caller is marked an approver too: its approval opens the draft and is recorded as its own.
-  let chat_item = client
-    .create_item(&NewItem {
-      title: "chat's".to_owned(),
-      goal: "the work asked in a chat".to_owned(),
-      queue_name: "build".to_owned(),
-      ..NewItem::default()
-    })
-    .await
-    .expect("raised");
-  let by_chat = JobClient::new(&url, "chat-token").expect("a client");
-  let opened = by_chat.change_item(chat_item.id, &approval).await.expect("approved");
-  assert_eq!(opened.state, ItemState::Open);
-  assert_eq!(
-    (opened.approvals[0].kind, opened.approvals[0].caller_name.as_deref()),
-    (ApprovalKind::Approval, Some("chat"))
+    (
+      approved.approvals[1].kind,
+      approved.approvals[1].caller_name.as_deref(),
+      approved.approvals[1].account
+    ),
+    (ApprovalKind::Approval, Some("tester"), Some(APPROVER_ACCOUNT))
   );
 
   let stream = client

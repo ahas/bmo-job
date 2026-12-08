@@ -42,6 +42,8 @@ pub enum Code {
   RecordKept,
   CloseOrdered,
   CloseSupervisor,
+  Forbidden,
+  AccessUnchecked,
   Failed,
 }
 
@@ -69,6 +71,8 @@ impl Code {
       Self::RecordKept => "record-kept",
       Self::CloseOrdered => "close-ordered",
       Self::CloseSupervisor => "close-supervisor",
+      Self::Forbidden => "forbidden",
+      Self::AccessUnchecked => "access-unchecked",
       Self::Failed => "failed",
     }
   }
@@ -78,7 +82,7 @@ impl Code {
     match self {
       Self::BadRequest | Self::ReasonRequired | Self::ReasonWithoutHold => 400,
       Self::Unauthorized => 401,
-      Self::NotTheAddressee | Self::CloseSupervisor => 403,
+      Self::NotTheAddressee | Self::CloseSupervisor | Self::Forbidden => 403,
       Self::NoRoute | Self::NotFound => 404,
       Self::Conflict | Self::ItemFrozen | Self::CloseOrdered => 409,
       Self::Gone => 410,
@@ -91,6 +95,7 @@ impl Code {
       | Self::StandingRequired
       | Self::RecordKept => 422,
       Self::Failed => 500,
+      Self::AccessUnchecked => 503,
     }
   }
 }

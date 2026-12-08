@@ -1,8 +1,9 @@
 //! The HTTP server: every route of docs/api.md over the store, behind the bearer tokens, each request carrying
-//! the caller its token names.
+//! the caller its token names and the person it acts for, whose reach the account service judges.
 
 mod extract;
 mod port;
+mod reach;
 mod routes;
 mod stream;
 
@@ -16,18 +17,22 @@ use axum::response::Response;
 use bmo_job_client::Code;
 use tokio::sync::watch;
 
+use bmo_job_client::ACTING_HEADER;
+
 use crate::access::Access;
 use crate::refusal::Refusal;
+use crate::relations::Relations;
 use crate::settings::Unattended;
 use crate::store::Store;
 
-/// What every route stands on: the store, the tokens a request may carry and the callers they name, the labels
-/// whose raised items open by themselves, and the signal that the service is stopping, on which every open stream
-/// ends.
+/// What every route stands on: the store, the tokens a request may carry and the callers they name, the account
+/// service's relations, the labels whose raised items open by themselves, and the signal that the service is
+/// stopping, on which every open stream ends.
 #[derive(Debug, Clone)]
 pub struct App {
   pub store: Store,
   access: Arc<Access>,
+  relations: Arc<Relations>,
   unattended: Arc<Unattended>,
   stopping: Arc<watch::Sender<bool>>,
 }
@@ -37,6 +42,7 @@ impl App {
     Self {
       store,
       access: Arc::new(access),
+      relations: Arc::new(Relations::none()),
       unattended: Arc::new(Unattended::default()),
       stopping: Arc::new(watch::channel(false).0),
     }
@@ -46,6 +52,14 @@ impl App {
   pub fn unattended(self, unattended: Unattended) -> Self {
     Self {
       unattended: Arc::new(unattended),
+      ..self
+    }
+  }
+
+  /// The app whose calls made for a person are judged by `relations`.
+  pub fn relations(self, relations: Relations) -> Self {
+    Self {
+      relations: Arc::new(relations),
       ..self
     }
   }
@@ -65,6 +79,7 @@ pub fn router(app: App) -> Router {
   routes::routes()
     .fallback(no_route)
     .method_not_allowed_fallback(no_route)
+    .layer(middleware::from_fn_with_state(app.clone(), reach::reach))
     .layer(middleware::from_fn_with_state(app.clone(), bearer))
     .with_state(app)
 }
@@ -73,7 +88,8 @@ async fn no_route() -> Refusal {
   Refusal::new(Code::NoRoute, "No route answers this method and path.")
 }
 
-/// Lets a request through only with one of the service's tokens, carrying the caller that token names.
+/// Lets a request through only with one of the service's tokens, carrying the caller that token names and the
+/// person its `Acting-Account` header names, if any.
 async fn bearer(State(app): State<App>, mut request: Request, next: Next) -> Result<Response, Refusal> {
   let given = request
     .headers()
@@ -87,6 +103,17 @@ async fn bearer(State(app): State<App>, mut request: Request, next: Next) -> Res
        <token>.",
     ));
   };
-  request.extensions_mut().insert(caller);
+  let acting = match request.headers().get(ACTING_HEADER) {
+    None => None,
+    Some(value) => match value.to_str().ok().and_then(|text| text.trim().parse::<i64>().ok()) {
+      Some(account) if account > 0 => Some(account),
+      _ => {
+        return Err(Refusal::bad_request(format!(
+          "The {ACTING_HEADER} header names no account: it is the positive id of the person the call acts for."
+        )));
+      }
+    },
+  };
+  request.extensions_mut().insert(caller.acting_for(acting));
   Ok(next.run(request).await)
 }

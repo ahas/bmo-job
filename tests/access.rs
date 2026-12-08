@@ -34,7 +34,7 @@ async fn every_route_takes_the_token() {
 async fn a_token_is_taken_bare_as_before_or_with_the_installs_prefix_and_compared_whole() {
   let (bare, prefixed) = ("ab".repeat(32), format!("sk-bmo-{}", "cd".repeat(32)));
   let access = Access::shared(&bare)
-    .with(&prefixed, Caller::named("tester", false))
+    .with(&prefixed, Caller::named("tester"))
     .expect("the tokens differ");
   let service = Service::start_taking(access).await;
 

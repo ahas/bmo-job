@@ -46,7 +46,7 @@ fresh machine needs, which `bmo install` reads), `rustfmt.toml`, `CLAUDE.md`,
 - **The version is the set's,** read off the git tag when a build is made and handed to it as `BMO_VERSION`;
   the health, the MCP server and `--version` answer it. The workspace's version, the OpenAPI document's and the
   TypeScript package's are a placeholder that never moves.
-- **It moves only at a release the platform's operator declares,** as bmo-chat's `docs/conventions.md` 「Versions」 states; a
+- **It moves only at a declared release,** as bmo-chat's `docs/conventions.md` 「Versions」 states; a
   commit, a deploy, a fix or a contract change moves none, and a deployment is told apart by its commit.
 
 ## Commands

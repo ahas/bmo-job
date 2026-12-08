@@ -1,7 +1,8 @@
 //! The job service: a todo kept as middleware (docs/api.md). It stores items, their notes, reports and work
 //! orders, queues, leases, questions and subscriptions, serves them over HTTP, tells every change as an event,
-//! and delivers the events its subscribers asked for. The service never executes and calls no other unit; a verb
-//! of its command that puts words before a person reaches the receiver from its own process (docs/cli.md).
+//! and delivers the events its subscribers asked for. The service never executes; the one unit it asks is the
+//! account service, whose relations say what a person reaches and who owns each item. A verb of its command that
+//! puts words before a person reaches the receiver from its own process (docs/cli.md).
 
 pub mod access;
 pub mod again;
@@ -16,6 +17,7 @@ pub mod job_close;
 pub mod operate_cli;
 pub mod outside;
 pub mod refusal;
+pub mod relations;
 pub mod server;
 pub mod settings;
 pub mod store;
@@ -77,6 +79,10 @@ pub async fn serve_on(
 pub async fn serve(settings: Settings) -> Result<(), String> {
   let stop = told_to_stop(&[SignalKind::interrupt(), SignalKind::terminate()]);
   let access = settings.access()?;
+  let relations = match settings.accounts()? {
+    Some((address, token)) => relations::Relations::at(&address, &token),
+    None => relations::Relations::none(),
+  };
   let store = Store::open(&settings.database.url, Clock::System)
     .await
     .map_err(|refusal| refusal.sentence)?
@@ -89,7 +95,7 @@ pub async fn serve(settings: Settings) -> Result<(), String> {
     .map_err(|error| format!("{} has no address: {error}", settings.server.listen))?;
   println!("bmo-job: listening on {listening}");
   let background = spawn_background(store.clone(), DeliveryPolicy::default());
-  let app = App::new(store, access).unattended(settings.unattended.clone());
+  let app = App::new(store, access).relations(relations).unattended(settings.unattended.clone());
   let stopping = app.clone();
   let served = serve_on(listener, app, async move {
     stop.await;

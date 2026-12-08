@@ -132,7 +132,7 @@ impl Building {
     codes: &[Code],
   ) -> Route {
     let mut codes = codes.to_vec();
-    codes.insert(0, Code::Unauthorized);
+    codes.splice(0..0, [Code::Unauthorized, Code::Forbidden, Code::AccessUnchecked]);
     Route {
       method: self.method,
       path: self.path,
@@ -252,7 +252,7 @@ pub fn routes() -> Vec<Route> {
       "items",
       "Change an item: its state (approve, withdraw the approval, hold, release, done, drop, merge), priority, \
        position, assignee, brief, labels, and whether notices of it are switched off. An approval is recorded under \
-       the caller the token names; it opens a draft only where that caller is an approver, and is otherwise a \
+       the caller the token names; it opens a draft only where the call is made for a person, and is otherwise a \
        recommendation that leaves the item a draft. State draft withdraws the approval of an open or held item; a \
        leased item is refused with the next step. A hold carries its reason in the same change, which the item keeps and writes as \
        its held report.",

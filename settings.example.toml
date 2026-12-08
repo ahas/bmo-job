@@ -5,12 +5,8 @@
 listen = "127.0.0.1:7841"
 token_file = "/srv/job/token"
 
-# Callers with tokens of their own. An approval is recorded under the caller its token names, and opens a draft
-# only where that caller approves; any other caller's approval is a recommendation.
-[callers.qa-admin]
-token_file = "/srv/job/qa-admin.token"
-approves = true
-
+# Callers with tokens of their own. An approval is recorded under the caller its token names and the person the
+# call acts for; it opens a draft only where that person holds editor on the item in the account service.
 [callers.tester]
 token_file = "/srv/job/tester.token"
 
@@ -19,6 +15,12 @@ token_file = "/srv/job/tester.token"
 [callers.lead]
 token_file = "/srv/job/lead.token"
 supervises = true
+
+# The account service, whose relations say what each person reaches and hold who owns each item. Left out, every
+# call made for a person is refused as unchecked.
+[accounts]
+address = "http://127.0.0.1:3240"
+token_file = "/srv/job/accounts.token"
 
 # The labels whose items open by themselves, with no approval, and carry a note saying so.
 [unattended]

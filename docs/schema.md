@@ -2,7 +2,7 @@
 
 The service keeps everything it holds in one SQLite database, the one `[database] url` names (docs/settings.md).
 The schema starts at the 1.0.0 baseline, version 9, and each step since raises its version by one; the
-current version is 16. The database's own user version records the version it holds. The first time the
+current version is 17. The database's own user version records the version it holds. The first time the
 service opens a database with no tables it makes every table of the baseline and takes every step after it.
 A database at the baseline or a step past it takes the steps it lacks when the service opens it, each adding
 what it adds and keeping every row; an install from before 1.0.0 at its last release holds the baseline
@@ -18,6 +18,7 @@ before 1.0.0 brings it up first. One of a later version than the current is refu
 | 14 | A step's `repository` and `examined`, and a work order's `open`, whether its plan is finished with. A step written as a plain line changes no repository of its own and is examined as it ends, which is what its task is given here; the plan's steps are kept whole from here on, and its titles are what the work order answers |
 | 15 | An item's `background`, `goal` and `conversation`, the three texts of its own, and the `rewrites` table, where the background and goal a rewrite supersedes stand. An item standing then takes no background, no goal and an empty conversation, keeps its `brief` as the one text it has, and holds no rewrite |
 | 16 | A question's `addressee_account`, the account whose person answers it as its asker named it, null on every question standing then |
+| 17 | An item's `account`, the account whose person its work is for, null on every item standing then: the platform's own |
 
 ## The rules of every table
 
@@ -35,7 +36,7 @@ before 1.0.0 brings it up first. One of a later version than the current is refu
 
 | Table | One row is |
 |---|---|
-| `items` | An item: its conversation, background and goal, or the one brief of an item raised before those texts were fields, its state, queue and place there, the names and scope the caller gave, its labels, approvals, where its closes stand, merge, the item it was raised from, standing lease, the reason, caller and time of its hold while it is held, and the reason, caller and time of its notices switched off while they are |
+| `items` | An item: its conversation, background and goal, or the one brief of an item raised before those texts were fields, its state, queue and place there, the names and scope the caller gave, its labels, approvals, where its closes stand, merge, the item it was raised from, the account whose person its work is for, standing lease, the reason, caller and time of its hold while it is held, and the reason, caller and time of its notices switched off while they are |
 | `notes` | A note on an item |
 | `rewrites` | One background and goal a rewrite of an item took out of it, with who superseded them and when. A rewrite answers them and nothing else, and no read a job is launched from does |
 | `reports` | A report on an item |
