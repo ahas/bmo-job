@@ -20,6 +20,7 @@ bmo-app-service = { path = "../../base/app-sdk/crates/service" }
 bmo-job-client = { path = "crates/client" }
 bmo-job-plugin = { path = "crates/plugin" }
 clap = { version = "4.5.40", default-features = false, features = ["std", "derive", "env", "help", "usage", "error-context"] }
+dotenvy = "0.15.7"
 futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
 hex = "0.4.3"
 hmac = "0.12.1"
@@ -38,6 +39,7 @@ tempfile = "3.27.0"
 thiserror = "2.0.21"
 tokio = { version = "1.53.3", features = ["fs", "io-std", "io-util", "macros", "net", "process", "rt", "rt-multi-thread", "signal", "sync", "test-util", "time"] }
 toml = { version = "0.8.23", default-features = false, features = ["parse"] }
+toml_edit = { version = "0.22.27", default-features = false, features = ["display", "parse"] }
 url = "2.5.8"
 
 [package]
@@ -61,6 +63,7 @@ bmo-app-transport = { workspace = true, features = ["serve"] }
 bmo-job-client.workspace = true
 bmo-job-plugin.workspace = true
 clap.workspace = true
+dotenvy.workspace = true
 futures-util.workspace = true
 libc.workspace = true
 reqwest.workspace = true
@@ -72,6 +75,7 @@ subtle.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 toml.workspace = true
+toml_edit.workspace = true
 tool-call = { path = "crates/tool-call" }
 url.workspace = true
 

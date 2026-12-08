@@ -51,6 +51,17 @@ mkdir -p "$HOME/.local/bin"
 ln -sfn "$HOME/.local/share/bmo-job/deploy/bin/bmo-job" "$HOME/.local/bin/bmo-job"
 '''
 
+# The settings an earlier release left settled before the new release starts on them: the install writes them whole
+# only where none stand, so here the keys the release no longer reads are taken out and `[accounts]` is added where
+# they name no account service (docs/deploy.md, 「Settings from an earlier release」).
+[[deploy.step]]
+id = "settle-settings"
+phase = "before-flip"
+command = '''
+set -eu
+bin/bmo-job settle-settings
+'''
+
 # Each tool is placed in its folder's .placed/, the folder the tool host reads: the executable the release's
 # bin/ holds, its manifest, the schemas and the manual beside it.
 [[deploy.step]]

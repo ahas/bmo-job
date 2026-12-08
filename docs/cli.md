@@ -19,6 +19,7 @@ The binary `bmo-job` carries these commands.
 | `bmo-job queue` | Reads the queues and their holds; from a person's shell, pauses or opens a queue and adds or releases one hold (「Operating the queue」) |
 | `bmo-job lease` | Reads the leases standing; from a person's shell, breaks one (「Operating the queue」) |
 | `bmo-job openapi` | Prints the OpenAPI document, the one committed as `docs/openapi.json` |
+| `bmo-job settle-settings` | Settles settings an earlier release left, `--settings` (`env/bmo-job.toml` under the data root): takes the caller keys this release no longer reads out, and adds `[accounts]` where they name no account service, the address `WEB_ADDRESS` holds in `--service` (`env/web.env`) and the token file `--token-file` (`env/web.token`). The result is read as settings, the account service's token read, before it replaces the file, and the file as it stood is kept as `<file>.before-settle`; settings that read as they stand are left so. Each change is said in one line; settings that would not read refuse, exit 1, and stand as they were (docs/deploy.md, 「Settings from an earlier release」) |
 
 A command a stop ends, `serve`, `job close` and `job ask`, hears the stop from the moment it starts: a signal that
 comes while it is still starting is taken as its stop, never left to end the process by the signal's own default.

@@ -21,6 +21,7 @@ pub mod refusal;
 pub mod relations;
 pub mod server;
 pub mod settings;
+pub mod settle_settings;
 pub mod store;
 pub mod todo_cli;
 

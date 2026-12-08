@@ -29,7 +29,7 @@ docs/deploy.md）、`install.toml`（在新机器上安装时所需的内容，�
 | `docs/api.md` | API：所有资源、其状态与转换、路由、事件、订阅与 webhook 投递、客户端和 harness 插件 |
 | `docs/openapi.json` | 由代码生成的契约，工具位于 `x-tools` 下，harness 入口位于 `x-harness` 下 |
 | `docs/tools.md` | 服务放置的工具：队列的入口、聊天代理的状态读取及其启动入口 |
-| `docs/cli.md` | 命令行：`nouns`、`serve`、`mcp`、`job close`、`job ask`、`job reassign`、`job stop-here`、`job account`、`job add`、`job set`、`job note`、`todo` 和 `openapi` |
+| `docs/cli.md` | 命令行：`nouns`、`serve`、`mcp`、`job close`、`job ask`、`job reassign`、`job stop-here`、`job account`、`job add`、`job set`、`job note`、`todo`、`openapi` 和 `settle-settings` |
 | `docs/settings.md` | 设置文件：服务监听的地址、令牌及其对应的调用方、条目会自动打开的标签，以及数据库 |
 | `docs/schema.md` | 模式：各张表及其遵守的规则 |
 | `docs/deploy.md` | 部署服务：一个发布版本包含什么、服务放在哪里，以及部署的准入条件 |

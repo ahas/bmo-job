@@ -250,6 +250,7 @@ dependencies = [
  "bmo-job-client",
  "bmo-job-plugin",
  "clap",
+ "dotenvy",
  "futures-util",
  "jsonschema",
  "libc",
@@ -264,6 +265,7 @@ dependencies = [
  "thiserror",
  "tokio",
  "toml 0.8.23",
+ "toml_edit",
  "tool-call",
  "url",
 ]
@@ -2684,6 +2686,7 @@ dependencies = [
  "serde",
  "serde_spanned 0.6.9",
  "toml_datetime 0.6.11",
+ "toml_write",
  "winnow 0.7.15",
 ]
 
@@ -2695,6 +2698,12 @@ checksum = "0bb28d6e049a9766c3bd91a8326e6179f5b132dec87906bb97018ef7a2f3431a"
 dependencies = [
  "winnow 1.0.5",
 ]
+
+[[package]]
+name = "toml_write"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5d99f8c9a7727884afe522e9bd5edbfc91a3312b36a77b5fb8926e4c31a41801"
 
 [[package]]
 name = "toml_writer"

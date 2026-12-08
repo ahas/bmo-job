@@ -24,6 +24,18 @@ bmo-testbed's. This document states what the declaration says of this service.
 - **The MCP server is no unit.** A harness starts `bmo-job mcp` itself, from a release's `bin/`, for as long as
   its session lasts.
 
+## Settings from an earlier release
+
+- **The install writes the settings whole only where none stand,** `[accounts]` among them (docs/settings.md), so a
+  machine's settings keep the keys an earlier release read and lack the sections it did not.
+- **Every deployment settles them before the flip,** by the `[[deploy.step]]` named `settle-settings`:
+  `bmo-job settle-settings` from the new release takes out the caller keys it no longer reads, and adds
+  `[accounts]` where the settings name no account service, from the address bmo-web's install writes for the units
+  that ask it, `WEB_ADDRESS` in `env/web.env`, and its token file `env/web.token`. The settings as they stood are
+  kept as `env/bmo-job.toml.before-settle`.
+- **Settings the new release could not read stop the deployment before the flip,** and stand as they were, so no
+  release starts on them.
+
 ## Its tools
 
 - **Each tool is placed before the flip,** by a `[[deploy.step]]` named `place-<tool>-tool`: the release's

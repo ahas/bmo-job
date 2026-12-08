@@ -30,5 +30,6 @@ mod road;
 mod run_account;
 mod scopes;
 mod serve;
+mod settle_settings;
 mod subscriptions;
 mod todo_cli;

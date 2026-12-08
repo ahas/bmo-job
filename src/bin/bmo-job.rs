@@ -10,6 +10,7 @@ use bmo_job::Settings;
 use bmo_job::close_watch::Running;
 use bmo_job::job_ask::{self, Ending, NewAsk, Receiver, Shown, TALK_EXIT, TalkAsk};
 use bmo_job::job_close::{self, Closing, JobCloseArgs, Standing, Stands};
+use bmo_job::settle_settings::Accounts;
 use bmo_job::todo_cli::{self, AddArgs, StopHereArgs, TodoArgs};
 use bmo_job_client::JobClient;
 use bmo_job_plugin::Start;
@@ -115,6 +116,19 @@ enum Verb {
   },
   /// Prints the OpenAPI document.
   Openapi,
+  /// Settles settings that stand from an earlier release: takes out the keys this release no longer reads and names
+  /// the account service where they name none (docs/deploy.md, 「Settings from an earlier release」).
+  SettleSettings {
+    /// The settings file; `env/bmo-job.toml` under the data root where left out.
+    #[arg(long, value_name = "file")]
+    settings: Option<PathBuf>,
+    /// The environment file naming the account service's address; `env/web.env` under the data root where left out.
+    #[arg(long, value_name = "file")]
+    service: Option<PathBuf>,
+    /// The file holding the account service's token; `env/web.token` under the data root where left out.
+    #[arg(long, value_name = "file")]
+    token_file: Option<PathBuf>,
+  },
   /// Moves the old archive's exported rows into this store (docs/schema.md, TODO #1923).
   Import {
     /// The export directory the item's export hand wrote.
@@ -1216,6 +1230,34 @@ async fn main() -> ExitCode {
         .write_all(bmo_job_plugin::openapi_json().as_bytes())
         .map_err(|error| format!("the document could not be written: {error}")),
     ),
+    Verb::SettleSettings {
+      settings,
+      service,
+      token_file,
+    } => {
+      let env = data_root().join("env");
+      ended(
+        bmo_job::settle_settings::settle(
+          &settings.unwrap_or_else(|| env.join("bmo-job.toml")),
+          &service.unwrap_or_else(|| env.join("web.env")),
+          &token_file.unwrap_or_else(|| env.join("web.token")),
+        )
+        .map(|settled| {
+          for key in &settled.dropped {
+            println!("settings: took out {key}, which this release no longer reads");
+          }
+          match settled.accounts {
+            Accounts::Stood => println!("accounts: the settings name the account service already"),
+            Accounts::Added => println!("accounts: added"),
+            Accounts::NoService(why) => println!("accounts: no account service to name, {why}"),
+          }
+          match settled.kept {
+            Some(kept) => println!("settings: settled; as they stood they are kept as {}", kept.display()),
+            None => println!("settings: they read as they stand"),
+          }
+        }),
+      )
+    }
     Verb::Import {
       export,
       database,
