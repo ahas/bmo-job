@@ -45,13 +45,16 @@ notices off (Items, "Held, and why" and "Notices switched off"), and who holds a
   `next` the step; a call the account service cannot be asked about is answered 503 `access-unchecked`, and
   changes nothing.
 - **The lists hold what the person views.** `GET /items` and `GET /questions` for a person answer only the items,
-  and the questions of the items, the person holds `viewer` on; `GET /items?open=1` needs `viewer` on the
-  service; `PATCH /items` changes each item the person holds `editor` on and refuses the rest as `forbidden`.
+  and the questions of the items, the person holds `viewer` on, and `GET /queues` only the queues they hold
+  `viewer` on; `GET /items?open=1` needs `viewer` on the service; `PATCH /items` changes each item the person holds `editor` on and refuses the rest as `forbidden`.
 - **An item belongs to the account its work is for.** `account` is fixed when it is raised: the raise's own
   `account`, else the person the call is made for, else the account of the item it is raised from, else none,
   the platform's own work. The service writes that person as the item's `owner` in the account service before the
   raise is kept, so a raise the account service refuses keeps nothing. A person raising for an account not
-  their own needs `editor` on the service, and a raise from an item needs `viewer` on that item.
+  their own needs `editor` on the service, and a raise from an item needs `viewer` on that item. An item kept
+  before items carried an account took the account its own record names (docs/schema.md, version 17), and the
+  service writes those owners to the account service in the background, again until each is written; one with no
+  such trace stays the platform's own.
 - **A refusal or failure is one body:** `code`, the code a machine reads, and `error`, one English sentence;
   where the refusal has them to say, `whoMay`, who may do what was refused, and `next`, the step the caller
   takes instead, each left out where there is none. This is the application SDK's refusal shape, and what a

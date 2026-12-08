@@ -18,7 +18,7 @@ before 1.0.0 brings it up first. One of a later version than the current is refu
 | 14 | A step's `repository` and `examined`, and a work order's `open`, whether its plan is finished with. A step written as a plain line changes no repository of its own and is examined as it ends, which is what its task is given here; the plan's steps are kept whole from here on, and its titles are what the work order answers |
 | 15 | An item's `background`, `goal` and `conversation`, the three texts of its own, and the `rewrites` table, where the background and goal a rewrite supersedes stand. An item standing then takes no background, no goal and an empty conversation, keeps its `brief` as the one text it has, and holds no rewrite |
 | 16 | A question's `addressee_account`, the account whose person answers it as its asker named it, null on every question standing then |
-| 17 | An item's `account`, the account whose person its work is for, null on every item standing then: the platform's own |
+| 17 | An item's `account`, the account whose person its work is for, and the `owners_unwritten` table, the items whose owner relation the account service is still to be told. An item standing then takes the account its record names: its own `account` label, else the nearest item up its `raised_by` line that carries one, else, up the same line, the one account every labelled item of its scope, or of its requester's name, names. One with no such trace takes none and stays the platform's own. Every item that takes an account waits in `owners_unwritten` |
 
 ## The rules of every table
 
@@ -48,5 +48,6 @@ before 1.0.0 brings it up first. One of a later version than the current is refu
 | `questions` | A question: its words and choices, the recommendation it carries and why, who it is put to and the account whose person answers it, its state, the wait its due time is counted with (the supervisor's question wait, the ask's, or the move's once it is put to a person), its due time, the time its clock had left when paused, whether its due time was told, whether its asker tells of it itself, the last reply its asker was handed, and who put it to a person in the supervisor's place, or `due time` where the service did, and when, and the asker's reference to the notice it told it with |
 | `replies` | A reply to a question: its choice and words, who gave it, whether it settled, and where the recommendation gave it, that source and its reason |
 | `subscriptions` | A subscription, standing or ended: what it matches, where it posts and its secret, its state, span, failures, and the events it starts after and has handed over |
+| `owners_unwritten` | An item that holds an account whose owner relation the service has still to write to the account service; the row goes once the relation is written, or once its item is gone |
 | `label_values` | The values one label key may take, keyed by the key, and when the list last changed |
 | `events` | An event told, with the queue, scope and item it is narrowed by, kept for the window |

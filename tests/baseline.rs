@@ -18,6 +18,17 @@ const STEPS: &str = concat!(
   include_str!("../src/store/migrate_v16.sql")
 );
 
+/// The steps as far as version 16, which is where an install stands whose items name no account.
+const THROUGH_V16: &str = concat!(
+  include_str!("../src/store/migrate_v9.sql"),
+  include_str!("../src/store/migrate_v10.sql"),
+  include_str!("../src/store/migrate_v11.sql"),
+  include_str!("../src/store/migrate_v12.sql"),
+  include_str!("../src/store/migrate_v13.sql"),
+  include_str!("../src/store/migrate_v14.sql"),
+  include_str!("../src/store/migrate_v15.sql")
+);
+
 /// The steps as far as version 15, which is where an install stands whose questions name no account that answers.
 const THROUGH_V15: &str = concat!(
   include_str!("../src/store/migrate_v9.sql"),
@@ -344,4 +355,140 @@ async fn an_install_at_version_15_keeps_its_questions_naming_no_account() {
       .expect("the question");
 
   assert_eq!(stood, ("Which way?".to_owned(), None), "an old question names no account");
+}
+
+/// An item as an install at version 16 kept it: `(id, labels, requester, scope, raised from)`.
+type KeptItem<'a> = (i64, &'a str, Option<&'a str>, Option<&'a str>, Option<i64>);
+
+// A database at version 16 holding `items`, as an install left it.
+async fn installed_at_v16(directory: &tempfile::TempDir, items: &[KeptItem<'_>]) -> String {
+  let url = format!("sqlite://{}?mode=rwc", directory.path().join("job.db").display());
+  let pool = sqlx::SqlitePool::connect(&url).await.expect("the store");
+  sqlx::raw_sql(&format!("{SCHEMA} {THROUGH_V16} PRAGMA user_version = 16;"))
+    .execute(&pool)
+    .await
+    .expect("the install");
+  for (id, labels, requester, scope, raised_by) in items {
+    sqlx::query(
+      "INSERT INTO items (id, title, brief, state, queue_name, position, priority, requester_name, scope, labels, \
+       approvals, raised_by, created_at, changed_at) VALUES ($1, 'An item', '', 'done', 'todo', $1, 0, $2, $3, $4, \
+       '[]', $5, 1, 1)",
+    )
+    .bind(id)
+    .bind(requester)
+    .bind(scope)
+    .bind(labels)
+    .bind(raised_by)
+    .execute(&pool)
+    .await
+    .expect("an item");
+  }
+  pool.close().await;
+  url
+}
+
+/// An install at version 16 gives each item the account its own record names, and puts every one that takes an
+/// account in line for its owner relation; an item with no trace takes none (docs/schema.md, version 17).
+#[tokio::test]
+async fn an_install_at_version_16_gives_its_items_the_accounts_their_records_name() {
+  let directory = tempfile::tempdir().expect("a directory");
+  let url = installed_at_v16(
+    &directory,
+    &[
+      (1, r#"{"account":"7"}"#, Some("tester"), Some("100"), None),
+      (2, "{}", None, None, Some(1)),
+      (3, "{}", None, None, Some(2)),
+      (4, "{}", None, Some("100"), None),
+      (5, "{}", Some("tester"), None, None),
+      (6, "{}", Some("100"), None, None),
+      (7, r#"{"requester_id":"100"}"#, None, None, None),
+      (8, r#"{"account":"8"}"#, None, Some("200"), None),
+      (9, r#"{"account":"9"}"#, None, Some("200"), None),
+      (10, "{}", None, Some("200"), None),
+      (11, r#"{"account":"none"}"#, Some("someone"), None, None),
+      (12, "{}", None, None, Some(12)),
+    ],
+  )
+  .await;
+
+  drop(Store::open(&url, Clock::manual(0)).await.expect("the store opens"));
+  let pool = sqlx::SqlitePool::connect(&url).await.expect("the store");
+
+  assert_eq!(shape(&pool).await.0, 17, "the steps are taken");
+  let accounts: Vec<(i64, Option<i64>)> = sqlx::query_as("SELECT id, account FROM items ORDER BY id")
+    .fetch_all(&pool)
+    .await
+    .expect("the items");
+  assert_eq!(
+    accounts,
+    vec![
+      (1, Some(7)),
+      (2, Some(7)),
+      (3, Some(7)),
+      (4, Some(7)),
+      (5, Some(7)),
+      (6, Some(7)),
+      (7, Some(7)),
+      (8, Some(8)),
+      (9, Some(9)),
+      (10, None),
+      (11, None),
+      (12, None),
+    ],
+    "a label, the line raised from, and a scope or requester tied to one account each name it; a scope tied to \
+     two, a label naming no account and a line of its own name none"
+  );
+  let waiting: Vec<(i64,)> = sqlx::query_as("SELECT item_id FROM owners_unwritten ORDER BY item_id")
+    .fetch_all(&pool)
+    .await
+    .expect("the line");
+  assert_eq!(
+    waiting,
+    (1..=9).map(|id| (id,)).collect::<Vec<_>>(),
+    "every item that took an account waits for its owner"
+  );
+}
+
+/// The owners waiting are written to the account service and let go; while it is down they stay and are counted,
+/// and a later pass writes them (docs/api.md, "Access").
+#[tokio::test]
+async fn the_owners_waiting_are_written_once_the_account_service_answers() {
+  use bmo_job::owners::write_owners;
+  use bmo_job::relations::Relations;
+
+  let directory = tempfile::tempdir().expect("a directory");
+  let url = installed_at_v16(
+    &directory,
+    &[
+      (1, r#"{"account":"7"}"#, None, None, None),
+      (2, r#"{"account":"8"}"#, None, None, None),
+      (3, "{}", None, None, None),
+    ],
+  )
+  .await;
+  let store = Store::open(&url, Clock::manual(0)).await.expect("the store opens");
+  let (accounts, answering) = crate::support::Accounts::start().await;
+  let relations = Relations::at(&accounts.url, crate::support::ACCOUNTS_TOKEN);
+
+  accounts.set_down(true);
+  assert_eq!(
+    write_owners(&store, &relations).await.expect("a pass"),
+    2,
+    "both wait while the service is down"
+  );
+  assert!(!accounts.written(7, "owner", "job/item:1"));
+
+  accounts.set_down(false);
+  assert_eq!(
+    write_owners(&store, &relations).await.expect("a pass"),
+    0,
+    "none is left once it answers"
+  );
+  assert!(accounts.written(7, "owner", "job/item:1"));
+  assert!(accounts.written(8, "owner", "job/item:2"));
+  assert!(
+    store.owners_unwritten(0, 10).await.expect("the line").is_empty(),
+    "each is let go once written"
+  );
+  answering.abort();
 }

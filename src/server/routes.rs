@@ -24,7 +24,9 @@ use super::port::{self, PortError};
 use super::stream;
 use crate::access::Caller;
 use crate::refusal::Refusal;
-use crate::relations::{EDITOR, OWNER, SERVICE_OBJECT, Tuple, VIEWER, forbidden, item_object};
+use crate::relations::{
+  EDITOR, OWNER, SERVICE_OBJECT, Tuple, VIEWER, forbidden, item_object, queue_object,
+};
 use crate::store::{Store, refused, wait_span};
 use bmo_job_client::Code;
 use bmo_job_client::ItemRewrite;
@@ -410,8 +412,23 @@ async fn delete_label_values(State(app): State<App>, InPath(key): InPath<String>
   none()
 }
 
-async fn queues(State(app): State<App>, InQuery(query): InQuery<QueueQuery>) -> Answer {
-  ok(app.store.queues(&query).await?)
+// A person's list holds the queues they view; the platform's holds every one.
+async fn queues(
+  State(app): State<App>,
+  Extension(caller): Extension<Caller>,
+  InQuery(query): InQuery<QueueQuery>,
+) -> Answer {
+  let mut page = app.store.queues(&query).await?;
+  if let Some(account) = caller.acting {
+    let asked: Vec<Tuple> = page
+      .items
+      .iter()
+      .map(|queue| Tuple::person(account, VIEWER, queue_object(&queue.name)))
+      .collect();
+    let mut views = app.relations.checks(&asked).await?.into_iter();
+    page.items.retain(|_| views.next().unwrap_or(false));
+  }
+  ok(page)
 }
 
 async fn queue(State(app): State<App>, InPath(name): InPath<String>) -> Answer {

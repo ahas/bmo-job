@@ -16,6 +16,7 @@ pub mod job_ask;
 pub mod job_close;
 pub mod operate_cli;
 pub mod outside;
+pub mod owners;
 pub mod refusal;
 pub mod relations;
 pub mod server;
@@ -79,8 +80,9 @@ pub async fn serve_on(
 pub async fn serve(settings: Settings) -> Result<(), String> {
   let stop = told_to_stop(&[SignalKind::interrupt(), SignalKind::terminate()]);
   let access = settings.access()?;
-  let relations = match settings.accounts()? {
-    Some((address, token)) => relations::Relations::at(&address, &token),
+  let accounts = settings.accounts()?;
+  let relations = match &accounts {
+    Some((address, token)) => relations::Relations::at(address, token),
     None => relations::Relations::none(),
   };
   let store = Store::open(&settings.database.url, Clock::System)
@@ -94,7 +96,14 @@ pub async fn serve(settings: Settings) -> Result<(), String> {
     .local_addr()
     .map_err(|error| format!("{} has no address: {error}", settings.server.listen))?;
   println!("bmo-job: listening on {listening}");
-  let background = spawn_background(store.clone(), DeliveryPolicy::default());
+  let mut background = spawn_background(store.clone(), DeliveryPolicy::default());
+  if accounts.is_some() {
+    background.push(tokio::spawn(owners::keep_writing_owners(
+      store.clone(),
+      relations.clone(),
+      owners::RETRY_EVERY,
+    )));
+  }
   let app = App::new(store, access).relations(relations).unattended(settings.unattended.clone());
   let stopping = app.clone();
   let served = serve_on(listener, app, async move {

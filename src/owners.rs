@@ -1,0 +1,51 @@
+//! The owners of items kept before items carried an account, written to the account service after the step that
+//! gave those items their accounts (docs/api.md, "Access"; docs/schema.md, version 17). Each is written once the
+//! account service answers, and the service tries again until every one is.
+
+use std::time::Duration;
+
+use crate::refusal::Refusal;
+use crate::relations::{OWNER, Relations, Tuple, item_object};
+use crate::store::Store;
+
+/// How many owners one read takes.
+const BATCH: i64 = 100;
+
+/// How long the service waits before it tries again the owners the account service did not write.
+pub const RETRY_EVERY: Duration = Duration::from_secs(60);
+
+/// Writes every owner still unwritten, letting each go once written, and answers how many are left. An item gone,
+/// or one holding no account, is let go with nothing written.
+pub async fn write_owners(store: &Store, relations: &Relations) -> Result<usize, Refusal> {
+  let mut after = 0;
+  let mut left = 0;
+  loop {
+    let batch = store.owners_unwritten(after, BATCH).await?;
+    let Some((last, _)) = batch.last() else {
+      return Ok(left);
+    };
+    after = *last;
+    for (id, account) in batch {
+      if let Some(account) = account
+        && let Err(refusal) = relations.write(&Tuple::person(account, OWNER, item_object(id))).await
+      {
+        eprintln!("bmo-job: item {id}'s owner is not written yet: {}", refusal.sentence);
+        left += 1;
+        continue;
+      }
+      store.owner_written(id).await?;
+    }
+  }
+}
+
+/// Writes every owner still unwritten, again each `retry` until none is left.
+pub async fn keep_writing_owners(store: Store, relations: Relations, retry: Duration) {
+  loop {
+    match write_owners(&store, &relations).await {
+      Ok(0) => return,
+      Ok(_) => {}
+      Err(refusal) => eprintln!("bmo-job: the owners still to write do not read: {}", refusal.sentence),
+    }
+    tokio::time::sleep(retry).await;
+  }
+}

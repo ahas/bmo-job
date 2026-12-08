@@ -1,9 +1,9 @@
 //! What a call made for a person reaches (docs/api.md, "Access"): every such call is let through only where the
 //! account service says the person holds the relation the call needs on what it touches. A call naming one item,
 //! or a question or lease of one, needs viewer on that item to read and editor to change it; a call naming a queue
-//! needs the same on that queue; the item lists are narrowed by their routes to what the person views, and a raise
-//! and a relabel are judged by theirs; every other call needs viewer or editor on the service. A call made for the
-//! platform names no person and passes as it came.
+//! needs the same on that queue; the item, question and queue lists are narrowed by their routes to what the person
+//! views, and a raise and a relabel are judged by theirs; every other call needs viewer or editor on the service. A
+//! call made for the platform names no person and passes as it came.
 
 use axum::extract::{Request, State};
 use axum::http::Method;
@@ -52,6 +52,7 @@ async fn need(app: &App, method: &Method, path: &str) -> Result<Need, Refusal> {
     ("health", None, _) => Need::Free,
     ("items", None, _) if matches!(*method, Method::GET | Method::POST | Method::PATCH) => Need::Route,
     ("questions", None, _) if matches!(*method, Method::GET | Method::POST) => Need::Route,
+    ("queues", None, _) if *method == Method::GET => Need::Route,
     ("items", _, Some(id)) => item(id),
     ("questions", _, Some(id)) => match app.store.question(id).await?.item_id {
       Some(item_id) => item(item_id),

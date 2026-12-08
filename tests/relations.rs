@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 
 use bmo_job_client::{
   ApprovalGiven, ApprovalKind, ItemChange, ItemQuery, ItemState, ItemsRelabel, NewItem, NewQuestion,
-  QuestionQuery, QuestionRecommendation, WaitQuery,
+  QuestionQuery, QuestionRecommendation, QueueQuery, WaitQuery,
 };
 
 use support::Service;
@@ -134,6 +134,27 @@ async fn the_lists_hold_what_the_person_views() {
 
   let asked = service.person(OWNER).questions(&QuestionQuery::default()).await.expect("listed");
   assert_eq!(asked.items.iter().map(|question| question.item_id).collect::<Vec<_>>(), [Some(mine.id)]);
+}
+
+#[tokio::test]
+async fn the_queue_list_holds_the_queues_the_person_views() {
+  let service = Service::start().await;
+  for queue in ["build", "ship"] {
+    let item = NewItem {
+      queue_name: queue.to_owned(),
+      ..raised(&format!("an item of {queue}"))
+    };
+    service.client().create_item(&item).await.expect("raised");
+  }
+  service.accounts.grant(OWNER, "viewer", "job/queue:build");
+
+  let names = |page: bmo_job_client::Page<bmo_job_client::Queue>| {
+    page.items.into_iter().map(|queue| queue.name).collect::<Vec<_>>()
+  };
+  let viewed = service.person(OWNER).queues(&QueueQuery::default()).await.expect("listed");
+  assert_eq!(names(viewed), ["build"]);
+  let all = service.client().queues(&QueueQuery::default()).await.expect("listed");
+  assert_eq!(names(all), ["build", "ship"], "the platform sees every queue");
 }
 
 #[tokio::test]
