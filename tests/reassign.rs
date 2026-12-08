@@ -157,7 +157,14 @@ async fn a_running_job_is_stopped_and_its_item_moved_and_left_open() {
   let notes = client.notes(item.id, &WaitQuery::default()).await.unwrap();
 
   assert_eq!(moved.state, ItemState::Open);
-  assert_eq!(moved.labels, BTreeMap::from([("model".to_owned(), "new".to_owned())]));
+  // The item stands in the queue again, and the lease given back kept its waiting reason on it.
+  assert_eq!(
+    moved.labels,
+    BTreeMap::from([
+      ("model".to_owned(), "new".to_owned()),
+      ("wait-reason".to_owned(), "lease-released".to_owned())
+    ])
+  );
   assert_eq!(notes.items.last().map(|note| note.actor_name.as_str()), Some(AGENT));
   assert!(notes.items.last().unwrap().text.starts_with("Moved to model=new"));
 }
@@ -304,7 +311,8 @@ async fn labels_are_set_on_every_waiting_item_and_a_fixed_one_is_refused_with_it
     client.item(waiting.id).await.unwrap().labels,
     BTreeMap::from([
       ("model".to_owned(), "new".to_owned()),
-      ("repositories".to_owned(), "bmo-job,bmo-chat".to_owned())
+      ("repositories".to_owned(), "bmo-job,bmo-chat".to_owned()),
+      ("wait-reason".to_owned(), "approved".to_owned())
     ])
   );
   assert_eq!(client.item(other.id).await.unwrap().labels["model"], "other");

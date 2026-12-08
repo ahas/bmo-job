@@ -5,8 +5,8 @@
 use crate::support;
 
 use bmo_job_client::{
-  ApprovalGiven, EventQuery, Item, ItemChange, ItemEvent, ItemQuery, ItemRewrite, ItemState, JobClient,
-  LeaseAsk, LeaseWait, NewItem, NewReport, ReportKind, RunningWork, WaitQuery,
+  ApprovalGiven, EventQuery, Item, ItemChange, ItemEvent, ItemQuery, ItemRewrite, ItemState, ItemsRelabel,
+  JobClient, LeaseAsk, LeaseWait, NewItem, NewReport, ReportKind, RunningWork, WaitQuery,
 };
 
 use support::{APPROVER, CALLER, CALLER_TOKEN, START, Service};
@@ -522,4 +522,191 @@ async fn no_lease_holds_an_item_s_own_words_fixed() {
     .expect("asked");
 
   assert_eq!(stood.status(), 201, "an ordinary field is still freezable");
+}
+
+// The waiting reason an item carries from the event that put it in the queue (docs/api.md, "Its waiting
+// reason"): every road that opens an item keeps a reason on it in the same change, and a change of labels
+// that would leave an item standing in the queue without one is refused.
+
+#[tokio::test]
+async fn a_raise_that_opens_by_its_unattended_label_keeps_raised_as_its_waiting_reason() {
+  use std::collections::BTreeMap;
+
+  let service = Service::start_unattended(&["asked-by=owner"]).await;
+  let mut filed = raised("build", "filed by the owner");
+  filed.labels = BTreeMap::from([("asked-by".to_owned(), "owner".to_owned())]);
+  let opened = service.client().create_item(&filed).await.expect("raised");
+
+  assert_eq!(opened.state, ItemState::Open);
+  assert_eq!(opened.labels.get("wait-reason").map(String::as_str), Some("raised"));
+
+  let mut told = raised("build", "told its own reason");
+  told.labels = BTreeMap::from([
+    ("asked-by".to_owned(), "owner".to_owned()),
+    ("wait-reason".to_owned(), "filed".to_owned()),
+  ]);
+  let opened = service.client().create_item(&told).await.expect("raised");
+
+  assert_eq!(
+    opened.labels.get("wait-reason").map(String::as_str),
+    Some("filed"),
+    "a raise keeps the reason it carries"
+  );
+}
+
+#[tokio::test]
+async fn an_approval_that_opens_a_draft_writes_approved_as_its_waiting_reason() {
+  use std::collections::BTreeMap;
+
+  let service = Service::start().await;
+  let client = service.client();
+  let item = client.create_item(&raised("build", "the row")).await.expect("raised");
+
+  assert_eq!(item.state, ItemState::Draft);
+  assert_eq!(item.labels.get("wait-reason"), None, "a draft waits on no queue reason");
+
+  let opened = service.approver().change_item(item.id, &approval()).await.expect("approved");
+
+  assert_eq!(opened.state, ItemState::Open);
+  assert_eq!(opened.labels.get("wait-reason").map(String::as_str), Some("approved"));
+
+  // The approval writes over the reason an earlier event left: a custom reason gives way to it when the
+  // approval opens the item again.
+  let relabeled = client
+    .relabel_items(&ItemsRelabel {
+      ids: vec![opened.id],
+      labels: BTreeMap::from([("wait-reason".to_owned(), Some("custom".to_owned()))]),
+    })
+    .await
+    .expect("relabeled");
+
+  assert_eq!(
+    relabeled
+      .changed
+      .first()
+      .and_then(|one| one.labels.get("wait-reason"))
+      .map(String::as_str),
+    Some("custom")
+  );
+
+  let withdrawn = client.change_item(opened.id, &moved(ItemState::Draft)).await.expect("withdrawn");
+
+  assert_eq!(withdrawn.state, ItemState::Draft);
+
+  let again = service.approver().change_item(opened.id, &approval()).await.expect("approved again");
+
+  assert_eq!(
+    again.labels.get("wait-reason").map(String::as_str),
+    Some("approved"),
+    "the approval that opened it writes its reason over the earlier one"
+  );
+}
+
+#[tokio::test]
+async fn a_hold_taken_off_writes_hold_released_as_its_waiting_reason() {
+  use std::collections::BTreeMap;
+
+  let service = Service::start().await;
+  let client = service.client();
+  let item = service.open_item("build", "held then released").await;
+  let held = client
+    .change_item(
+      item.id,
+      &ItemChange {
+        state: Some(ItemState::Held),
+        reason: Some("not this week".to_owned()),
+        ..ItemChange::default()
+      },
+    )
+    .await
+    .expect("held");
+
+  assert_eq!(held.state, ItemState::Held);
+
+  let released = client.change_item(item.id, &moved(ItemState::Open)).await.expect("opened again");
+
+  assert_eq!(released.state, ItemState::Open);
+  assert_eq!(
+    released.labels.get("wait-reason").map(String::as_str),
+    Some("hold-released"),
+    "the taking off of the hold writes its reason on the item"
+  );
+
+  // A change carrying its own reason keeps the reason it carries.
+  client
+    .change_item(
+      item.id,
+      &ItemChange {
+        state: Some(ItemState::Held),
+        reason: Some("still not this week".to_owned()),
+        ..ItemChange::default()
+      },
+    )
+    .await
+    .expect("held again");
+
+  let told = client
+    .change_item(
+      item.id,
+      &ItemChange {
+        state: Some(ItemState::Open),
+        labels: Some(BTreeMap::from([("wait-reason".to_owned(), "released by hand".to_owned())])),
+        ..ItemChange::default()
+      },
+    )
+    .await
+    .expect("opened again");
+
+  assert_eq!(told.labels.get("wait-reason").map(String::as_str), Some("released by hand"));
+}
+
+#[tokio::test]
+async fn a_replacement_of_labels_keeps_the_reason_and_a_merge_taking_it_off_is_refused() {
+  use std::collections::BTreeMap;
+
+  let service = Service::start().await;
+  let client = service.client();
+  let item = service.open_item("build", "the standing row").await;
+
+  // A replacement of the item's labels that names no reason keeps the reason the item stands on.
+  let replaced = client
+    .change_item(
+      item.id,
+      &ItemChange {
+        labels: Some(BTreeMap::from([("lane".to_owned(), "todo".to_owned())])),
+        ..ItemChange::default()
+      },
+    )
+    .await
+    .expect("changed");
+
+  assert_eq!(replaced.labels.get("lane").map(String::as_str), Some("todo"));
+  assert_eq!(
+    replaced.labels.get("wait-reason").map(String::as_str),
+    Some("approved"),
+    "the replacement names no reason, so the reason the item stands on is kept"
+  );
+
+  // A merge that takes the reason off an item standing in the queue is refused for that item, and it stands.
+  let merged = client
+    .relabel_items(&ItemsRelabel {
+      ids: vec![item.id],
+      labels: BTreeMap::from([("wait-reason".to_owned(), None)]),
+    })
+    .await
+    .expect("answered");
+
+  assert!(merged.changed.is_empty());
+
+  let one = merged.refused.first().expect("a refused entry");
+
+  assert_eq!((one.item_id, one.code.as_str()), (item.id, "reason_required"));
+
+  let stood = client.item(item.id).await.expect("read");
+
+  assert_eq!(
+    stood.labels.get("wait-reason").map(String::as_str),
+    Some("approved"),
+    "the refused merge left the item as it stood"
+  );
 }

@@ -339,6 +339,27 @@ names a standing item other than itself, neither dropped nor merged; one naming 
 `unknown-item`, and one naming an item that cannot take it 409 `conflict`. An approval or a recommendation given
 to an item past `draft` is recorded beside the others and moves nothing.
 
+### Its waiting reason
+
+- **An item standing in the queue carries its reason for waiting.** The reason stands on the item under the
+  `wait-reason` label, one code each; a screen words the code in its own language, and the service answers the
+  label's words as they stand and never rewrites them. An item in the queue is never left without one.
+- **The event that puts an item in the queue keeps its reason on it, in that same change.** A raise that opens
+  the item, by its unattended label or by the owner's own word, keeps `raised`; a draft opened by an approval
+  writes `approved`, and a hold taken off writes `hold-released`, each over the reason an earlier event left
+  where the change carries no reason of its own; a lease given back writes `lease-released`, and a lease run
+  out writes `lease-expired` — the
+  reason a job's end wrote before the lease ended, `close-wait` or `job-stopped`, stands as it was written,
+  and every other reason gives way to the lease's end. A change carrying its own `wait-reason` keeps the
+  reason it carries. The queue's other writers keep their codes under the same label beside these: agency
+  writes `close-wait` and `job-stopped` at a job's end, and the console writes `hold-released` at its release.
+- **The waiting reason of an item standing in the queue survives a change of its labels.** A change that
+  replaces the item's labels and names no `wait-reason` keeps the reason the item stands on. A merge of
+  several items' labels that takes the reason off an item standing in the queue, given null or given blank,
+  is answered 400 `reason_required` for that item, as its `refused` entry. `queued` is the reason the
+  service's migration to schema version 16 put on every item standing in the queue without one when the
+  service moved to this version.
+
 ### Routes
 
 | Method and path | Does |

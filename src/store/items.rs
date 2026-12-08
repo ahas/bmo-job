@@ -2,7 +2,8 @@
 
 use bmo_job_client::{
   Approval, ApprovalKind, ClosePhase, Code, EventKind, Item, ItemChange, ItemEvent, ItemHold, ItemQuery,
-  ItemState, ItemsRelabel, ItemsRelabeled, NewItem, NewReport, NoticesOff, Page, ReportKind, RunningWork,
+  ItemState, ItemsRelabel, ItemsRelabeled, Labels, NewItem, NewReport, NoticesOff, Page, ReportKind,
+  RunningWork,
 };
 use serde::Deserialize;
 use sqlx::sqlite::SqliteRow;
@@ -226,6 +227,57 @@ fn reason_given(reason: &str) -> Result<(), Refusal> {
   Ok(())
 }
 
+/// The label an item standing in the queue keeps its waiting reason under (docs/api.md, "Its waiting reason"):
+/// the event that put the item in the queue keeps a code here, and a screen words the code in its own language.
+pub(crate) const WAIT_REASON_LABEL: &str = "wait-reason";
+
+/// The reasons the service writes itself at the moments an item comes to the queue by one of its own roads: a
+/// raise opened by its unattended label, a draft opened by an approval, a hold taken off, a lease given back,
+/// and a lease run out. The queue's other writers keep their own codes under the same label: agency writes
+/// `close-wait` and `job-stopped` at a job's end, and the console writes `hold-released` at its release.
+pub(crate) const REASON_RAISED: &str = "raised";
+pub(crate) const REASON_APPROVED: &str = "approved";
+pub(crate) const REASON_HOLD_RELEASED: &str = "hold-released";
+pub(crate) const REASON_LEASE_RELEASED: &str = "lease-released";
+pub(crate) const REASON_LEASE_EXPIRED: &str = "lease-expired";
+
+/// The waiting reason `labels` hold, where they hold one that is not blank.
+fn reason_in(labels: &Labels) -> Option<&str> {
+  labels
+    .get(WAIT_REASON_LABEL)
+    .map(String::as_str)
+    .map(str::trim)
+    .filter(|said| !said.is_empty())
+}
+
+/// Puts the waiting reason `code` into `labels`, where they hold none: a reason a change carries in the same
+/// change stands, and none is ever written over one.
+fn set_wait_reason(labels: &mut Labels, code: &str) {
+  if reason_in(labels).is_none() {
+    labels.insert(WAIT_REASON_LABEL.to_owned(), code.to_owned());
+  }
+}
+
+/// Puts the waiting reason `code` on an item whose lease has just ended: the end of the lease is the event
+/// that put the item back in the queue, and its reason stands on the item, except where a job's end wrote one
+/// before the lease ended — `close-wait` and `job-stopped`, the codes agency keeps at a job's end
+/// (docs/api.md of agency, 「item states」), which describe the item across the end and stand as they were
+/// written.
+pub(crate) fn set_lease_end_reason(labels: &mut Labels, code: &str) {
+  let a_job_end_reason = matches!(reason_in(labels), Some("close-wait") | Some("job-stopped"));
+
+  if !a_job_end_reason {
+    labels.insert(WAIT_REASON_LABEL.to_owned(), code.to_owned());
+  }
+}
+
+/// The refusal of a change that would leave an item standing in the queue without its waiting reason.
+fn wait_reason_required() -> Refusal {
+  reason_required(
+    "An item in the queue carries its waiting reason; keep the label or name a reason in the change.",
+  )
+}
+
 /// Whether a state may move to another by a change (docs/api.md, "States and moves"); `leased` is reached
 /// only by a lease.
 fn may_move(from: ItemState, to: ItemState) -> bool {
@@ -302,7 +354,13 @@ impl Store {
       }],
       _ => Vec::new(),
     };
-    refuse_unknown_label_values(&mut tx, None, &new.labels).await?;
+    // A raise that opens the item puts it in the queue, and the raise keeps its waiting reason on it:
+    // `raised`, where the raise names none of its own (docs/api.md, "Its waiting reason").
+    let mut labels = new.labels.clone();
+    if opening.state() == ItemState::Open {
+      set_wait_reason(&mut labels, REASON_RAISED);
+    }
+    refuse_unknown_label_values(&mut tx, None, &labels).await?;
     ensure_queue(&mut tx, &new.queue_name, now).await?;
     let position: i64 =
       sqlx::query_scalar("SELECT COALESCE(MAX(position), 0) + 1 FROM items WHERE queue_name = $1")
@@ -326,7 +384,7 @@ impl Store {
     .bind(&new.assignee_name)
     .bind(&new.requester_name)
     .bind(&new.scope)
-    .bind(to_json(&new.labels))
+    .bind(to_json(&labels))
     .bind(to_json(&approvals))
     .bind(raised_by)
     .bind(owner)
@@ -532,6 +590,16 @@ impl Store {
             };
           }
 
+          // A merge that takes the waiting reason off an item standing in the queue, given null or given blank,
+          // is refused for that item, as its own change would be refused (docs/api.md, "Its waiting reason").
+          if item.state == ItemState::Open
+            && relabel.labels.contains_key(WAIT_REASON_LABEL)
+            && reason_in(&labels).is_none()
+          {
+            answered.refused.push(refused(id, wait_reason_required()));
+            continue;
+          }
+
           labels
         }
         Err(refusal) => {
@@ -600,8 +668,17 @@ impl Store {
     if let Some(scope) = change.scope {
       item.scope = scope;
     }
+    // Whether the change carries a waiting reason of its own, read before its labels are applied.
+    let carried_reason = change.labels.as_ref().is_some_and(|labels| reason_in(labels).is_some());
     if let Some(labels) = change.labels {
+      // The waiting reason of an item standing in the queue survives a replacement of its labels: a
+      // replacement naming no reason of its own keeps the reason the item stands on (docs/api.md, "Its waiting
+      // reason").
+      let kept = reason_in(&item.labels).map(|said| (WAIT_REASON_LABEL.to_owned(), said.to_owned()));
       item.labels = labels;
+      if let Some((key, value)) = kept.filter(|_| reason_in(&item.labels).is_none()) {
+        item.labels.insert(key, value);
+      }
     }
     refuse_frozen_change(&mut tx, &before, &item).await?;
     refuse_unknown_label_values(&mut tx, Some(&before.labels), &item.labels).await?;
@@ -703,6 +780,13 @@ impl Store {
       }
       if target == ItemState::Draft {
         item.approvals.retain(|approval| approval.kind != ApprovalKind::Approval);
+      }
+      // The event that puts an item in the queue keeps its waiting reason on it: an approval that opened a
+      // draft, or a hold taken off, names `approved` or `hold-released` over whatever reason an earlier
+      // event left, where the change carries no reason of its own (docs/api.md, "Its waiting reason").
+      if target == ItemState::Open && !carried_reason {
+        let code = if previous == ItemState::Draft { REASON_APPROVED } else { REASON_HOLD_RELEASED };
+        item.labels.insert(WAIT_REASON_LABEL.to_owned(), code.to_owned());
       }
       item.hold = None;
       item.state = target;

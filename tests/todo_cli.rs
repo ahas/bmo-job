@@ -194,7 +194,14 @@ async fn each_repository_s_close_is_written_on_the_item_and_a_closing_names_ever
 
   let off = client.item(item.id).await.unwrap();
 
-  assert_eq!(off.labels, BTreeMap::from([("lane".to_owned(), "todo".to_owned())]));
+  // The item stands in the queue, so it carries its waiting reason from the raise that opened it.
+  assert_eq!(
+    off.labels,
+    BTreeMap::from([
+      ("lane".to_owned(), "todo".to_owned()),
+      ("wait-reason".to_owned(), "raised".to_owned())
+    ])
+  );
 
   close(
     &client,

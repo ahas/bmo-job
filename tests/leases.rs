@@ -484,12 +484,12 @@ async fn several_items_labels_change_at_once_and_a_leased_one_keeps_what_its_lea
   let labels_of = |item: &bmo_job_client::Item| item.labels.clone().into_iter().collect::<Vec<_>>();
 
   assert_eq!(answered.changed.iter().map(|item| item.id).collect::<Vec<_>>(), [first.id, second.id]);
-  assert!(
-    answered
-      .changed
-      .iter()
-      .all(|item| labels_of(item) == [("model".to_owned(), "model-b".to_owned())])
-  );
+  // The items stand in the queue, so the waiting reason they carry survives both the replacement and the merge.
+  assert!(answered.changed.iter().all(|item| labels_of(item)
+    == [
+      ("model".to_owned(), "model-b".to_owned()),
+      ("wait-reason".to_owned(), "approved".to_owned())
+    ]));
   assert_eq!(answered.refused.len(), 1);
   assert_eq!(
     (answered.refused[0].item_id, answered.refused[0].code.as_str()),
@@ -599,5 +599,100 @@ async fn a_whole_replacement_keeps_the_keys_of_the_holds_it_carries_on() {
     keys,
     [carried.id, carried.id + 1],
     "the carried hold keeps its key, the repeat takes a new one"
+  );
+}
+
+// The lease's end keeps its reason on the item it puts back in the queue (docs/api.md, "Its waiting reason"):
+// the giving back writes `lease-released`, the running out writes `lease-expired`, each over the reason an
+// earlier event left, except the reason a job's end wrote before the lease ended, which stands as it was.
+
+#[tokio::test]
+async fn a_lease_given_back_writes_lease_released_on_its_item() {
+  let service = Service::start().await;
+  let client = service.client();
+  let item = service.open_item("build", "given back").await;
+  let lease = client
+    .take_lease(
+      &LeaseAsk {
+        item_id: Some(item.id),
+        ..ask("build", "taker")
+      },
+      &AT_ONCE,
+    )
+    .await
+    .expect("answered")
+    .expect("a lease");
+
+  client.release_lease(lease.id).await.expect("given back");
+
+  let stood = client.item(item.id).await.expect("read");
+
+  assert_eq!(stood.state, ItemState::Open);
+  assert_eq!(
+    stood.labels.get("wait-reason").map(String::as_str),
+    Some("lease-released"),
+    "the giving back writes its reason over the approval that opened the item"
+  );
+}
+
+#[tokio::test]
+async fn a_lease_run_out_writes_lease_expired_on_its_item() {
+  let service = Service::start().await;
+  let client = service.client();
+  let item = service.open_item("build", "run out").await;
+  client
+    .take_lease(
+      &LeaseAsk {
+        item_id: Some(item.id),
+        ttl_ms: 1_000,
+        ..ask("build", "taker")
+      },
+      &AT_ONCE,
+    )
+    .await
+    .expect("answered")
+    .expect("a lease");
+  service.pass(1_001).await;
+
+  let stood = client.item(item.id).await.expect("read");
+
+  assert_eq!(stood.state, ItemState::Open);
+  assert_eq!(stood.labels.get("wait-reason").map(String::as_str), Some("lease-expired"));
+}
+
+#[tokio::test]
+async fn a_job_ends_reason_stands_across_the_leases_end() {
+  use std::collections::BTreeMap;
+
+  let service = Service::start().await;
+  let client = service.client();
+  let item = service.open_item("build", "the job's end reason").await;
+  client
+    .relabel_items(&ItemsRelabel {
+      ids: vec![item.id],
+      labels: BTreeMap::from([("wait-reason".to_owned(), Some("close-wait".to_owned()))]),
+    })
+    .await
+    .expect("the job's end kept its reason");
+
+  let lease = client
+    .take_lease(
+      &LeaseAsk {
+        item_id: Some(item.id),
+        ..ask("build", "taker")
+      },
+      &AT_ONCE,
+    )
+    .await
+    .expect("answered")
+    .expect("a lease");
+  client.release_lease(lease.id).await.expect("given back");
+
+  let stood = client.item(item.id).await.expect("read");
+
+  assert_eq!(
+    stood.labels.get("wait-reason").map(String::as_str),
+    Some("close-wait"),
+    "the reason a job's end wrote before the lease ended stands as it was written"
   );
 }

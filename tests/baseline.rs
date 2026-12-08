@@ -6,7 +6,7 @@ use bmo_job::{Clock, Store};
 
 const SCHEMA: &str = include_str!("../src/store/schema.sql");
 
-/// The steps from the baseline, version 9, to the current version, 17.
+/// The steps from the baseline, version 9, to the current version, 18.
 const STEPS: &str = concat!(
   include_str!("../src/store/migrate_v9.sql"),
   include_str!("../src/store/migrate_v10.sql"),
@@ -15,7 +15,8 @@ const STEPS: &str = concat!(
   include_str!("../src/store/migrate_v13.sql"),
   include_str!("../src/store/migrate_v14.sql"),
   include_str!("../src/store/migrate_v15.sql"),
-  include_str!("../src/store/migrate_v16.sql")
+  include_str!("../src/store/migrate_v16.sql"),
+  include_str!("../src/store/migrate_v17.sql")
 );
 
 /// The steps as far as version 16, which is where an install stands whose items name no account.
@@ -103,13 +104,13 @@ async fn a_database_with_no_tables_takes_the_baseline_whole_and_every_step() {
   let laid_directory = tempfile::tempdir().expect("a directory");
   let laid_url = format!("sqlite://{}?mode=rwc", laid_directory.path().join("job.db").display());
   let laid = sqlx::SqlitePool::connect(&laid_url).await.expect("the store");
-  sqlx::raw_sql(&format!("{SCHEMA} {STEPS} PRAGMA user_version = 17;"))
+  sqlx::raw_sql(&format!("{SCHEMA} {STEPS} PRAGMA user_version = 18;"))
     .execute(&laid)
     .await
     .expect("the schema");
 
   assert_eq!(shape(&opened).await, shape(&laid).await);
-  assert_eq!(shape(&opened).await.0, 17);
+  assert_eq!(shape(&opened).await.0, 18);
 }
 
 /// An install at version 14, whose items hold their words in one brief, takes the step for the three texts and
@@ -136,7 +137,7 @@ async fn an_install_at_version_14_takes_the_three_texts_and_keeps_its_briefs() {
   drop(Store::open(&url, Clock::manual(0)).await.expect("the store opens"));
   let pool = sqlx::SqlitePool::connect(&url).await.expect("the store");
 
-  assert_eq!(shape(&pool).await.0, 17, "the steps are taken");
+  assert_eq!(shape(&pool).await.0, 18, "the steps are taken");
   let stood: (String, Option<String>, Option<String>, String, Option<i64>) = sqlx::query_as(
     "SELECT brief, background, goal, conversation, account FROM items WHERE title = 'Written before'",
   )
@@ -347,7 +348,7 @@ async fn an_install_at_version_15_keeps_its_questions_naming_no_account() {
   drop(Store::open(&url, Clock::manual(0)).await.expect("the store opens"));
   let pool = sqlx::SqlitePool::connect(&url).await.expect("the store");
 
-  assert_eq!(shape(&pool).await.0, 17, "the steps are taken");
+  assert_eq!(shape(&pool).await.0, 18, "the steps are taken");
   let stood: (String, Option<String>) =
     sqlx::query_as("SELECT text, addressee_account FROM questions WHERE asker_name = 'asker'")
       .fetch_one(&pool)
@@ -414,7 +415,7 @@ async fn an_install_at_version_16_gives_its_items_the_accounts_their_records_nam
   drop(Store::open(&url, Clock::manual(0)).await.expect("the store opens"));
   let pool = sqlx::SqlitePool::connect(&url).await.expect("the store");
 
-  assert_eq!(shape(&pool).await.0, 17, "the steps are taken");
+  assert_eq!(shape(&pool).await.0, 18, "the steps are taken");
   let accounts: Vec<(i64, Option<i64>)> = sqlx::query_as("SELECT id, account FROM items ORDER BY id")
     .fetch_all(&pool)
     .await
@@ -491,4 +492,53 @@ async fn the_owners_waiting_are_written_once_the_account_service_answers() {
     "each is let go once written"
   );
   answering.abort();
+}
+
+/// An install at version 16 stands items in the queue that carry no waiting reason; the step for the reason
+/// puts the queue's own reason on each of them, keeps a reason an item already carries, and touches nothing
+/// of an item set aside (docs/api.md, "Its waiting reason").
+#[tokio::test]
+async fn an_install_at_version_16_puts_the_queues_reason_on_its_items_standing_in_it() {
+  let directory = tempfile::tempdir().expect("a directory");
+  let path = directory.path().join("job.db");
+  let url = format!("sqlite://{}?mode=rwc", path.display());
+  let pool = sqlx::SqlitePool::connect(&url).await.expect("the store");
+  sqlx::raw_sql(&format!(
+    r#"{SCHEMA} {THROUGH_V16}
+     INSERT INTO items (title, brief, state, queue_name, position, priority, labels, approvals, created_at,
+                        changed_at)
+       VALUES ('Standing in the queue', 'Its brief', 'open', 'todo', 1, 0, '{{}}', '[]', 1, 1);
+     INSERT INTO items (title, brief, state, queue_name, position, priority, labels, approvals, created_at,
+                        changed_at)
+       VALUES ('Already told', 'Its brief', 'open', 'todo', 2, 0, '{{"wait-reason":"job-stopped"}}', '[]', 1, 1);
+     INSERT INTO items (title, brief, state, queue_name, position, priority, labels, approvals, created_at,
+                        changed_at)
+       VALUES ('Set aside', 'Its brief', 'held', 'todo', 3, 0, '{{}}', '[]', 1, 1);
+     PRAGMA user_version = 16;"#
+  ))
+  .execute(&pool)
+  .await
+  .expect("the install");
+  pool.close().await;
+
+  drop(Store::open(&url, Clock::manual(0)).await.expect("the store opens"));
+  let pool = sqlx::SqlitePool::connect(&url).await.expect("the store");
+
+  assert_eq!(shape(&pool).await.0, 18, "the steps are taken");
+  let reasons: Vec<(String, String)> = sqlx::query_as(
+    r#"SELECT title, COALESCE(json_extract(labels, '$."wait-reason"'), '') FROM items ORDER BY position"#,
+  )
+  .fetch_all(&pool)
+  .await
+  .expect("the reasons");
+
+  assert_eq!(
+    reasons,
+    vec![
+      ("Standing in the queue".to_owned(), "queued".to_owned()),
+      ("Already told".to_owned(), "job-stopped".to_owned()),
+      ("Set aside".to_owned(), String::new()),
+    ],
+    "an item standing in the queue without a reason takes the queue's own, one it carries stands, and an item set aside is touched nothing"
+  );
 }

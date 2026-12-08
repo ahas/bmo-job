@@ -7,7 +7,10 @@ use sqlx::Row;
 use sqlx::sqlite::SqliteRow;
 
 use super::events::{emit, key_alone};
-use super::items::{item_at, item_keys, save_item, told_changed};
+use super::items::{
+  REASON_LEASE_EXPIRED, REASON_LEASE_RELEASED, item_at, item_keys, save_item, set_lease_end_reason,
+  told_changed,
+};
 use super::queues::{find_queue, gives_leases};
 use super::{OWN_NAME, Store, Tx, filled, from_json, page_limit, paged, queue_name, to_json};
 use crate::access::Caller;
@@ -218,6 +221,10 @@ pub(crate) async fn expire_leases(tx: &mut Tx, now: i64) -> Result<usize, Refusa
     let previous = item.state;
     if item.state == ItemState::Leased {
       item.state = ItemState::Open;
+      // The lease run out puts the item back in the queue, and the running out keeps its waiting reason on
+      // it: the reason a job's end wrote before the lease ended stands as it was written, and every other
+      // reason gives way to the running out (docs/api.md, "Its waiting reason").
+      set_lease_end_reason(&mut item.labels, REASON_LEASE_EXPIRED);
     }
     item.changed_at = now;
     end_lease(tx, &mut item, now, EventKind::LeaseExpired).await?;
@@ -388,6 +395,10 @@ impl Store {
     end_standing_lease(&mut tx, &mut item, now).await?;
     if item.state == ItemState::Leased {
       item.state = ItemState::Open;
+      // The lease given back puts the item back in the queue, and the giving back keeps its waiting reason
+      // on it: the reason a job's end wrote before giving the lease back stands as it was written, and
+      // every other reason gives way to the giving back (docs/api.md, "Its waiting reason").
+      set_lease_end_reason(&mut item.labels, REASON_LEASE_RELEASED);
     }
     item.changed_at = now;
     save_item(&mut tx, &item).await?;
