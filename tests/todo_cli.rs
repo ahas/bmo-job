@@ -271,6 +271,7 @@ async fn the_command_leaves_the_account_with_the_address_and_token_the_run_names
     ])
     .env("BMO_JOB_URL", &service.url)
     .env("BMO_JOB_TOKEN", support::TOKEN)
+    .env_remove("BMO_TASK_LOCKED")
     .output()
     .await
     .unwrap();
