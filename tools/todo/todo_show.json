@@ -11,6 +11,10 @@
     "full": {
       "type": "boolean",
       "description": "Answer every note, question and report of the item. Without it the reading answers them whole from the newest back within a character budget (4,000 of notes, 2,000 of questions, 2,000 of reports), names what it folded away, and always answers the job's final report and every question still waiting on its answer."
+    },
+    "json": {
+      "type": "boolean",
+      "description": "Answer the reading as the JSON object of lines it has always been. Without it the reading answers as a person reads it: the facts under names they read, each entry under a head line with its words whole below, and the times of the conversation as dates with their offset named. The same entries, budget and folding stand in both."
     }
   }
 }

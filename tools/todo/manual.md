@@ -18,17 +18,24 @@ most 200 rows, one line each: `#<id> [<state>] <title> · <assignee> · merged i
   rows merged away. Name one; `all` wins over `pending`, `pending` over `held`, `held` over `merged`.
 - `chat`: one room's items, by chat id; default: this turn's room, or the whole queue outside a turn.
 
-`worker/todo_show` and `bmo/todo_show` read one item: `#<id> <title> [<state>]`, a line of `queueName`,
-`requesterName`, `assigneeName` and `scope`, then the item's own three texts, then `Notes`, `Questions` and
-`Reports`. The three are the whole of what the item is told in its own words:
+`worker/todo_show` and `bmo/todo_show` read one item. By default they answer it as a person reads it, a few lines of
+text; with `json` they answer the same reading as the JSON object of lines `{"lines": [...]}`. Both carry the item's
+own words, its notes, its questions and its reports — the same entries, within the same budget and folded the same
+way; only the shape differs.
 
-- `Conversation`: the words it was asked in, one line each `- [#<message>] <who> <when in epoch milliseconds>: <text>`,
-  in the order they were said. Where the item carries none, the section is not there.
+The reading names the item `#<id> <title> [<state>]`, then its facts, the holds standing on it, its own three texts,
+and then `Notes`, `Questions` and `Reports`. The three texts are the whole of what the item is told in its own words:
+
+- `Conversation`: the words it was asked in, in the order they were said, each with who said it and when. Where the
+  item carries none, the section is not there.
 - `Background`: what stands around the work, where it has one.
 - `Goal`: what the work is to reach. An item raised before these were fields answers `Brief` in its place.
 
-A note line is `- <writer> (note <id>): <text>`. A question line is `#<id> [<state>] <text>`, with `→ <answer>`
-once answered.
+The facts are the queue, the requester, the assignee and the room. In the text they read under those names and a
+conversation entry shows its instant as a date with its offset from UTC named; in the JSON they stand under their
+field names (`queueName`, `requesterName`, `assigneeName`, `scope`) and the instant is epoch milliseconds. In the
+text each gathered entry stands under a head line with its words whole below it; in the JSON a note is
+`- <writer> (note <id>): <text>` and a question `- #<id> [<state>] <text>`, with `→ <answer>` once answered.
 
 What each rewrite of the item took out of it answers nowhere in this reading: an item says what it says now. Those
 words stand in its rewrites, which the job service answers at its own route.
@@ -37,11 +44,13 @@ The three texts are answered whole. Of the three lists the entries are answered 
 characters run out: 4,000 of notes, 2,000 of questions and 2,000 of reports. What is not reached is folded away, each
 section naming how many it folded and which entries, and a last line counts everything folded. The newest entry of a
 section is answered whatever its length. The job's final report and every question still waiting on its answer are
-never folded and never cut, and take nothing of the budget.
+never folded and never cut, and take nothing of the budget. The fold lines are the same in both shapes, and in the
+text the last one names both ways back: `full` and `json`.
 
 - `item` (required): the item's number or title.
 - `full` (optional, default false): every note, question and report; a text past 4,000 characters is cut there,
   with how much it left out said.
+- `json` (optional, default false): the reading as the JSON object of lines rather than as text.
 
 The worker's two readings show a title in English: a title with letters outside the Latin script is shown as the
 gate's kept translation, or as written with `[not translated]` after it. The chat agent's show titles as written.
@@ -50,7 +59,11 @@ gate's kept translation, or as written with `[not translated]` after it. The cha
 bmo use worker/todo_list --json '{}'
 bmo use bmo/todo_list --json '{"pending": true}'
 bmo use bmo/todo_show --json '{"item": "<id>"}'
+bmo use bmo/todo_show --json '{"item": "<id>", "json": true}'
 ```
+
+`bmo use`'s own `--json` flag only loads the argument object onto the call; the reading answers as JSON when its
+`json` argument is true, and as text otherwise.
 
 ## bmo/todo_add
 

@@ -18,6 +18,8 @@ test = false
 
 [dependencies]
 tool-call = { path = "../../crates/tool-call" }
+# The instant a conversation entry was said at, read as a date with its offset named.
+chrono.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 # The digest a title's kept translation is read by.

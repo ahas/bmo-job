@@ -19,6 +19,8 @@ bmo-app-transport = { path = "../../base/app-sdk/crates/transport" }
 bmo-app-service = { path = "../../base/app-sdk/crates/service" }
 bmo-job-client = { path = "crates/client" }
 bmo-job-plugin = { path = "crates/plugin" }
+# The instant a conversation entry was said at, read as a date with its offset named.
+chrono = "0.4.45"
 clap = { version = "4.5.40", default-features = false, features = ["std", "derive", "env", "help", "usage", "error-context"] }
 dotenvy = "0.15.7"
 futures-util = { version = "0.3.34", default-features = false, features = ["std"] }

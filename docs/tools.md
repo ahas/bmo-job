@@ -26,7 +26,11 @@
   person's approval, `held` what is set aside, `merged` what was merged away, and `chat` one room, by the
   item's scope.
 - **`worker/todo_show`** and **`bmo/todo_show`** read one item: its number, or the title of one that is
-  not finished. The answer carries the item, then its own three texts whole and in their order, the conversation
+  not finished. By default it answers as a person reads it, a few lines of text; with `json` it answers the same
+  reading as the JSON object of lines `{"lines": [...]}` — the same entries, within the same budget and folded the
+  same way, only in another shape. In the text the facts read under the names a person reads them by and a
+  conversation instant is a date with its offset named; in the JSON they stand under their field names and epoch
+  milliseconds. The answer carries the item, then its own three texts whole and in their order, the conversation
   piece by piece with who said each and when, the background and the goal, the brief standing where the item has
   no goal; then its notes, each with its number, its questions, each with its number, its state, its words and the
   answer it was settled with, and its reports. What the item's rewrites took out of it answers nowhere in this
@@ -38,8 +42,8 @@
   number it shows each entry by, and a last line counts everything folded. The newest entry of a section is answered
   whatever its length, so a section the item has is never left unanswered. **What the job ended on is never
   folded:** its final report stands whatever its age, whole whatever its length and outside the budget, and so does
-  every question still waiting on its answer. **`full`** answers every note, question and report, as the reading did
-  before it was bounded: a text past four thousand characters is cut there, with how much it left out said.
+  every question still waiting on its answer. **`full`** answers every note, question and report; a text past four
+  thousand characters is cut there, with how much it left out said.
 - **The worker's two readings show every title in the worker's language, English.** A title with no letter
   outside the Latin script stands as written. Any other is shown as the translation the gate keeps for it,
   read through the gate's kept translations by the title's digest, so the reading never asks the gate's

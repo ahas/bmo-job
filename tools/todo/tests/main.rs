@@ -5,12 +5,17 @@ mod titles;
 
 use std::path::Path;
 
+use axum::routing::get;
+use axum::{Json, Router};
+use chrono::FixedOffset;
 use serde_json::{Value, json};
 use todo_tool::titles::AsWritten;
 use todo_tool::{
-  ENTRIES, ListArgs, Reader, SHOWN_CHARS, SHOWN_NOTE_CHARS, ShowArgs, answered, characters, cut,
-  folded_line, is_final, item_line, note_line, states, texts_lines,
+  Asked, ENTRIES, ListArgs, Reader, Reading, SHOWN_CHARS, SHOWN_NOTE_CHARS, ShowArgs, answered, characters,
+  cut, folded_line, is_final, item_line, note_line, reading_lines, reading_text, show, stamp, states,
+  texts_lines,
 };
+use tool_call::{Handed, Service, Session};
 
 fn manifest() -> toml::Table {
   let text = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("tool.toml")).unwrap();
@@ -292,4 +297,278 @@ fn only_a_call_that_asks_for_the_whole_reading_gets_it() {
 
   assert_eq!(schema["properties"]["full"]["type"], "boolean", "the entry offers the whole reading");
   assert_eq!(schema["required"], json!(["item"]), "and it is never required");
+}
+
+/// One item with its facts, a conversation of two, its background and goal, a hold, and each gathered list with a
+/// kept entry and one folded away.
+fn shown_item() -> Value {
+  json!({
+    "id": 7,
+    "state": "open",
+    "title": "Repair the queue",
+    "queueName": "todo",
+    "requesterName": "owner",
+    "assigneeName": "bmo-job",
+    "scope": "42",
+    "conversation": [
+      { "messageId": 41, "speakerName": "qa-admin", "at": 1000, "text": "the ask, said\nover two lines" },
+      { "speakerName": "lead", "at": 2000, "text": "one more condition" }
+    ],
+    "background": "what stands around it",
+    "goal": "what it is to reach",
+    "hold": { "reason": "waiting on the move", "waitsFor": [ { "item": 5, "until": "done", "outcome": "waiting" } ] }
+  })
+}
+
+fn a_reading() -> Reading {
+  Reading {
+    item: shown_item(),
+    id: 7,
+    title: "Repair the queue".to_owned(),
+    state: "open".to_owned(),
+    notes: vec![
+      json!({ "id": 10, "actorName": "tester", "text": "first note" }),
+      json!({ "id": 11, "actorName": "lead", "text": "second note" }),
+    ],
+    folded_notes: vec![json!({ "id": 9 })],
+    questions: vec![
+      Asked {
+        value: json!({ "id": 20, "state": "answered", "text": "which road?" }),
+        answer: Some("the left one".to_owned()),
+      },
+      Asked {
+        value: json!({ "id": 21, "state": "open", "text": "is it ready?" }),
+        answer: None,
+      },
+    ],
+    folded_questions: vec![json!({ "id": 19 })],
+    reports: vec![
+      json!({ "id": 30, "actorName": "job-1", "kind": "held", "body": "a held report" }),
+      json!({ "id": 31, "actorName": "job-1", "kind": "final", "body": "the final report" }),
+    ],
+    folded_reports: vec![json!({ "id": 29 })],
+  }
+}
+
+// A conversation instant read in no offset, so the reading's dates are the same wherever the test runs.
+fn utc(at_ms: i64) -> String {
+  stamp(at_ms, FixedOffset::east_opt(0).unwrap())
+}
+
+#[test]
+fn the_show_schema_offers_json_and_neither_show_entry_declares_an_output() {
+  let dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+  let schema: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("todo_show.json")).unwrap())
+    .expect("the schema");
+
+  assert_eq!(schema["properties"]["json"]["type"], "boolean", "the entry offers the JSON shape");
+  assert_eq!(schema["required"], json!(["item"]), "and asks only for the item");
+
+  for entry in manifest()["entry"].as_array().unwrap() {
+    if entry["name"].as_str() == Some("todo_show") {
+      assert!(
+        entry.get("output").is_none(),
+        "a reading that answers as text declares no output schema"
+      );
+    }
+  }
+}
+
+#[test]
+fn only_a_call_that_asks_for_json_gets_the_object() {
+  let plain: ShowArgs = serde_json::from_value(json!({ "item": "7" })).expect("the item alone reads");
+  let object: ShowArgs =
+    serde_json::from_value(json!({ "item": "7", "json": true })).expect("the item as JSON reads");
+
+  assert!(!plain.json, "the default reads as a person reads it");
+  assert!(object.json);
+}
+
+/// The JSON shape is the lines the reading has always answered, to the letter.
+#[test]
+fn the_json_reading_is_the_lines_it_has_always_been() {
+  assert_eq!(
+    reading_lines(&a_reading()),
+    [
+      "#7 Repair the queue [open]",
+      "queueName: todo · requesterName: owner · assigneeName: bmo-job · scope: 42",
+      "held: waiting on the move",
+      "waits for: #5 done (waiting)",
+      "",
+      "Conversation",
+      "- #41 qa-admin 1000: the ask, said over two lines",
+      "- lead 2000: one more condition",
+      "",
+      "Background",
+      "what stands around it",
+      "",
+      "Goal",
+      "what it is to reach",
+      "",
+      "Notes",
+      "(1 older notes folded: 9)",
+      "- tester (note 10): first note",
+      "- lead (note 11): second note",
+      "",
+      "Questions",
+      "(1 older questions folded: 19)",
+      "- #20 [answered] which road? → the left one",
+      "- #21 [open] is it ready?",
+      "",
+      "Reports",
+      "(1 older reports folded: 29)",
+      "- job-1 (held): a held report",
+      "- job-1 (final): the final report",
+      "",
+      "(3 entries of this item folded away; every final report and every question still waiting on its answer stands, and \"full\": true answers every one)",
+    ]
+  );
+}
+
+/// The reading as a person reads it carries every entry the JSON one does, the facts under names they read and the
+/// conversation times as dates.
+#[test]
+fn the_readable_reading_carries_every_entry_the_json_one_does() {
+  let reading = a_reading();
+  let text = reading_text(&reading, &utc);
+  let lines = reading_lines(&reading).join("\n");
+
+  for needed in [
+    "#7 Repair the queue [open]",
+    "Queue: todo",
+    "Requester: owner",
+    "Assignee: bmo-job",
+    "Room: 42",
+    "held: waiting on the move",
+    "waits for: #5 done (waiting)",
+    "Conversation",
+    "qa-admin",
+    "the ask, said",
+    "over two lines",
+    "one more condition",
+    "Background",
+    "what stands around it",
+    "Goal",
+    "what it is to reach",
+    "Note 10 · tester",
+    "first note",
+    "Note 11 · lead",
+    "second note",
+    "(1 older notes folded: 9)",
+    "Question #20 [answered]",
+    "which road?",
+    "→ the left one",
+    "Question #21 [open]",
+    "is it ready?",
+    "(1 older questions folded: 19)",
+    "Report 30 · job-1 · held",
+    "a held report",
+    "Report 31 · job-1 · final",
+    "the final report",
+    "(1 older reports folded: 29)",
+    "(3 entries of this item folded away",
+    "\"full\": true answers every one",
+    "\"json\": true answers as JSON",
+  ] {
+    assert!(text.contains(needed), "the reading as text leaves out {needed:?}:\n{text}");
+  }
+
+  assert!(
+    !text.contains("queueName:"),
+    "the facts read under names a person reads, not their field names"
+  );
+  assert!(!text.contains("1000:"), "a conversation time is no bare epoch");
+  assert!(
+    text.contains("1970-01-01 00:00:01+00:00"),
+    "the conversation time names its date and offset"
+  );
+
+  for note in &reading.notes {
+    let words = note["text"].as_str().unwrap();
+    assert!(lines.contains(words) && text.contains(words), "note {words:?} stands in both shapes");
+  }
+  for report in &reading.reports {
+    let body = report["body"].as_str().unwrap();
+    assert!(lines.contains(body) && text.contains(body), "report {body:?} stands in both shapes");
+  }
+  for asked in &reading.questions {
+    let words = asked.value["text"].as_str().unwrap();
+    assert!(
+      lines.contains(words) && text.contains(words),
+      "question {words:?} stands in both shapes"
+    );
+  }
+}
+
+/// A kept text past the bound is cut the same way in both shapes, and says how much it left out.
+#[test]
+fn a_long_note_is_cut_the_same_in_both_shapes() {
+  let mut reading = a_reading();
+  reading.folded_notes.clear();
+  reading.notes = vec![json!({ "id": 10, "actorName": "tester", "text": "n".repeat(SHOWN_CHARS + 25) })];
+  let suffix = "(25 more characters not shown)";
+
+  assert!(reading_lines(&reading).iter().any(|line| line.ends_with(suffix)), "the JSON cuts it");
+  assert!(reading_text(&reading, &utc).contains(suffix), "the text cuts it the same way");
+}
+
+// The job service answered by a stand-in: one item, and no notes, questions or reports.
+async fn job(item: Value) -> Service {
+  let app = Router::new()
+    .route(
+      "/items/{id}",
+      get(move || {
+        let item = item.clone();
+
+        async move { Json(item) }
+      }),
+    )
+    .route("/items/{id}/notes", get(|| async { Json(json!({ "items": [], "more": false })) }))
+    .route("/items/{id}/reports", get(|| async { Json(json!({ "items": [], "more": false })) }))
+    .route("/questions", get(|| async { Json(json!({ "items": [] })) }));
+  let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+  let url = format!("http://{}", listener.local_addr().unwrap());
+
+  tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+  Service::new(url, "test-token")
+}
+
+fn handed(arguments: Value) -> Handed {
+  Handed {
+    protocol: tool_call::PROTOCOL,
+    kind: "call".to_owned(),
+    entry: "bmo/todo_show".to_owned(),
+    arguments,
+    session: Session {
+      holder_name: "a-supervisor".to_owned(),
+      ..Session::default()
+    },
+    callback: None,
+  }
+}
+
+#[tokio::test]
+async fn the_reading_answers_as_text_alone_and_as_the_object_only_when_asked() {
+  let item =
+    json!({ "id": 7, "state": "open", "title": "Repair the queue", "goal": "what it is to reach" });
+  let service = job(item).await;
+
+  let plain = serde_json::to_value(
+    show(&service, &json!({ "item": "7" }), &handed(json!({ "item": "7" })), Reader::Chat).await,
+  )
+  .unwrap();
+  assert!(plain.get("structuredContent").is_none(), "the default carries no object: {plain}");
+  let said = plain["content"][0]["text"].as_str().unwrap();
+  assert!(said.contains("#7 Repair the queue [open]"), "the item stands: {said}");
+  assert!(said.contains("Goal"), "and so its own words: {said}");
+
+  let asked = json!({ "item": "7", "json": true });
+  let object =
+    serde_json::to_value(show(&service, &asked, &handed(asked.clone()), Reader::Chat).await).unwrap();
+  assert_eq!(
+    object["structuredContent"]["lines"].as_array().unwrap()[0],
+    "#7 Repair the queue [open]",
+    "asked for, the reading answers as the object of lines"
+  );
 }

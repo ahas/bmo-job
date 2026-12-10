@@ -7,6 +7,7 @@
 pub mod operate;
 pub mod titles;
 
+use chrono::{FixedOffset, Local, TimeZone};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -71,6 +72,9 @@ pub struct ShowArgs {
   /// them away and says how many it folded.
   #[serde(default)]
   pub full: bool,
+  /// The reading answered as the JSON object of lines it has always been; with none it answers as a person reads it.
+  #[serde(default)]
+  pub json: bool,
 }
 
 /// A row filed out of the conversation.
@@ -268,7 +272,49 @@ async fn list(service: &Service, arguments: &Value, handed: &Handed, reader: Rea
   }
 }
 
-async fn show(service: &Service, arguments: &Value, handed: &Handed, reader: Reader) -> Answer {
+/// The item's facts, each with the name a person reads it under.
+const FACTS: [(&str, &str); 4] = [
+  ("queueName", "Queue"),
+  ("requesterName", "Requester"),
+  ("assigneeName", "Assignee"),
+  ("scope", "Room"),
+];
+
+/// One question as the reading carries it: the row the service answered, and the answer it was settled by where a
+/// reply settled it.
+#[derive(Debug, Clone)]
+pub struct Asked {
+  pub value: Value,
+  pub answer: Option<String>,
+}
+
+/// Everything one reading of an item holds: the item, its title shown and its state, and each of the three lists it
+/// gathered split once into what the reading keeps and what it folds away. Both shapes are built from this, so they
+/// carry the same entries, the same budget and the same folding.
+#[derive(Debug, Clone)]
+pub struct Reading {
+  pub item: Value,
+  pub id: i64,
+  pub title: String,
+  pub state: String,
+  pub notes: Vec<Value>,
+  pub folded_notes: Vec<Value>,
+  pub questions: Vec<Asked>,
+  pub folded_questions: Vec<Value>,
+  pub reports: Vec<Value>,
+  pub folded_reports: Vec<Value>,
+}
+
+impl Reading {
+  /// How many entries of the item the reading folded away across the three lists.
+  pub fn folded(&self) -> usize {
+    self.folded_notes.len() + self.folded_questions.len() + self.folded_reports.len()
+  }
+}
+
+/// The reading of one item, in either of its two shapes: as a person reads it by default, and as the JSON object of
+/// lines it has always been when the call asks for `json`.
+pub async fn show(service: &Service, arguments: &Value, handed: &Handed, reader: Reader) -> Answer {
   let args: ShowArgs = match serde_json::from_value(arguments.clone()) {
     Ok(args) => args,
     Err(why) => return Answer::refusal(format!("todo_show: {why}")),
@@ -279,90 +325,129 @@ async fn show(service: &Service, arguments: &Value, handed: &Handed, reader: Rea
   };
   let id = item.get("id").and_then(Value::as_i64).unwrap_or(0);
   let titles = reader.titles(handed, &[&item]).await;
-  let mut lines = vec![format!(
-    "#{id} {} [{}]",
-    titles.shown(&text(&item, "title").unwrap_or_default()),
-    text(&item, "state").unwrap_or_default()
-  )];
+  let title = titles.shown(&text(&item, "title").unwrap_or_default());
+  let state = text(&item, "state").unwrap_or_default();
+  let reading = read(service, &item, id, title, state, args.full).await;
+
+  if args.json {
+    Answer::lines(reading_lines(&reading))
+  } else {
+    Answer::text(reading_text(&reading, &stamp_local))
+  }
+}
+
+/// The item, its own words and the three lists it gathered, read once and folded once. What the item gathered is
+/// answered from the newest back, whole, until the list's characters are spent; what the budget does not reach is
+/// folded away and named there. The item's own texts are answered whole, and what the reading folds never touches a
+/// final report or a question still waiting on its answer.
+async fn read(
+  service: &Service,
+  item: &Value,
+  id: i64,
+  title: String,
+  state: String,
+  full: bool,
+) -> Reading {
+  let notes = every(service, &format!("/items/{id}/notes")).await;
+  let (kept_notes, folded_notes) =
+    answered(&notes, SHOWN_NOTE_CHARS, |note| characters(note, "text"), |_| false, full);
+
+  let questions =
+    match tool_call::get(service, "/questions", &[("itemId", id.to_string()), ("limit", MOST.to_owned())])
+      .await
+    {
+      Ok(page) => page.get("items").and_then(Value::as_array).cloned().unwrap_or_default(),
+      Err(_) => Vec::new(),
+    };
+  // A question still waiting on its answer is answered whenever it was asked.
+  let (kept_questions, folded_questions) = answered(
+    &questions,
+    SHOWN_QUESTION_CHARS,
+    |question| characters(question, "text"),
+    |question| matches!(text(question, "state").as_deref(), Some("open") | Some("paused")),
+    full,
+  );
+  let mut asked = Vec::new();
+  for question in kept_questions {
+    asked.push(Asked {
+      value: question.clone(),
+      answer: settling_answer(service, question).await,
+    });
+  }
+
+  let reports = every(service, &format!("/items/{id}/reports")).await;
+  // The job's ending is what a reader of the item comes for: its final report is never folded away, and never cut.
+  let (kept_reports, folded_reports) =
+    answered(&reports, SHOWN_REPORT_CHARS, |report| characters(report, "body"), is_final, full);
+
+  Reading {
+    item: item.clone(),
+    id,
+    title,
+    state,
+    notes: owned(kept_notes),
+    folded_notes: owned(folded_notes),
+    questions: asked,
+    folded_questions: owned(folded_questions),
+    reports: owned(kept_reports),
+    folded_reports: owned(folded_reports),
+  }
+}
+
+fn owned(members: Vec<&Value>) -> Vec<Value> {
+  members.into_iter().cloned().collect()
+}
+
+fn refs(members: &[Value]) -> Vec<&Value> {
+  members.iter().collect()
+}
+
+/// The reading as one line each, the object `reading.json` declares: the header, the facts under their field names,
+/// the holds, the item's own texts, then each gathered list with its fold line.
+pub fn reading_lines(reading: &Reading) -> Vec<String> {
+  let mut lines = vec![format!("#{} {} [{}]", reading.id, reading.title, reading.state)];
+
   let mut facts = Vec::new();
-  for key in ["queueName", "requesterName", "assigneeName", "scope"] {
-    if let Some(value) = text(&item, key) {
+  for (key, _) in FACTS {
+    if let Some(value) = text(&reading.item, key) {
       facts.push(format!("{key}: {value}"));
     }
   }
   if !facts.is_empty() {
     lines.push(facts.join(" · "));
   }
-  lines.extend(tool_call::item_changes::hold_lines(&item));
+  lines.extend(tool_call::item_changes::hold_lines(&reading.item));
   // The item's own words come first, whole, before anything it gathered.
-  lines.extend(texts_lines(&item));
+  lines.extend(texts_lines(&reading.item));
 
-  // What the item gathered is answered from the newest back, whole, until the list's characters are spent; what the
-  // budget does not reach is folded away and named there. The item's own three texts are answered whole above, and
-  // what the reading folds never touches a final report or a question still waiting on its answer.
-  let mut folded = 0;
-
-  let notes = every(service, &format!("/items/{id}/notes")).await;
-  if !notes.is_empty() {
-    let (kept, left) =
-      answered(&notes, SHOWN_NOTE_CHARS, |note| characters(note, "text"), |_| false, args.full);
-
+  if !reading.notes.is_empty() {
     lines.push(String::new());
     lines.push("Notes".to_owned());
-    lines.extend(folded_line("notes", &left));
-    folded += left.len();
-    for note in kept {
-      lines.push(note_line(note, !left.is_empty()));
+    lines.extend(folded_line("notes", &refs(&reading.folded_notes)));
+    for note in &reading.notes {
+      lines.push(note_line(note, !reading.folded_notes.is_empty()));
     }
   }
 
-  let questions =
-    tool_call::get(service, "/questions", &[("itemId", id.to_string()), ("limit", MOST.to_owned())]).await;
-  if let Ok(page) = questions
-    && let Some(items) = page.get("items").and_then(Value::as_array)
-    && !items.is_empty()
-  {
-    // A question still waiting on its answer is answered whenever it was asked.
-    let (kept, left) = answered(
-      items,
-      SHOWN_QUESTION_CHARS,
-      |question| characters(question, "text"),
-      |question| matches!(text(question, "state").as_deref(), Some("open") | Some("paused")),
-      args.full,
-    );
-
+  if !reading.questions.is_empty() {
     lines.push(String::new());
     lines.push("Questions".to_owned());
-    lines.extend(folded_line("questions", &left));
-    folded += left.len();
-    for question in kept {
-      lines.push(question_line(service, question).await);
+    lines.extend(folded_line("questions", &refs(&reading.folded_questions)));
+    for question in &reading.questions {
+      lines.push(question_line(question));
     }
   }
 
-  let reports = every(service, &format!("/items/{id}/reports")).await;
-  if !reports.is_empty() {
-    // The job's ending is what a reader of the item comes for: its final report is never folded away, and never cut.
-    let (kept, left) =
-      answered(&reports, SHOWN_REPORT_CHARS, |report| characters(report, "body"), is_final, args.full);
-
+  if !reading.reports.is_empty() {
     lines.push(String::new());
     lines.push("Reports".to_owned());
-    lines.extend(folded_line("reports", &left));
-    folded += left.len();
-    for report in kept {
-      let whole = !left.is_empty() || is_final(report);
-      let body = text(report, "body").unwrap_or_default();
-
-      lines.push(format!(
-        "- {} ({}): {}",
-        text(report, "actorName").unwrap_or_default(),
-        text(report, "kind").unwrap_or_default(),
-        if whole { body } else { cut(&body) }
-      ));
+    lines.extend(folded_line("reports", &refs(&reading.folded_reports)));
+    for report in &reading.reports {
+      lines.push(report_line(report, !reading.folded_reports.is_empty() || is_final(report)));
     }
   }
 
+  let folded = reading.folded();
   if folded > 0 {
     lines.push(String::new());
     lines.push(format!(
@@ -370,7 +455,187 @@ async fn show(service: &Service, arguments: &Value, handed: &Handed, reader: Rea
     ));
   }
 
-  Answer::lines(lines)
+  lines
+}
+
+/// The reading as a person reads it: the facts under names they read, the conversation and each gathered entry under
+/// a head line with its words whole below them, the sections apart, and the fold said in full with both ways back.
+pub fn reading_text(reading: &Reading, format_at: &dyn Fn(i64) -> String) -> String {
+  let mut lines = vec![format!("#{} {} [{}]", reading.id, reading.title, reading.state)];
+
+  let mut facts = Vec::new();
+  for (key, label) in FACTS {
+    if let Some(value) = text(&reading.item, key) {
+      facts.push(format!("{label}: {value}"));
+    }
+  }
+  if !facts.is_empty() {
+    lines.push(facts.join(" · "));
+  }
+  lines.extend(tool_call::item_changes::hold_lines(&reading.item));
+
+  let conversation =
+    reading.item.get("conversation").and_then(Value::as_array).cloned().unwrap_or_default();
+  if !conversation.is_empty() {
+    lines.push(String::new());
+    lines.push("Conversation".to_owned());
+
+    for entry in &conversation {
+      let message = entry
+        .get("messageId")
+        .and_then(Value::as_i64)
+        .map(|id| format!("#{id} "))
+        .unwrap_or_default();
+      let at = entry.get("at").and_then(Value::as_i64).unwrap_or_default();
+      lines.push(format!(
+        "- {message}{} {}",
+        text(entry, "speakerName").unwrap_or_default(),
+        format_at(at)
+      ));
+      lines.push(text(entry, "text").unwrap_or_default());
+    }
+  }
+
+  for (heading, key) in [("Background", "background"), ("Goal", "goal"), ("Brief", "brief")] {
+    if let Some(words) = text(&reading.item, key) {
+      lines.push(String::new());
+      lines.push(heading.to_owned());
+      lines.push(words);
+    }
+  }
+
+  if !reading.notes.is_empty() {
+    lines.push(String::new());
+    lines.push("Notes".to_owned());
+    lines.extend(folded_line("notes", &refs(&reading.folded_notes)));
+    let whole = !reading.folded_notes.is_empty();
+
+    for note in &reading.notes {
+      lines.push(format!(
+        "- Note {} · {}",
+        note.get("id").and_then(Value::as_i64).unwrap_or(0),
+        text(note, "actorName").unwrap_or_default()
+      ));
+      lines.push(body(note, "text", whole));
+    }
+  }
+
+  if !reading.questions.is_empty() {
+    lines.push(String::new());
+    lines.push("Questions".to_owned());
+    lines.extend(folded_line("questions", &refs(&reading.folded_questions)));
+
+    for question in &reading.questions {
+      lines.push(format!(
+        "- Question #{} [{}]",
+        question.value.get("id").and_then(Value::as_i64).unwrap_or(0),
+        text(&question.value, "state").unwrap_or_default()
+      ));
+      lines.push(text(&question.value, "text").unwrap_or_default());
+
+      if let Some(answer) = &question.answer {
+        lines.push(format!("→ {answer}"));
+      }
+    }
+  }
+
+  if !reading.reports.is_empty() {
+    lines.push(String::new());
+    lines.push("Reports".to_owned());
+    lines.extend(folded_line("reports", &refs(&reading.folded_reports)));
+    let folded = !reading.folded_reports.is_empty();
+
+    for report in &reading.reports {
+      lines.push(format!(
+        "- Report {} · {} · {}",
+        report.get("id").and_then(Value::as_i64).unwrap_or(0),
+        text(report, "actorName").unwrap_or_default(),
+        text(report, "kind").unwrap_or_default()
+      ));
+      lines.push(body(report, "body", folded || is_final(report)));
+    }
+  }
+
+  let folded = reading.folded();
+  if folded > 0 {
+    lines.push(String::new());
+    lines.push(format!(
+      "({folded} entries of this item folded away; every final report and every question still waiting on its answer stands, \"full\": true answers every one, and \"json\": true answers as JSON)"
+    ));
+  }
+
+  lines.join("\n")
+}
+
+// One entry's words under a key, whole where the reading folds anything and cut as `cut` cuts them where it answers
+// everything: the same words both shapes answer.
+fn body(entry: &Value, key: &str, whole: bool) -> String {
+  let words = text(entry, key).unwrap_or_default();
+
+  if whole { words } else { cut(&words) }
+}
+
+// One report as a reading shows it: its writer, its kind and its words.
+fn report_line(report: &Value, whole: bool) -> String {
+  format!(
+    "- {} ({}): {}",
+    text(report, "actorName").unwrap_or_default(),
+    text(report, "kind").unwrap_or_default(),
+    body(report, "body", whole)
+  )
+}
+
+// One question of an item as a line: its number, its state, its words and, where a reply settled it, that answer.
+fn question_line(question: &Asked) -> String {
+  let id = question.value.get("id").and_then(Value::as_i64).unwrap_or(0);
+  let mut line = format!(
+    "- #{id} [{}] {}",
+    text(&question.value, "state").unwrap_or_default(),
+    text(&question.value, "text").unwrap_or_default()
+  );
+
+  if let Some(answer) = &question.answer {
+    line.push_str(&format!(" → {answer}"));
+  }
+
+  line
+}
+
+// The answer a question was settled by: the choice or words of the reply that settles it, where the question is
+// answered and such a reply stands; none otherwise.
+async fn settling_answer(service: &Service, question: &Value) -> Option<String> {
+  if text(question, "state").as_deref() != Some("answered") {
+    return None;
+  }
+  let id = question.get("id").and_then(Value::as_i64)?;
+  let page = tool_call::get(service, &format!("/questions/{id}/replies"), &[("limit", MOST.to_owned())])
+    .await
+    .ok()?;
+  let settling = page
+    .get("items")
+    .and_then(Value::as_array)?
+    .iter()
+    .find(|reply| reply.get("settles") == Some(&Value::Bool(true)))?;
+
+  Some(text(settling, "choice").or_else(|| text(settling, "text")).unwrap_or_default())
+}
+
+/// One instant as a person reads it: the date and the time of day, with the offset from UTC named.
+pub fn stamp(at_ms: i64, offset: FixedOffset) -> String {
+  offset
+    .timestamp_millis_opt(at_ms)
+    .single()
+    .map(|at| at.format("%Y-%m-%d %H:%M:%S%:z").to_string())
+    .unwrap_or_else(|| at_ms.to_string())
+}
+
+// One instant in the machine's own time zone, the offset named.
+fn stamp_local(at_ms: i64) -> String {
+  Local
+    .timestamp_millis_opt(at_ms)
+    .single()
+    .map(|at| at.format("%Y-%m-%d %H:%M:%S%:z").to_string())
+    .unwrap_or_else(|| at_ms.to_string())
 }
 
 /// One note as a reading shows it: its writer, its number, the one `bmo/todo_note_remove` names it by, and its
@@ -581,28 +846,6 @@ pub fn cut(text: &str) -> String {
   let kept: String = text.chars().take(SHOWN_CHARS).collect();
 
   format!("{kept} … ({} more characters not shown)", count - SHOWN_CHARS)
-}
-
-// One question of an item as a line: its number, its state, its words and, where a reply settled it, that answer.
-async fn question_line(service: &Service, question: &Value) -> String {
-  let id = question.get("id").and_then(Value::as_i64).unwrap_or(0);
-  let state = text(question, "state").unwrap_or_default();
-  let mut line = format!("- #{id} [{state}] {}", text(question, "text").unwrap_or_default());
-
-  if state == "answered"
-    && let Ok(page) =
-      tool_call::get(service, &format!("/questions/{id}/replies"), &[("limit", MOST.to_owned())]).await
-    && let Some(settling) = page
-      .get("items")
-      .and_then(Value::as_array)
-      .and_then(|replies| replies.iter().find(|reply| reply.get("settles") == Some(&Value::Bool(true))))
-  {
-    let answer = text(settling, "choice").or_else(|| text(settling, "text")).unwrap_or_default();
-
-    line.push_str(&format!(" → {answer}"));
-  }
-
-  line
 }
 
 /// The labels a filed row carries: the model where one is named, and the account the session acts for where it acts
