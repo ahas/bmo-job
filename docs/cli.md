@@ -407,18 +407,12 @@ and their language; neither the service nor the verb ever puts it there as the j
   voice otherwise, so in a room several supervisors answer the question is told by the one that ordered the work,
   and an item no supervisor filed — raised on the console, or raised before its filer was labelled — is told by the
   room's own.
-- **What a turn carries.** An order carries the notice's kind and number, the item's number and title, and the data
-  it is about: the question, its options numbered with the recommended one marked or the word that it is open, and
-  why it is asked; or the job's words in a talk, with the question's words and options again where the talk changed
-  it. An order for the supervisor also carries its judgement, so the supervisor needs no other document to answer
-  it: which questions are the supervisor's to settle and how (a node command, a deployment the job waits on, a
-  look-up, a choice the work or the owner's standing word settles: done, then settled with what was done), which
-  are the owner's and how they are put to them (two to four choices, a recommendation that is one of them word for
-  word and carries the work forward, no wait of its own, and one line to them in their chat), that an unclear question
-  is talked on, that the
-  question wait runs from the moment the order arrived and nothing lengthens it, and that every turn taking it ends
-  with the question settled, talked on or put to the owner; each beside the tool that does it (docs/api.md, 「The
-  tools」). Its words are a constant of the verb.
+- **What a turn carries.** An order is one line: the question's number, the item's number, the job that asks and, for
+  the supervisor, what is left of its question wait, or that it is past due; for a question the supervisor put to the
+  owner, that it awaits the owner. A wake adds the count of the wake, and a job's answer in a talk adds that it
+  replied, and that it put the question again with other choices where it did. What the question says, its choices,
+  the recommendation and why, is read with the tools (docs/api.md, 「The tools」), and the job's words in a talk are
+  read as the replies; how the supervisor handles the question stands in its own instructions, never in the line.
 - **While the supervisor holds it,** the question's due time is the service's question wait from the moment the
   supervisor was given it, and no word the supervisor says stops it; the supervisor's notice is read through the
   receiver's `GET /instructions/{id}` as the verb waits. The receiver keeps a notice with no expiry and holds it
@@ -434,7 +428,7 @@ and their language; neither the service nor the verb ever puts it there as the j
     it or put it to the owner.
 
   The verb then rests, and where the supervisor still has not taken it up it hands the question to the room's
-  supervisor anew as `question-for-supervisor`, with the count of the wake, and watches that notice as the first.
+  supervisor anew as `question-for-supervisor`, with the count of the wake at the line's end, and watches that notice as the first.
   The first rest is a minute, or the milliseconds the run's `BMO_JOB_ASK_WAKE_MS` names, and each rest after it is
   twice the one before. Past the sixth wake it wakes nobody: it says so on the standard error once and waits on the
   question as it stands. A question the supervisor has put to the owner wakes the supervisor no more.
@@ -459,7 +453,7 @@ and their language; neither the service nor the verb ever puts it there as the j
   no notice to watch, since the supervisor took it itself.
 - **A restart is no answer.** Every call the verb makes, reading the item's questions and the answer one was
   settled with, reading the item and the items it was raised from, reading the asker's private room, opening the
-  question, reading the item's title, handing the order or the talk over, reading the order, keeping the job's
+  question, handing the order or the talk over, reading the order, keeping the job's
   words and where it heard through, closing the question, and every read while it waits, is made again while the
   service or the receiver does not answer: nothing at its address, a connection cut, or a 5xx. It is made again
   after a quarter of a second at first and every five seconds at most. The run told to stop ends it as above.

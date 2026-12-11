@@ -10,7 +10,7 @@
 
 use std::future::Future;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use bmo_job_client::{
   ClientFailure, Item, JobClient, NewQuestion, NewReply, Page, Question, QuestionAddressee, QuestionChange,
@@ -391,56 +391,6 @@ fn recommendation(options: &[String], recommend: i64, why: &str) -> Option<Quest
   })
 }
 
-// The short marker a turn opens on: the notice it names, and its number. What to do with a notice stands in the
-// receiving session's own instructions, never in the turn.
-fn notice(kind: &str, id: i64) -> String {
-  format!("{kind} #{id}")
-}
-
-// The item a turn is about: its number and, where it could be read, its title.
-fn item_line(item: i64, title: Option<&str>) -> String {
-  match (item > 0, title) {
-    (true, Some(title)) => format!("item #{item}: {title}"),
-    (true, None) => format!("item #{item}"),
-    (false, _) => "item: none".to_owned(),
-  }
-}
-
-// The question as data: its words, its options numbered as the owner answers them, and why it is asked.
-fn question_data(text: &str, options: &[String], recommend: i64, why: &str) -> String {
-  let lines: Vec<String> = options
-    .iter()
-    .enumerate()
-    .map(|(at, option)| {
-      let mark = if i64::try_from(at + 1) == Ok(recommend) { " (recommended)" } else { "" };
-
-      format!("{}. {option}{mark}", at + 1)
-    })
-    .collect();
-
-  format!("{text}\n\n{}\n\nwhy: {why}", lines.join("\n"))
-}
-
-// The judgement a supervisor's order carries beside the tools that settle the question, talk on it and put it to the
-// owner (docs/cli.md, 「What a turn carries」; docs/api.md, 「The tools」).
-const SUPERVISOR_TOOLS: &str = "You have the question wait, a minute, from the moment this reached you; nothing you \
-  write lengthens it. Once it passes you are told so and have one more wait; past that the job's recommendation \
-  settles it. It never goes to the owner as the job wrote it: only you put it to them. End this turn with the \
-  question settled, talked on or put to the owner.\n\
-- Yours to settle: a command on a node, a deployment the job's work waits on, a look-up or a read within your \
-  reach, or a choice the work, your memory or the owner's standing word already settles. Do it, then job_reply with \
-  settles true, its text what you did and what came of it, in English. Work longer than the minute: settle with what \
-  you started and that its outcome comes to the item. A refusal of your own tool is an answer: settle with it.\n\
-- The owner's: hard to undo, their own taste, money, an account or a credential no saved secret covers, a risk \
-  to what they hold, or anything their standing word does not cover. job_question_change with addressee person, in \
-  their language and your own words, never the job's text passed on: what is going on, why it needs their decision \
-  now and what each choice does, written as if they know nothing of the work, with two to four choices between \
-  which they must decide, and a recommendation that is one of the choices word for word: the one the work needs \
-  done, never the cautious one that holds it back; no waitMs. Then tell them in one line in their own chat that a \
-  question waits for them.\n\
-- Unclear what is asked, or whose it is: job_reply with settles false asking the job, and judge again when it \
-  answers.";
-
 // The kind of order a question is handed to the room's supervisor under: one it holds itself, or one put to the
 // owner that it puts before them.
 fn order_kind(addressee: QuestionAddressee) -> &'static str {
@@ -450,26 +400,75 @@ fn order_kind(addressee: QuestionAddressee) -> &'static str {
   }
 }
 
-// The question as the room's supervisor is handed it: the notice, the item it is about and the question's data,
-// and for one it holds itself the tools that answer it.
-fn question_order(
-  item: i64,
-  title: Option<&str>,
-  question: &Question,
-  recommend: i64,
-  why: &str,
-) -> String {
-  let tools = match question.addressee {
-    QuestionAddressee::Supervisor => format!("\n\n{SUPERVISOR_TOOLS}"),
-    QuestionAddressee::Person => String::new(),
-  };
+/// What a line handed to the room's supervisor tells of its question besides who asks and about what.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Line {
+  /// The question put to the supervisor that holds it, or to the owner it is put to.
+  Asked,
+  /// The question handed to the supervisor anew: the wake it is, of the most there are.
+  Woken(u32),
+  /// The job's answer in a talk; `changed` where it put the question again with other choices.
+  Replied { changed: bool },
+}
 
-  format!(
-    "{}\n{}\n\n{}{tools}",
-    notice(order_kind(question.addressee), question.id),
-    item_line(item, title),
-    question_data(&question.text, &question.choices, recommend, why),
-  )
+/// The one line a question is handed to the room's supervisor in: its number, the item it is about, the job that
+/// asks it and, where it matters, how long the supervisor has to settle it. What the question says is read with the
+/// tools; what to do with the line stands in the receiving session's own instructions.
+pub fn order_line(question: &Question, item: i64, now: i64, line: Line) -> String {
+  let mut words = format!("#{}", question.id);
+
+  if item > 0 {
+    words.push_str(&format!(" on #{item}"));
+  }
+
+  words.push_str(&format!(" from {}", question.asker_name));
+
+  if let Line::Replied { changed } = line {
+    words.push_str(" replied");
+
+    if changed {
+      words.push_str(", choices changed");
+    }
+  }
+
+  if let Some(held) = holding(question, now) {
+    words.push_str(&format!(", {held}"));
+  }
+
+  if let Line::Woken(wakes) = line {
+    words.push_str(&format!(", woken {wakes} of {MOST_WAKES}"));
+  }
+
+  words
+}
+
+// Who holds the question and, for the supervisor, what is left of its time: the minutes rounded up, and the hours
+// once the minutes reach an hour; nothing where the supervisor's time has no end.
+fn holding(question: &Question, now: i64) -> Option<String> {
+  match question.addressee {
+    QuestionAddressee::Person => Some("awaits the owner".to_owned()),
+    QuestionAddressee::Supervisor => question.due_at.map(|due| {
+      let left = due - now;
+
+      if left <= 0 {
+        return "past due".to_owned();
+      }
+
+      let minutes = (left + 59_999) / 60_000;
+
+      match minutes >= 60 {
+        true => format!("{}h to settle", (left + 3_599_999) / 3_600_000),
+        false => format!("{minutes}m to settle"),
+      }
+    }),
+  }
+}
+
+// The time on this machine in epoch milliseconds, as the service's due times are.
+fn wall_now() -> i64 {
+  let since = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+
+  i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
 }
 
 // Who answers a question as the job is told of it.
@@ -478,14 +477,6 @@ fn answerer(addressee: QuestionAddressee) -> &'static str {
     QuestionAddressee::Supervisor => "supervisor",
     QuestionAddressee::Person => "owner",
   }
-}
-
-// The job's answer in a talk, as the room's supervisor is handed it: the notice, the item and the words, with the
-// question's data again where the talk changed it.
-fn talk_order(item: i64, title: Option<&str>, id: i64, say: &str, put_again: Option<String>) -> String {
-  let again = put_again.map_or_else(String::new, |data| format!("\n\nquestion now stands as:\n{data}"));
-
-  format!("{}\n{}\n\n{say}{again}", notice("question-talk", id), item_line(item, title))
 }
 
 // The voice a reply was given in, as the job is told of it.
@@ -661,19 +652,6 @@ async fn stood(
     Err(Halt::Stopped) => {
       Err(format!("ask: the run was told to stop before question #{id}'s settled answer was read"))
     }
-  }
-}
-
-// The item's title, read again while the service gives no answer; none where it answers otherwise.
-async fn title_of(
-  client: &JobClient,
-  item: i64,
-  stop: std::pin::Pin<&mut impl Future<Output = ()>>,
-) -> Result<Option<String>, ()> {
-  match until_answered("ask", stop, || client.item(item)).await {
-    Ok(item) => Ok(Some(item.title)),
-    Err(Halt::Answered(_)) => Ok(None),
-    Err(Halt::Stopped) => Err(()),
   }
 }
 
@@ -911,7 +889,7 @@ pub async fn ask(
   };
 
   let (question, watch) =
-    put(client, receiver, &opening, &at, recommend, &asked.why, stop.as_mut()).await?;
+    put(client, receiver, &opening, &at, stop.as_mut()).await?;
 
   wait_on(client, receiver, question, watch, stop).await
 }
@@ -924,8 +902,6 @@ async fn put(
   receiver: &Receiver,
   opening: &NewQuestion,
   at: &Destination<'_>,
-  recommend: i64,
-  why: &str,
   mut stop: std::pin::Pin<&mut impl Future<Output = ()>>,
 ) -> Result<(Question, Option<Watch>), String> {
   let question = opened_once(client, opening, stop.as_mut()).await.map_err(|halt| match halt {
@@ -933,14 +909,7 @@ async fn put(
     Halt::Stopped => "ask: the run was told to stop, and nothing was opened".to_owned(),
   })?;
   let item = question.item_id.unwrap_or_default();
-  let title = match item > 0 {
-    true => match title_of(client, item, stop.as_mut()).await {
-      Ok(title) => title,
-      Err(()) => return Err(withdrawn(client, receiver, question.id, None).await),
-    },
-    false => None,
-  };
-  let order = question_order(item, title.as_deref(), &question, recommend, why);
+  let order = order_line(&question, item, wall_now(), Line::Asked);
   let summary = format!("Question #{} awaits the {}", question.id, answerer(question.addressee));
   let kind = order_kind(question.addressee);
   let ordered =
@@ -1074,13 +1043,6 @@ async fn woken(
     .and_then(|scope| scope.parse::<i64>().ok())
     .ok_or_else(|| format!("ask: question #{id} stands in no room, so its supervisor cannot be woken"))?;
   let item = question.item_id.unwrap_or_default();
-  let title = match item > 0 {
-    true => match title_of(client, item, stop.as_mut()).await {
-      Ok(title) => title,
-      Err(()) => return Err(withdrawn(client, receiver, id, None).await),
-    },
-    false => None,
-  };
   let voice = match item > 0 {
     true => match orderer_of_item(client, item, stop.as_mut()).await {
       Ok(orderer) => orderer.voice,
@@ -1088,17 +1050,7 @@ async fn woken(
     },
     false => None,
   };
-  let recommend = question
-    .recommendation
-    .as_ref()
-    .and_then(|kept| question.choices.iter().position(|choice| *choice == kept.answer))
-    .and_then(|at| i64::try_from(at + 1).ok())
-    .unwrap_or(0);
-  let why = question.recommendation.as_ref().map(|kept| kept.why.clone()).unwrap_or_default();
-  let order = format!(
-    "{}\n\nwoken again: {wakes} of {MOST_WAKES}, as the question was not taken up",
-    question_order(item, title.as_deref(), question, recommend, &why)
-  );
+  let order = order_line(question, item, wall_now(), Line::Woken(wakes));
   let summary = format!("Question #{id} still awaits the supervisor");
   let kind = order_kind(QuestionAddressee::Supervisor);
   let at = Destination {
@@ -1183,13 +1135,6 @@ pub async fn talk(
     .and_then(|scope| scope.parse::<i64>().ok())
     .ok_or_else(|| format!("ask: question #{} stands in no room, so it takes no talk", question.id))?;
   let item = question.item_id.unwrap_or_default();
-  let title = match item > 0 {
-    true => match title_of(client, item, stop.as_mut()).await {
-      Ok(title) => title,
-      Err(()) => return stopped(client, receiver, question.id, None).await,
-    },
-    false => None,
-  };
   let voice = match item > 0 {
     true => match orderer_of_item(client, item, stop.as_mut()).await {
       Ok(orderer) => orderer.voice,
@@ -1197,7 +1142,7 @@ pub async fn talk(
     },
     false => None,
   };
-  let mut put_again = None;
+  let mut changed = false;
   let mut question = question;
 
   if !asked.options.is_empty() {
@@ -1251,10 +1196,10 @@ pub async fn talk(
         Err(Halt::Answered(why)) => return Err(format!("ask: {why}")),
         Err(Halt::Stopped) => return stopped(client, receiver, question.id, None).await,
       };
-    put_again = Some(question_data(&text, &asked.options, recommend, &why));
+    changed = true;
   }
 
-  let order = talk_order(item, title.as_deref(), question.id, &asked.say, put_again);
+  let order = order_line(&question, item, wall_now(), Line::Replied { changed });
   let summary = format!("Question #{} goes on in talk", question.id);
 
   let at = Destination {

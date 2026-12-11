@@ -267,18 +267,26 @@ impl Service {
   }
 
   pub async fn start_with(policy: DeliveryPolicy) -> Self {
-    Self::start_on(policy, Unattended::default(), Questions::default(), access(), asking).await
+    Self::start_on(policy, Unattended::default(), Questions::default(), access(), asking, START).await
+  }
+
+  /// The service whose clock stands at this machine's time, for a test whose due times are read against it.
+  pub async fn start_at_wall_time() -> Self {
+    let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).expect("the time");
+    let now = i64::try_from(since.as_millis()).expect("the time fits");
+
+    Self::start_on(quick_delivery(), Unattended::default(), Questions::default(), access(), asking, now).await
   }
 
   /// The service whose calls made for a person are judged by the relations `judging` makes of the test's account
   /// service.
   pub async fn start_judging(judging: impl FnOnce(&Accounts) -> Relations) -> Self {
-    Self::start_on(quick_delivery(), Unattended::default(), Questions::default(), access(), judging).await
+    Self::start_on(quick_delivery(), Unattended::default(), Questions::default(), access(), judging, START).await
   }
 
   /// The service whose questions wait `wait_ms` on whoever holds them at the most.
   pub async fn start_with_question_wait(wait_ms: i64) -> Self {
-    Self::start_on(quick_delivery(), Unattended::default(), Questions { wait_ms }, access(), asking).await
+    Self::start_on(quick_delivery(), Unattended::default(), Questions { wait_ms }, access(), asking, START).await
   }
 
   /// The service whose raised items open by themselves where they carry one of `labels`.
@@ -286,12 +294,12 @@ impl Service {
     let unattended = Unattended {
       labels: labels.iter().map(|label| (*label).to_owned()).collect(),
     };
-    Self::start_on(quick_delivery(), unattended, Questions::default(), access(), asking).await
+    Self::start_on(quick_delivery(), unattended, Questions::default(), access(), asking, START).await
   }
 
   /// The service taking `access` in place of every test's tokens.
   pub async fn start_taking(access: Access) -> Self {
-    Self::start_on(quick_delivery(), Unattended::default(), Questions::default(), access, asking).await
+    Self::start_on(quick_delivery(), Unattended::default(), Questions::default(), access, asking, START).await
   }
 
   async fn start_on(
@@ -300,10 +308,11 @@ impl Service {
     questions: Questions,
     access: Access,
     judging: impl FnOnce(&Accounts) -> Relations,
+    begin: i64,
   ) -> Self {
     let dir = tempfile::tempdir().expect("a scratch directory");
     let url = format!("sqlite://{}?mode=rwc", dir.path().join("job.db").display());
-    let clock = Clock::manual(START);
+    let clock = Clock::manual(begin);
     let store = Store::open(&url, clock.clone())
       .await
       .expect("the store opens")

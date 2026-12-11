@@ -462,8 +462,8 @@ async fn the_owners_due_time_settles_the_question_on_its_recommendation_and_the_
 }
 
 #[tokio::test]
-async fn the_question_turn_carries_a_marker_and_the_data_and_no_instruction() {
-  let service = Service::start().await;
+async fn the_question_turn_is_one_line_naming_the_question_the_item_and_the_asker() {
+  let service = Service::start_at_wall_time().await;
   let client = service.client();
   let (address, heard) = receiver(false).await;
   let item = item(&client).await;
@@ -471,22 +471,8 @@ async fn the_question_turn_carries_a_marker_and_the_data_and_no_instruction() {
   let question = opened(&client, &heard, 1).await;
   let turn = order_text(&heard, 0);
 
-  assert!(
-    turn.starts_with(&format!("question-for-supervisor #{}", question.id)),
-    "the notice is named first: {turn}"
-  );
-  assert!(
-    turn.contains(&format!("item #{item}: an item asked about")),
-    "the item and its title: {turn}"
-  );
-  assert!(turn.contains("which one?"), "the question's words: {turn}");
-  assert!(turn.contains("1. strict grammar (recommended)"), "{turn}");
-  assert!(turn.contains("2. loose grammar"), "{turn}");
-  assert!(turn.contains("why: A loose grammar reads a stray token as a rule."), "{turn}");
-
-  for instruction in ["asks the owner", "Put it to them", "Never answer it", "never choose"] {
-    assert!(!turn.contains(instruction), "the turn holds no instruction ({instruction}): {turn}");
-  }
+  assert_eq!(turn, format!("#{} on #{item} from job-7, 1m to settle", question.id));
+  assert_eq!(heard.orders.lock().expect("the orders")[0]["kind"], "question-for-supervisor");
 
   to_owner(&service, question.id).await;
   client
@@ -564,21 +550,7 @@ async fn talk_exits_3_the_question_stays_open_and_the_answer_waits_on_it_again()
 
   let turn = order_text(&heard, 1);
 
-  assert!(turn.starts_with(&format!("question-talk #{}", question.id)), "{turn}");
-  assert!(
-    turn.contains(&format!("item #{item}: an item asked about")),
-    "the item and its title: {turn}"
-  );
-  assert!(turn.contains("loose reads a stray token as a rule."), "the job's words: {turn}");
-
-  for instruction in [
-    "answers the owner's talk",
-    "Say this in this room",
-    "Never answer it",
-    "not taken for your own",
-  ] {
-    assert!(!turn.contains(instruction), "the turn holds no instruction ({instruction}): {turn}");
-  }
+  assert_eq!(turn, format!("#{} on #{item} from job-7 replied, awaits the owner", question.id));
 
   // His choice ends it, the question put again in other words on the way.
   let child = command(
@@ -608,18 +580,10 @@ async fn talk_exits_3_the_question_stays_open_and_the_answer_waits_on_it_again()
 
   let put_again = order_text(&heard, 2);
 
-  assert!(put_again.starts_with(&format!("question-talk #{}", question.id)), "{put_again}");
-  assert!(put_again.contains("it costs the same."), "the job's words: {put_again}");
-  assert!(put_again.contains("question now stands as:"), "{put_again}");
-  assert!(put_again.contains("1. strict rules"), "{put_again}");
-  assert!(put_again.contains("2. loose rules (recommended)"), "{put_again}");
-
-  for instruction in ["asks the owner", "Put it to them", "Never answer it", "never choose"] {
-    assert!(
-      !put_again.contains(instruction),
-      "the turn holds no instruction ({instruction}): {put_again}"
-    );
-  }
+  assert_eq!(
+    put_again,
+    format!("#{} on #{item} from job-7 replied, choices changed, awaits the owner", question.id)
+  );
   to_owner(&service, question.id).await;
   client
     .reply(question.id, &person(Some("strict rules"), "strict rules"))
@@ -1135,17 +1099,8 @@ async fn a_job_asks_its_supervisor_first_and_the_supervisors_answer_comes_back_a
   );
 
   let turn = order_text(&heard, 0);
-  assert!(turn.starts_with(&format!("question-for-supervisor #{}", question.id)), "{turn}");
-  assert!(
-    turn.contains("job_reply") && turn.contains("job_question_change"),
-    "the tools that answer it: {turn}"
-  );
-  assert!(
-    ["Yours to settle", "The owner's", "Unclear", "a minute"]
-      .iter()
-      .all(|said| turn.contains(said)),
-    "the judgement that answers it: {turn}"
-  );
+  assert!(turn.starts_with(&format!("#{} on #{item} from job-7, ", question.id)), "{turn}");
+  assert!(!turn.contains('\n'), "{turn}");
   assert_eq!(
     heard.orders.lock().expect("the orders")[0]["kind"],
     format!("question-for-supervisor:{}", question.id)
@@ -1263,8 +1218,8 @@ async fn a_notice_let_go_untaken_wakes_the_supervisor_again_and_the_question_sta
   assert_eq!((held.addressee, held.due_at), (QuestionAddressee::Supervisor, Some(START + 60_000)));
   assert_eq!(rows(&client, item).await.len(), 1, "nothing is put to the owner");
   let woken = order_text(&heard, 1);
-  assert!(woken.starts_with(&format!("question-for-supervisor #{}", held.id)), "{woken}");
-  assert!(woken.contains("woken again: 1 of 6"), "{woken}");
+  assert!(woken.starts_with(&format!("#{} on #{item} from job-7, ", held.id)), "{woken}");
+  assert!(woken.ends_with(", woken 1 of 6"), "{woken}");
   assert!(
     held.told_as.as_deref().is_some_and(|kept| kept.contains("\"wakes\":1")),
     "{:?}",
@@ -1398,7 +1353,7 @@ async fn a_turn_that_ended_with_no_word_on_the_question_wakes_the_supervisor_aga
 
   let woken = opened(&client, &heard, 2).await;
   assert_eq!((woken.id, woken.addressee), (held.id, QuestionAddressee::Supervisor));
-  assert!(order_text(&heard, 1).starts_with(&format!("question-for-supervisor #{}", held.id)));
+  assert!(order_text(&heard, 1).starts_with(&format!("#{} on #{item} from job-7, ", held.id)));
   assert_eq!(rows(&client, item).await.len(), 1, "nothing is put to the owner");
 
   service
@@ -1426,7 +1381,7 @@ async fn past_the_sixth_wake_nobody_is_woken_and_the_question_waits_with_the_sup
   let held = opened(&client, &heard, 7).await;
 
   assert_eq!(held.addressee, QuestionAddressee::Supervisor);
-  assert!(order_text(&heard, 6).contains("woken again: 6 of 6"), "{}", order_text(&heard, 6));
+  assert!(order_text(&heard, 6).ends_with(", woken 6 of 6"), "{}", order_text(&heard, 6));
 
   // Past the sixth wake the command says it wakes nobody again, and waits on.
   let bounded = tokio::time::timeout(Duration::from_secs(60), async {
@@ -1785,4 +1740,65 @@ async fn an_asker_who_keeps_no_private_room_leaves_no_question_and_nothing_goes_
   }
 
   assert!(heard.orders.lock().expect("the orders").is_empty());
+}
+
+#[tokio::test]
+async fn the_line_tells_who_holds_the_question_and_what_is_left_of_the_supervisors_time() {
+  use bmo_job::job_ask::{Line, order_line};
+
+  let service = Service::start().await;
+  let client = service.client();
+  let asked = client
+    .ask(&crate::support::recommended(bmo_job_client::NewQuestion {
+      asker_name: "job-7".to_owned(),
+      scope: Some(ROOM.to_string()),
+      text: "which one?".to_owned(),
+      choices: vec!["one".to_owned(), "two".to_owned()],
+      ..Default::default()
+    }))
+    .await
+    .expect("asked");
+  let held = bmo_job_client::Question {
+    addressee: QuestionAddressee::Supervisor,
+    due_at: Some(1_000_000),
+    ..asked
+  };
+  let at = |left: i64, line: Line| {
+    let question = bmo_job_client::Question {
+      due_at: Some(1_000_000 + left),
+      ..held.clone()
+    };
+
+    order_line(&question, 4811, 1_000_000, line)
+  };
+  let id = held.id;
+
+  assert_eq!(at(1, Line::Asked), format!("#{id} on #4811 from job-7, 1m to settle"));
+  assert_eq!(at(60_000, Line::Asked), format!("#{id} on #4811 from job-7, 1m to settle"));
+  assert_eq!(at(60_001, Line::Asked), format!("#{id} on #4811 from job-7, 2m to settle"));
+  assert_eq!(at(59 * 60_000, Line::Asked), format!("#{id} on #4811 from job-7, 59m to settle"));
+  assert_eq!(at(60 * 60_000, Line::Asked), format!("#{id} on #4811 from job-7, 1h to settle"));
+  assert_eq!(at(61 * 60_000, Line::Asked), format!("#{id} on #4811 from job-7, 2h to settle"));
+  assert_eq!(at(0, Line::Asked), format!("#{id} on #4811 from job-7, past due"));
+  assert_eq!(at(-5_000, Line::Asked), format!("#{id} on #4811 from job-7, past due"));
+  assert_eq!(
+    at(30_000, Line::Woken(2)),
+    format!("#{id} on #4811 from job-7, 1m to settle, woken 2 of 6")
+  );
+  assert_eq!(
+    at(30_000, Line::Replied { changed: true }),
+    format!("#{id} on #4811 from job-7 replied, choices changed, 1m to settle")
+  );
+
+  let open_ended = bmo_job_client::Question { due_at: None, ..held.clone() };
+
+  assert_eq!(order_line(&open_ended, 4811, 1_000_000, Line::Asked), format!("#{id} on #4811 from job-7"));
+  assert_eq!(order_line(&open_ended, 0, 1_000_000, Line::Asked), format!("#{id} from job-7"));
+
+  let owners = bmo_job_client::Question { addressee: QuestionAddressee::Person, ..held };
+
+  assert_eq!(
+    order_line(&owners, 4811, 1_000_000, Line::Asked),
+    format!("#{id} on #4811 from job-7, awaits the owner")
+  );
 }
