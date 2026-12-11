@@ -242,7 +242,8 @@ An answer with `isError: true` is a refusal; its text says why, and where it say
 |---|---|
 | `there is no item "..." in the queue` / `not-found` | Read `bmo/todo_list` with `all: true` and pass the item's number. |
 | `todo_append: nobody is named as the words' writer` | This session names no agent. Pass `by`, whose words they are. |
-| `the data root is set nowhere` | The session's record and the tool's environment name no `BMO_DATA_DIR` and no `HOME`. Say the queue could not be reached. |
+| `the data root is set nowhere` | The session's record and the tool's environment name no `BMO_DATA_DIR`. Say the queue could not be reached. Say the queue could not be reached. |
+| `todo_show: the ... could not be read` | The job service did not answer one of the item's lists (notes, reports, questions or a question's replies); the text names it. Nothing of the reading is answered in its place. Say the item could not be read and try again. |
 | `<entry>: missing field ...` or another argument error | Pass the argument the text names, in the schema's type. |
 | `the job service's address is set nowhere` / `... token is set nowhere` / `... could not be reached` | The job service is down or not set up here. Say the queue could not be reached. |
 | `label_value_unknown` | The text lists the allowed values. Pass one of them as `model`. |

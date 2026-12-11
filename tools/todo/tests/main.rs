@@ -572,3 +572,72 @@ async fn the_reading_answers_as_text_alone_and_as_the_object_only_when_asked() {
     "asked for, the reading answers as the object of lines"
   );
 }
+
+// The job service answered by a stand-in whose one list fails with a 500: the item's `notes`, `reports`,
+// `questions`, or the `replies` of one answered question.
+async fn job_failing(list: &'static str) -> Service {
+  let page = || async { Json(json!({ "items": [], "more": false })) };
+  let broken = || async { (axum::http::StatusCode::INTERNAL_SERVER_ERROR, "down") };
+  let item =
+    json!({ "id": 7, "state": "open", "title": "Repair the queue", "goal": "what it is to reach" });
+  let answered = json!({ "items": [{ "id": 5, "state": "answered", "text": "which one?" }] });
+  let mut app = Router::new().route(
+    "/items/{id}",
+    get(move || {
+      let item = item.clone();
+
+      async move { Json(item) }
+    }),
+  );
+
+  app = match list {
+    "notes" => app.route("/items/{id}/notes", get(broken)),
+    _ => app.route("/items/{id}/notes", get(page)),
+  };
+  app = match list {
+    "reports" => app.route("/items/{id}/reports", get(broken)),
+    _ => app.route("/items/{id}/reports", get(page)),
+  };
+  app = match list {
+    "questions" => app.route("/questions", get(broken)),
+    "replies" => app.route(
+      "/questions",
+      get(move || {
+        let answered = answered.clone();
+
+        async move { Json(answered) }
+      }),
+    ),
+    _ => app.route("/questions", get(|| async { Json(json!({ "items": [] })) })),
+  };
+  app = match list {
+    "replies" => app.route("/questions/{id}/replies", get(broken)),
+    _ => app,
+  };
+  let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+  let url = format!("http://{}", listener.local_addr().unwrap());
+
+  tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+  Service::new(url, "test-token")
+}
+
+#[tokio::test]
+async fn a_list_the_service_does_not_answer_refuses_the_reading_naming_it() {
+  for (list, named) in [
+    ("notes", "/items/7/notes"),
+    ("reports", "/items/7/reports"),
+    ("questions", "questions could not be read"),
+    ("replies", "replies of question #5 could not be read"),
+  ] {
+    let service = job_failing(list).await;
+    let arguments = json!({ "item": "7" });
+    let answer =
+      serde_json::to_value(show(&service, &arguments, &handed(arguments.clone()), Reader::Chat).await)
+        .unwrap();
+    let said = answer["content"][0]["text"].as_str().unwrap();
+
+    assert_eq!(answer["isError"], json!(true), "{list}: {answer}");
+    assert!(said.contains(named), "{list}: {said}");
+  }
+}

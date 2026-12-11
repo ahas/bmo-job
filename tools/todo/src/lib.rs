@@ -327,7 +327,10 @@ pub async fn show(service: &Service, arguments: &Value, handed: &Handed, reader:
   let titles = reader.titles(handed, &[&item]).await;
   let title = titles.shown(&text(&item, "title").unwrap_or_default());
   let state = text(&item, "state").unwrap_or_default();
-  let reading = read(service, &item, id, title, state, args.full).await;
+  let reading = match read(service, &item, id, title, state, args.full).await {
+    Ok(reading) => reading,
+    Err(why) => return Answer::refusal(format!("todo_show: {why}")),
+  };
 
   if args.json {
     Answer::lines(reading_lines(&reading))
@@ -339,7 +342,8 @@ pub async fn show(service: &Service, arguments: &Value, handed: &Handed, reader:
 /// The item, its own words and the three lists it gathered, read once and folded once. What the item gathered is
 /// answered from the newest back, whole, until the list's characters are spent; what the budget does not reach is
 /// folded away and named there. The item's own texts are answered whole, and what the reading folds never touches a
-/// final report or a question still waiting on its answer.
+/// final report or a question still waiting on its answer. A list the service does not answer refuses the reading,
+/// naming the list.
 async fn read(
   service: &Service,
   item: &Value,
@@ -347,18 +351,19 @@ async fn read(
   title: String,
   state: String,
   full: bool,
-) -> Reading {
-  let notes = every(service, &format!("/items/{id}/notes")).await;
+) -> Result<Reading, String> {
+  let notes = every(service, &format!("/items/{id}/notes")).await?;
   let (kept_notes, folded_notes) =
     answered(&notes, SHOWN_NOTE_CHARS, |note| characters(note, "text"), |_| false, full);
 
   let questions =
-    match tool_call::get(service, "/questions", &[("itemId", id.to_string()), ("limit", MOST.to_owned())])
+    tool_call::get(service, "/questions", &[("itemId", id.to_string()), ("limit", MOST.to_owned())])
       .await
-    {
-      Ok(page) => page.get("items").and_then(Value::as_array).cloned().unwrap_or_default(),
-      Err(_) => Vec::new(),
-    };
+      .map_err(|why| format!("the item's questions could not be read: {why}"))?
+      .get("items")
+      .and_then(Value::as_array)
+      .cloned()
+      .unwrap_or_default();
   // A question still waiting on its answer is answered whenever it was asked.
   let (kept_questions, folded_questions) = answered(
     &questions,
@@ -371,16 +376,16 @@ async fn read(
   for question in kept_questions {
     asked.push(Asked {
       value: question.clone(),
-      answer: settling_answer(service, question).await,
+      answer: settling_answer(service, question).await?,
     });
   }
 
-  let reports = every(service, &format!("/items/{id}/reports")).await;
+  let reports = every(service, &format!("/items/{id}/reports")).await?;
   // The job's ending is what a reader of the item comes for: its final report is never folded away, and never cut.
   let (kept_reports, folded_reports) =
     answered(&reports, SHOWN_REPORT_CHARS, |report| characters(report, "body"), is_final, full);
 
-  Reading {
+  Ok(Reading {
     item: item.clone(),
     id,
     title,
@@ -391,7 +396,7 @@ async fn read(
     folded_questions: owned(folded_questions),
     reports: owned(kept_reports),
     folded_reports: owned(folded_reports),
-  }
+  })
 }
 
 fn owned(members: Vec<&Value>) -> Vec<Value> {
@@ -602,22 +607,24 @@ fn question_line(question: &Asked) -> String {
 }
 
 // The answer a question was settled by: the choice or words of the reply that settles it, where the question is
-// answered and such a reply stands; none otherwise.
-async fn settling_answer(service: &Service, question: &Value) -> Option<String> {
+// answered and such a reply stands; none otherwise. Replies the service does not answer are an error naming the
+// question.
+async fn settling_answer(service: &Service, question: &Value) -> Result<Option<String>, String> {
   if text(question, "state").as_deref() != Some("answered") {
-    return None;
+    return Ok(None);
   }
-  let id = question.get("id").and_then(Value::as_i64)?;
+  let Some(id) = question.get("id").and_then(Value::as_i64) else {
+    return Ok(None);
+  };
   let page = tool_call::get(service, &format!("/questions/{id}/replies"), &[("limit", MOST.to_owned())])
     .await
-    .ok()?;
+    .map_err(|why| format!("the replies of question #{id} could not be read: {why}"))?;
   let settling = page
     .get("items")
-    .and_then(Value::as_array)?
-    .iter()
-    .find(|reply| reply.get("settles") == Some(&Value::Bool(true)))?;
+    .and_then(Value::as_array)
+    .and_then(|replies| replies.iter().find(|reply| reply.get("settles") == Some(&Value::Bool(true))));
 
-  Some(text(settling, "choice").or_else(|| text(settling, "text")).unwrap_or_default())
+  Ok(settling.map(|reply| text(reply, "choice").or_else(|| text(reply, "text")).unwrap_or_default()))
 }
 
 /// One instant as a person reads it: the date and the time of day, with the offset from UTC named.
@@ -713,9 +720,9 @@ pub const SHOWN_CHARS: usize = 4000;
 // The most pages of one list a reading reads.
 const PAGES: usize = 20;
 
-// Every member of a list the job service pages oldest first, read page after page; what a page that fails
-// leaves unread is left out.
-async fn every(service: &Service, path: &str) -> Vec<Value> {
+// Every member of a list the job service pages oldest first, read page after page; a page that fails is an error
+// naming the list.
+async fn every(service: &Service, path: &str) -> Result<Vec<Value>, String> {
   let mut all: Vec<Value> = Vec::new();
 
   // A list that pages by no key answers the same page again; the pages are bounded and a page holding nothing
@@ -727,7 +734,9 @@ async fn every(service: &Service, path: &str) -> Vec<Value> {
       query.push(("after", last.to_string()));
     }
 
-    let Ok(page) = tool_call::get(service, path, &query).await else { break };
+    let page = tool_call::get(service, path, &query)
+      .await
+      .map_err(|why| format!("the list {path} could not be read: {why}"))?;
     let items = page.get("items").and_then(Value::as_array).cloned().unwrap_or_default();
     let more = page.get("more").and_then(Value::as_bool).unwrap_or(false);
     let last = all.last().and_then(|one| one.get("id")).and_then(Value::as_i64).unwrap_or(i64::MIN);
@@ -744,7 +753,7 @@ async fn every(service: &Service, path: &str) -> Vec<Value> {
     }
   }
 
-  all
+  Ok(all)
 }
 
 /// What a reading answers of one list the service pages oldest first, and what it folds away, oldest of each first:

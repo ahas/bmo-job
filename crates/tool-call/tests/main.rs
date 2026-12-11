@@ -141,3 +141,24 @@ fn an_owner_account_that_is_no_account_is_refused_rather_than_read_as_the_platfo
     assert!(tool_call::owner_account(&record(json!(named))).is_err(), "{named} is no account");
   }
 }
+
+#[test]
+fn the_data_root_is_the_one_the_record_or_the_process_names_and_no_home_stands_in_for_it() {
+  let named: tool_call::Session =
+    serde_json::from_value(json!({ "variables": { tool_call::DATA_ROOT_VARIABLE: "/srv/data" } })).unwrap();
+  let none = tool_call::Session::default();
+
+  assert_eq!(
+    tool_call::data_root_named(&named, Some("/other".to_owned())).unwrap(),
+    PathBuf::from("/srv/data")
+  );
+  assert_eq!(
+    tool_call::data_root_named(&none, Some("/other".to_owned())).unwrap(),
+    PathBuf::from("/other")
+  );
+
+  let refused = tool_call::data_root_named(&none, None).unwrap_err();
+
+  assert!(refused.contains(tool_call::DATA_ROOT_VARIABLE), "{refused}");
+  assert!(!refused.contains("HOME"), "{refused}");
+}

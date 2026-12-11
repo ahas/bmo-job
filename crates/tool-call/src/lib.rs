@@ -206,17 +206,24 @@ pub fn token_file(path: &Path) -> Option<String> {
     .filter(|text| !text.is_empty())
 }
 
-/// The data root: the record's, else this process's, else the platform's default under the home the host passes
-/// through. Where neither names it and no home is set, the call is refused naming both variables.
+/// The data root: the record's `BMO_DATA_DIR`, else this process's. Where neither names it, the call is refused
+/// naming the variable.
 pub fn data_root(session: &Session) -> Result<PathBuf, String> {
+  data_root_named(session, std::env::var(DATA_ROOT_VARIABLE).ok())
+}
+
+/// `data_root` with this process's variable passed in.
+pub fn data_root_named(session: &Session, process: Option<String>) -> Result<PathBuf, String> {
   session
     .variables
     .get(DATA_ROOT_VARIABLE)
+    .cloned()
+    .or(process)
     .map(PathBuf::from)
-    .or_else(|| std::env::var(DATA_ROOT_VARIABLE).ok().map(PathBuf::from))
-    .or_else(|| std::env::var("HOME").ok().map(|home| PathBuf::from(home).join(".local/share/bmo/data")))
     .ok_or_else(|| {
-      format!("the data root is set nowhere: no {DATA_ROOT_VARIABLE} in the session's record or the environment, and no HOME")
+      format!(
+        "the data root is set nowhere: no {DATA_ROOT_VARIABLE} in the session's record or the environment"
+      )
     })
 }
 
