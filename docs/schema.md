@@ -2,7 +2,7 @@
 
 The service keeps everything it holds in one SQLite database, the one `[database] url` names (docs/settings.md).
 The schema starts at the 1.0.0 baseline, version 9, and each step since raises its version by one; the
-current version is 19. The database's own user version records the version it holds. The first time the
+current version is 21. The database's own user version records the version it holds. The first time the
 service opens a database with no tables it makes every table of the baseline and takes every step after it.
 A database at the baseline or a step past it takes the steps it lacks when the service opens it, each adding
 what it adds and keeping every row; an install from before 1.0.0 at its last release holds the baseline
@@ -22,6 +22,7 @@ before 1.0.0 brings it up first. One of a later version than the current is refu
 | 18 | Every item standing in the queue carries its waiting reason: one standing there without one takes `queued` |
 | 19 | An item's `hold_waits`, what its hold waits for, an empty list on every item standing then |
 | 20 | An item's `found`, what was found of its work before it was raised, and the found a rewrite supersedes, kept on its `rewrites` row. An item standing then has found nothing, and every row standing then holds an empty found |
+| 21 | Every item's `priority` negated, so that a lower priority comes first and a priority may be negative, and the queue's index (`items_by_queue`) ordered by `priority` from the lowest |
 
 ## The rules of every table
 

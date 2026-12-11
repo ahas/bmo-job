@@ -249,7 +249,7 @@ pub fn item(todo: &Value, approved: &[Value], merged_into: Option<i64>) -> Vec<(
     ("state", Cell::Text(state.to_owned())),
     ("queue_name", Cell::Text(QUEUE.to_owned())),
     ("position", Cell::Int(id)),
-    ("priority", Cell::Int(int(todo.get("priority")).unwrap_or(0))),
+    ("priority", Cell::Int(-int(todo.get("priority")).unwrap_or(0))),
     ("assignee_name", opt_text(todo.get("worker"))),
     ("requester_name", opt_text(todo.get("requester"))),
     (

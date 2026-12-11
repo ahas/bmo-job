@@ -516,7 +516,7 @@ impl Store {
         return Err(Refusal::bad_request(format!("The cursor names no item: {after}.")));
       };
       select
-        .push(" AND (priority < ")
+        .push(" AND (priority > ")
         .push_bind(last.priority)
         .push(" OR (priority = ")
         .push_bind(last.priority)
@@ -528,7 +528,7 @@ impl Store {
         .push_bind(last.id)
         .push("))))");
     }
-    select.push(" ORDER BY priority DESC, position, id LIMIT ").push_bind(limit + 1);
+    select.push(" ORDER BY priority, position, id LIMIT ").push_bind(limit + 1);
     let rows = select.build().fetch_all(&mut *tx).await?;
     tx.commit().await?;
     let items = rows.iter().map(item_from).collect::<Result<Vec<_>, _>>()?;

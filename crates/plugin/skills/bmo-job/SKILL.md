@@ -42,7 +42,7 @@ Never make the same call unchanged.
 - `job_items`: items in queue order, filtered by `state` (one, or several comma-separated), `queueName`,
   `assigneeName`, `scope`, `label` (`key` or `key=value`), `ids`, `raisedBy` or words (`q`); `limit` default 50.
   Example: `job_items` with `{"state": "draft,open", "label": "series=release"}`.
-- The order is `priority` from highest, then `position` from lowest, then `id`. An item filed with no priority
+- The order is `priority` from lowest (a negative one is allowed), then `position` from lowest, then `id`. An item filed with no priority
   takes 0.
 - `job_item` with `{"itemId": <itemId>}`: one item whole: title, its `conversation`, `background` and `goal` (or
   the `brief` of an item raised before those were fields), `requesterName`, `labels`, state, lease, approvals.
@@ -74,7 +74,7 @@ the item keeps.
   ends. Open it again with `"state": "open"`.
 - Drop: `"state": "dropped"`.
 - Merge into another item: `job_item_update` with `{"itemId": <itemId>, "state": "merged", "mergedInto": <otherItemId>}`.
-- Reorder: `priority` (higher first) or `position`. The service never renumbers the others.
+- Reorder: `priority` (lower first, a negative one allowed) or `position`. The service never renumbers the others.
 - Switch the item's standing notices off with a reason: `job_item_update` with `{"itemId": <itemId>, "noticesOff":
   {"reason": "waits for the card upgrade"}}`; on again with `"noticesOff": null`. A switch-off without a reason is refused
   `reason_required`.

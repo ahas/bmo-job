@@ -120,9 +120,9 @@ asked for it and who is to take it, the caller's scope and labels, its approvals
 
 ### Its place in a queue
 
-- **A queue's order is `priority` from highest, then `position` from lowest, then `id`.** An item raised
-  with no `priority` takes 0; its `position` is one past the highest in its queue, so it goes last among
-  its priority.
+- **A queue's order is `priority` from lowest, then `position` from lowest, then `id`.** A `priority` is any
+  whole number, a negative one included: -5 comes before 0, and 0 before 3. An item raised with no `priority`
+  takes 0; its `position` is one past the highest in its queue, so it goes last among its priority.
 - **A caller moves an item** by changing either number. The service never renumbers other items.
 - **`GET /items` answers in this order,** across queues where no queue is named, and `after` continues past
   the named item's place in it.

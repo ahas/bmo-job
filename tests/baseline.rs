@@ -7,7 +7,7 @@ use bmo_job::{Clock, Store};
 const SCHEMA: &str = include_str!("../src/store/schema.sql");
 
 /// The version the steps bring a store to, the current one.
-const CURRENT: i64 = 20;
+const CURRENT: i64 = 21;
 
 /// The steps from the baseline, version 9, to the current version.
 const STEPS: &str = concat!(
@@ -21,7 +21,8 @@ const STEPS: &str = concat!(
   include_str!("../src/store/migrate_v16.sql"),
   include_str!("../src/store/migrate_v17.sql"),
   include_str!("../src/store/migrate_v18.sql"),
-  include_str!("../src/store/migrate_v19.sql")
+  include_str!("../src/store/migrate_v19.sql"),
+  include_str!("../src/store/migrate_v20.sql")
 );
 
 /// The steps as far as version 16, which is where an install stands whose items name no account.

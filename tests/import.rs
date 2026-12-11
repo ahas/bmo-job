@@ -208,6 +208,11 @@ fn the_item_carries_the_seconds_as_milliseconds_and_the_approval() {
   assert_eq!(get("changed_at"), Cell::Int(200_000));
   assert_eq!(get("ended_at"), Cell::Int(200_000));
   assert_eq!(get("scope"), Cell::Text("90000001".to_owned()));
+  assert_eq!(
+    get("priority"),
+    Cell::Int(-1),
+    "the old archive's higher priority came first, so it is negated"
+  );
   let Cell::Text(approvals) = get("approvals") else {
     panic!("approvals are JSON text");
   };

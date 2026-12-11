@@ -157,7 +157,7 @@ These change one item, named by `item`, where the person the session acts for ma
 - `mergedInto`: the item's number it is folded into; alone it moves the item to `merged`.
 - `title`, `brief`: replaced as given.
 - `place`: `top` or `bottom`, first or last among the unfinished items of its queue and priority; or `position`, a
-  number, lowest first. `priority`: highest first.
+  number, lowest first. `priority`: lowest first, a negative number allowed.
 - `noticesOff`: the reason notices of it are switched off; `noticesOn: true` switches them on.
 
 Labels named in the same call are merged after the change. Approving is `bmo/todo_approve`.

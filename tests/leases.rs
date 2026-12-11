@@ -48,6 +48,28 @@ async fn the_next_open_item_is_taken_and_nothing_waiting_answers_none() {
 }
 
 #[tokio::test]
+async fn the_lowest_priority_is_taken_first_and_a_negative_one_goes_before_zero() {
+  let service = Service::start().await;
+  let client = service.client();
+  service.open_item("build", "plain").await;
+  let later = service.open_item("build", "later").await;
+  let urgent = service.open_item("build", "urgent").await;
+  for (item, priority) in [(later.id, 3), (urgent.id, -2)] {
+    let change = ItemChange {
+      priority: Some(priority),
+      ..ItemChange::default()
+    };
+    client.change_item(item, &change).await.expect("prioritised");
+  }
+  let lease = client
+    .take_lease(&ask("build", "taker"), &AT_ONCE)
+    .await
+    .expect("answered")
+    .expect("a lease");
+  assert_eq!(lease.item_id, urgent.id);
+}
+
+#[tokio::test]
 async fn harnesses_told_of_one_item_race_and_one_wins() {
   let service = Service::start().await;
   let client = service.client();

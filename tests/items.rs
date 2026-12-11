@@ -487,8 +487,11 @@ async fn the_list_is_in_queue_order_and_pages_past_an_item() {
   let first = client.create_item(&raised("build", "first")).await.expect("raised");
   let second = client.create_item(&raised("build", "second")).await.expect("raised");
   let mut urgent = raised("build", "urgent");
-  urgent.priority = Some(5);
+  urgent.priority = Some(-5);
   let urgent = client.create_item(&urgent).await.expect("raised");
+  let mut later = raised("build", "later");
+  later.priority = Some(3);
+  let later = client.create_item(&later).await.expect("raised");
   let moved_up = ItemChange {
     position: Some(0),
     ..ItemChange::default()
@@ -499,7 +502,7 @@ async fn the_list_is_in_queue_order_and_pages_past_an_item() {
     page.items.iter().map(|item| item.id).collect::<Vec<_>>()
   };
   let all = client.items(&ItemQuery::default()).await.expect("listed");
-  assert_eq!(ids(&all), [urgent.id, second.id, first.id]);
+  assert_eq!(ids(&all), [urgent.id, second.id, first.id, later.id]);
 
   let page = ItemQuery {
     limit: Some(1),
@@ -518,7 +521,12 @@ async fn the_list_is_in_queue_order_and_pages_past_an_item() {
     ..ItemQuery::default()
   };
   let last = client.items(&last).await.expect("listed");
-  assert_eq!((ids(&last), last.more), (vec![first.id], false));
+  assert_eq!((ids(&last), last.more), (vec![first.id, later.id], false));
+  let past_first = ItemQuery {
+    after: Some(first.id),
+    ..ItemQuery::default()
+  };
+  assert_eq!(ids(&client.items(&past_first).await.expect("listed")), [later.id]);
 }
 
 #[tokio::test]

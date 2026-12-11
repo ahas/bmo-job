@@ -288,7 +288,7 @@ impl Store {
         let next: Option<i64> = sqlx::query_scalar(
           "SELECT id FROM items WHERE queue_name = $1 AND state = 'open' AND \
            (assignee_name IS NULL OR assignee_name = $2) \
-           ORDER BY priority DESC, position, id LIMIT 1",
+           ORDER BY priority, position, id LIMIT 1",
         )
         .bind(&ask.queue_name)
         .bind(&ask.assignee_name)

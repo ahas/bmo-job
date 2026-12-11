@@ -140,7 +140,7 @@
         "null"
       ],
       "format": "int64",
-      "description": "Its priority, highest first."
+      "description": "Its priority, lowest first; a negative number is allowed."
     },
     "noticesOff": {
       "type": [
