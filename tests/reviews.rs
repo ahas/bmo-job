@@ -24,6 +24,7 @@ async fn entries_are_kept_in_order_and_the_item_counts_its_rejections() {
   let client = service.client();
   let item = service.open_item("build", "one").await;
   let moves = [
+    (ReviewKind::Plan, 1, "job:1"),
     (ReviewKind::Report, 1, "job:1"),
     (ReviewKind::Question, 1, "job:1"),
     (ReviewKind::Answer, 1, "job:1"),
@@ -51,6 +52,7 @@ async fn entries_are_kept_in_order_and_the_item_counts_its_rejections() {
     ..ReviewQuery::default()
   };
   assert_eq!(client.reviews(item.id, &one_run).await.expect("read").items.len(), 2);
+  // The work divided into parts is no time it was sent back.
   assert_eq!(client.item(item.id).await.expect("read").rejections, 2);
 }
 

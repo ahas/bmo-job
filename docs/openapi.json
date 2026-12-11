@@ -2459,6 +2459,7 @@
         "description": "What one entry of a review is.",
         "enum": [
           "opened",
+          "plan",
           "report",
           "question",
           "answer",
@@ -3872,7 +3873,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "summary": "Append an entry to an item's review: a report, a question, an answer, a rejection, a pass, an escalation, a ruling, or the work accepted.",
+        "summary": "Append an entry to an item's review: the work divided into parts, a report, a question, an answer, a rejection, a pass, an escalation, a ruling, or the work accepted.",
         "tags": [
           "items"
         ],

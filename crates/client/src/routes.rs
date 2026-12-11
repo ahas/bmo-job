@@ -355,7 +355,7 @@ pub fn routes() -> Vec<Route> {
       "/items/{itemId}/reviews",
       "createItemsReviewsByItemId",
       "items",
-      "Append an entry to an item's review: a report, a question, an answer, a rejection, a pass, an escalation, a ruling, or the work accepted.",
+      "Append an entry to an item's review: the work divided into parts, a report, a question, an answer, a rejection, a pass, an escalation, a ruling, or the work accepted.",
     )
     .with(None, Some(referred::<NewReview>), vec![json::<Review>(201, "The entry appended.")], &[BadRequest, NotFound]),
     route(

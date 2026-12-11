@@ -157,7 +157,7 @@ export interface paths {
         /** An item's review, oldest first. */
         get: operations["listItemsReviewsByItemId"];
         put?: never;
-        /** Append an entry to an item's review: a report, a question, an answer, a rejection, a pass, an escalation, a ruling, or the work accepted. */
+        /** Append an entry to an item's review: the work divided into parts, a report, a question, an answer, a rejection, a pass, an escalation, a ruling, or the work accepted. */
         post: operations["createItemsReviewsByItemId"];
         delete?: never;
         options?: never;
@@ -1501,7 +1501,7 @@ export interface components {
          * @description What one entry of a review is.
          * @enum {string}
          */
-        ReviewKind: "opened" | "report" | "question" | "answer" | "rejection" | "correction" | "pass" | "escalation" | "ruling" | "accepted";
+        ReviewKind: "opened" | "plan" | "report" | "question" | "answer" | "rejection" | "correction" | "pass" | "escalation" | "ruling" | "accepted";
         /** @description One page of a list, and whether anything stands past its last member. */
         ReviewPage: {
             items: components["schemas"]["Review"][];

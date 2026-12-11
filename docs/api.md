@@ -495,6 +495,7 @@ whole), `round` (1 upward: the turn of the examination it belongs to), `kind`, `
 
 | Kind | The entry is |
 |---|---|
+| `plan` | The work divided into parts before it is done: how many, and what each covers |
 | `report` | What the one doing the work tells of it |
 | `question` | A question the one examining it puts to the one doing it |
 | `answer` | The answer the one doing the work gives to a question |

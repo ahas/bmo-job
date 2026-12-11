@@ -9,6 +9,7 @@ wire_enum! {
   /// What one entry of a review is.
   ReviewKind {
     Opened = "opened",
+    Plan = "plan",
     Report = "report",
     Question = "question",
     Answer = "answer",
