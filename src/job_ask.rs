@@ -888,8 +888,7 @@ pub async fn ask(
     voice: orderer.voice.as_deref(),
   };
 
-  let (question, watch) =
-    put(client, receiver, &opening, &at, stop.as_mut()).await?;
+  let (question, watch) = put(client, receiver, &opening, &at, stop.as_mut()).await?;
 
   wait_on(client, receiver, question, watch, stop).await
 }

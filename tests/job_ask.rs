@@ -472,7 +472,10 @@ async fn the_question_turn_is_one_line_naming_the_question_the_item_and_the_aske
   let turn = order_text(&heard, 0);
 
   assert_eq!(turn, format!("#{} on #{item} from job-7, 1m to settle", question.id));
-  assert_eq!(heard.orders.lock().expect("the orders")[0]["kind"], "question-for-supervisor");
+  assert_eq!(
+    heard.orders.lock().expect("the orders")[0]["kind"],
+    format!("question-for-supervisor:{}", question.id)
+  );
 
   to_owner(&service, question.id).await;
   client
@@ -937,7 +940,7 @@ async fn a_talk_waits_out_a_receiver_restart_and_reaches_the_room_once() {
 
   assert_eq!(code, 0, "{err}");
   assert_eq!(out.trim(), "one");
-  assert!(order_text(&heard, 0).contains("one keeps it simple"));
+  assert!(order_text(&heard, 0).contains(&format!("#{} from job-7 replied", question.id)));
   assert_eq!(heard.orders.lock().expect("the orders").len(), 1);
 
   let replies = client
@@ -1790,12 +1793,21 @@ async fn the_line_tells_who_holds_the_question_and_what_is_left_of_the_superviso
     format!("#{id} on #4811 from job-7 replied, choices changed, 1m to settle")
   );
 
-  let open_ended = bmo_job_client::Question { due_at: None, ..held.clone() };
+  let open_ended = bmo_job_client::Question {
+    due_at: None,
+    ..held.clone()
+  };
 
-  assert_eq!(order_line(&open_ended, 4811, 1_000_000, Line::Asked), format!("#{id} on #4811 from job-7"));
+  assert_eq!(
+    order_line(&open_ended, 4811, 1_000_000, Line::Asked),
+    format!("#{id} on #4811 from job-7")
+  );
   assert_eq!(order_line(&open_ended, 0, 1_000_000, Line::Asked), format!("#{id} from job-7"));
 
-  let owners = bmo_job_client::Question { addressee: QuestionAddressee::Person, ..held };
+  let owners = bmo_job_client::Question {
+    addressee: QuestionAddressee::Person,
+    ..held
+  };
 
   assert_eq!(
     order_line(&owners, 4811, 1_000_000, Line::Asked),

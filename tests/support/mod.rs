@@ -275,18 +275,21 @@ impl Service {
     let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).expect("the time");
     let now = i64::try_from(since.as_millis()).expect("the time fits");
 
-    Self::start_on(quick_delivery(), Unattended::default(), Questions::default(), access(), asking, now).await
+    Self::start_on(quick_delivery(), Unattended::default(), Questions::default(), access(), asking, now)
+      .await
   }
 
   /// The service whose calls made for a person are judged by the relations `judging` makes of the test's account
   /// service.
   pub async fn start_judging(judging: impl FnOnce(&Accounts) -> Relations) -> Self {
-    Self::start_on(quick_delivery(), Unattended::default(), Questions::default(), access(), judging, START).await
+    Self::start_on(quick_delivery(), Unattended::default(), Questions::default(), access(), judging, START)
+      .await
   }
 
   /// The service whose questions wait `wait_ms` on whoever holds them at the most.
   pub async fn start_with_question_wait(wait_ms: i64) -> Self {
-    Self::start_on(quick_delivery(), Unattended::default(), Questions { wait_ms }, access(), asking, START).await
+    Self::start_on(quick_delivery(), Unattended::default(), Questions { wait_ms }, access(), asking, START)
+      .await
   }
 
   /// The service whose raised items open by themselves where they carry one of `labels`.
@@ -299,7 +302,8 @@ impl Service {
 
   /// The service taking `access` in place of every test's tokens.
   pub async fn start_taking(access: Access) -> Self {
-    Self::start_on(quick_delivery(), Unattended::default(), Questions::default(), access, asking, START).await
+    Self::start_on(quick_delivery(), Unattended::default(), Questions::default(), access, asking, START)
+      .await
   }
 
   async fn start_on(
