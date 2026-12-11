@@ -53,6 +53,11 @@ The account service the service asks who reaches what (docs/api.md, "Access").
 | `address` | The account service's base address |
 | `token_file` | The file holding the bearer token the account service takes for its relation routes, read as `[server] token_file` is |
 
+The service calls it under its own key, the file `env/identity/job.token` of the data root, which the deployment makes
+once; where that file is not read, the service says so as it starts, declares no relation and calls the account service
+with the bearer alone. The key is also what the service asks the account service about when a unit calls it under
+one (docs/api.md, "Access").
+
 It is read in console mode alone (docs/api.md, "Access"). Left out there, nothing is asked: every call made for a
 person is answered 503 `access-unchecked`, and the platform's calls pass as before. In standalone mode the section
 is not read, its token file included.

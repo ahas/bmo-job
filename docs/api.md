@@ -33,9 +33,25 @@ notices off (Items, "Held, and why" and "Notices switched off"), and who holds a
   from an item"), whether it may settle a question put to the supervisor, ask a person, put a question to a
   person or take it back (Questions and replies, "The addressee"), and which moves of an item's close record it
   may make (Items, "Where its closes stand").
-- **A call is made for the platform or for a person.** A request carrying the header `Acting-Account`, a
-  positive account id, is made for the person of that account; one without it is the platform's, and passes as
-  its token lets it. A header that is not a positive integer is answered 400 `bad-request`.
+- **A call is made for the unit that makes it or for a person.** A request carrying the header `Acting-Account`, a
+  positive account id, is made for the person of that account; one without it is the caller's own, and a token of
+  the settings lets it pass as it is. A header that is not a positive integer is answered 400 `bad-request`.
+- **A bearer that is no token of the settings is a unit's key.** The service asks the account service whose key it
+  is and whether that unit holds what the call needs (`POST /callers/check`); a key the account service does not
+  know, or a unit that holds less, is answered 403 `forbidden`, and with no bearer at all 401 `unauthorized`. A
+  unit holds `viewer` to read and `editor` to change, on the item a call names, the queue it names, or the service
+  as `job/service:root`; for a list or a raise that names no one item it holds them on every item, `job/item:*`, or
+  every queue, `job/queue:*`; the health route needs `viewer` on `job/health:root`. A unit that names the person it
+  acts for in `Acting-Account` needs `act_for` on that person, `job/user:*` for every person, and the person holds
+  the relation, never the unit's own. A call whose key is not judged, the account service not answering, is
+  answered 503 `access-unchecked`. A unit that is a member of `job/role:supervisor` speaks as the supervisor of the
+  work in the changes it makes, as a caller marked `supervises` does. The caller's name is the unit's namespace.
+  Standalone mode and a console mode that names no account service take no key.
+- **The service's own design is declared as relations.** `relations.toml` at the root, compiled into the binary,
+  lists the units that call the service, what each holds on which object and why; the service declares it whole to
+  the account service under its own key, `env/identity/job.token` of the data root, as it starts, and again until
+  the account service answers. A refusal is said once on the standard error and the service goes on. Every call the
+  service makes to the account service carries that key.
 - **The platform mode decides whether anything is judged.** The service reads it once as it starts from the data
   root's `env/platform-mode`, the bare word `standalone` or `console`; a file that is missing, unreadable, empty or
   names another word is console mode, said in one line as it starts. Each deployment writes the input's default,
@@ -60,11 +76,12 @@ notices off (Items, "Held, and why" and "Notices switched off"), and who holds a
 - **An item belongs to the account its work is for.** `account` is fixed when it is raised: the raise's own
   `account`, else the person the call is made for, else the account of the item it is raised from, else none,
   the platform's own work. The service writes that person as the item's `owner` in the account service before the
-  raise is kept, so a raise the account service refuses keeps nothing. A person raising for an account not
+  raise is kept, so a raise the account service refuses keeps nothing; an item with no account is owned by
+  `system:root`, written as the account service answers, and the raise is kept meanwhile. A person raising for an account not
   their own needs `editor` on the service, and a raise from an item needs `viewer` on that item. An item kept
   before items carried an account took the account its own record names (docs/schema.md, version 17), and the
   service writes those owners to the account service in the background, again until each is written; one with no
-  such trace stays the platform's own.
+  such trace is the platform's own, owned by `system:root`.
 - **A refusal or failure is one body:** `code`, the code a machine reads, and `error`, one English sentence;
   where the refusal has them to say, `whoMay`, who may do what was refused, and `next`, the step the caller
   takes instead, each left out where there is none. This is the application SDK's refusal shape, and what a

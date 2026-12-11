@@ -2,7 +2,7 @@
 
 The service keeps everything it holds in one SQLite database, the one `[database] url` names (docs/settings.md).
 The schema starts at the 1.0.0 baseline, version 9, and each step since raises its version by one; the
-current version is 19. The database's own user version records the version it holds. The first time the
+current version is 20. The database's own user version records the version it holds. The first time the
 service opens a database with no tables it makes every table of the baseline and takes every step after it.
 A database at the baseline or a step past it takes the steps it lacks when the service opens it, each adding
 what it adds and keeping every row; an install from before 1.0.0 at its last release holds the baseline
@@ -21,6 +21,7 @@ before 1.0.0 brings it up first. One of a later version than the current is refu
 | 17 | An item's `account`, the account whose person its work is for, and the `owners_unwritten` table, the items whose owner relation the account service is still to be told. An item standing then takes the account its record names: its own `account` label, else the nearest item up its `raised_by` line that carries one, else, up the same line, the one account every labelled item of its scope, or of its requester's name, names. One with no such trace takes none and stays the platform's own. Every item that takes an account waits in `owners_unwritten` |
 | 18 | Every item standing in the queue carries its waiting reason: one standing there without one takes `queued` |
 | 19 | An item's `hold_waits`, what its hold waits for, an empty list on every item standing then |
+| 20 | Every item standing with no account waits in `owners_unwritten`, so the platform's owner relation is written for it |
 
 ## The rules of every table
 

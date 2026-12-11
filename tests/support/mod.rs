@@ -3,7 +3,7 @@
 //! tokens of three callers, one of them supervising the work, and asking an account service of the test's own
 //! what a person reaches.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -95,8 +95,15 @@ pub fn quick_delivery() -> DeliveryPolicy {
 /// The token the test's account service takes.
 pub const ACCOUNTS_TOKEN: &str = "accounts-token";
 
-/// An account service of the test's own, answering `/relations/checks` and `PUT /relations` the way the deployment's
-/// does: owning is also editing and editing also viewing, and a governing person holds editor and viewer on
+/// A call the account service was made, by its route, and the `Caller-Key` it carried.
+pub type Heard = (String, Option<String>);
+
+/// A declaration the account service was made, the `Caller-Key` it came under and its body.
+pub type Declaration = (Option<String>, serde_json::Value);
+
+/// An account service of the test's own, answering `/relations/checks`, `PUT /relations`, `POST /callers/check` and
+/// `PUT /relations/designed` the way the deployment's does: owning is also editing and editing also viewing, a
+/// relation given for every object of a kind holds on each, and a governing person holds editor and viewer on
 /// everything. Each relation written stands in memory; going down answers every call 503.
 #[derive(Clone)]
 pub struct Accounts {
@@ -105,6 +112,14 @@ pub struct Accounts {
   governing: Arc<Mutex<BTreeSet<i64>>>,
   down: Arc<AtomicBool>,
   asked: Arc<AtomicUsize>,
+  /// The keys the service knows, each the namespace of the unit it belongs to.
+  keys: Arc<Mutex<BTreeMap<String, String>>>,
+  /// What each call named as `Caller-Key`, by the route it came to.
+  heard: Arc<Mutex<Vec<Heard>>>,
+  /// Each declaration, with the key it came under.
+  declared: Arc<Mutex<Vec<Declaration>>>,
+  /// The status the declaration is answered with.
+  declaring: Arc<AtomicUsize>,
 }
 
 #[derive(serde::Deserialize, serde::Serialize, Clone)]
@@ -137,6 +152,7 @@ impl Accounts {
       axum::Json(asked): axum::Json<Checks>,
     ) -> Result<axum::Json<serde_json::Value>, StatusCode> {
       accounts.asked.fetch_add(1, Ordering::SeqCst);
+      accounts.hear("checks", &headers);
       if accounts.down.load(Ordering::SeqCst) {
         return Err(StatusCode::SERVICE_UNAVAILABLE);
       }
@@ -153,6 +169,7 @@ impl Accounts {
       axum::Json(tuple): axum::Json<TupleBody>,
     ) -> StatusCode {
       accounts.asked.fetch_add(1, Ordering::SeqCst);
+      accounts.hear("write", &headers);
       if accounts.down.load(Ordering::SeqCst) {
         return StatusCode::SERVICE_UNAVAILABLE;
       }
@@ -163,6 +180,70 @@ impl Accounts {
       StatusCode::NO_CONTENT
     }
 
+    #[derive(serde::Deserialize)]
+    struct CallerAsk {
+      key: String,
+      relation: String,
+      object: String,
+      #[serde(rename = "for")]
+      acting_for: Option<String>,
+    }
+
+    async fn callers(
+      State(accounts): State<Accounts>,
+      headers: HeaderMap,
+      axum::Json(ask): axum::Json<CallerAsk>,
+    ) -> Result<axum::Json<serde_json::Value>, StatusCode> {
+      accounts.asked.fetch_add(1, Ordering::SeqCst);
+      if accounts.down.load(Ordering::SeqCst) {
+        return Err(StatusCode::SERVICE_UNAVAILABLE);
+      }
+      if !bearer(&headers) {
+        return Err(StatusCode::UNAUTHORIZED);
+      }
+      let Some(caller) = accounts.keys.lock().expect("the keys").get(&ask.key).cloned() else {
+        return Ok(axum::Json(serde_json::json!({ "caller": null, "holds": false })));
+      };
+      let service = format!("service:{caller}");
+      let holds = match &ask.acting_for {
+        None => accounts.holds(&TupleBody {
+          subject: service,
+          relation: ask.relation,
+          object: ask.object,
+        }),
+        Some(person) => {
+          let namespace = ask.object.split_once('/').map_or("", |(namespace, _)| namespace);
+          let account = person.strip_prefix("user:").and_then(|id| id.parse::<i64>().ok());
+          account.is_some()
+            && accounts.holds(&TupleBody {
+              subject: service,
+              relation: "act_for".to_owned(),
+              object: format!("{namespace}/{person}"),
+            })
+            && accounts.holds(&TupleBody {
+              subject: person.clone(),
+              relation: ask.relation,
+              object: ask.object,
+            })
+        }
+      };
+      Ok(axum::Json(serde_json::json!({ "caller": caller, "holds": holds })))
+    }
+
+    async fn designed(
+      State(accounts): State<Accounts>,
+      headers: HeaderMap,
+      axum::Json(body): axum::Json<serde_json::Value>,
+    ) -> StatusCode {
+      accounts.asked.fetch_add(1, Ordering::SeqCst);
+      let key = headers.get("caller-key").and_then(|value| value.to_str().ok()).map(str::to_owned);
+      accounts.declared.lock().expect("the declarations").push((key, body));
+      match accounts.declaring.load(Ordering::SeqCst) {
+        0 => StatusCode::NO_CONTENT,
+        status => StatusCode::from_u16(status as u16).expect("a status"),
+      }
+    }
+
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("a loopback port");
     let address = listener.local_addr().expect("the port's address");
     let accounts = Self {
@@ -171,10 +252,16 @@ impl Accounts {
       governing: Arc::new(Mutex::new(BTreeSet::from([APPROVER_ACCOUNT]))),
       down: Arc::default(),
       asked: Arc::default(),
+      keys: Arc::default(),
+      heard: Arc::default(),
+      declared: Arc::default(),
+      declaring: Arc::default(),
     };
     let app = Router::new()
       .route("/relations/checks", post(checks))
       .route("/relations", put(write))
+      .route("/callers/check", post(callers))
+      .route("/relations/designed", put(designed))
       .with_state(accounts.clone());
     let task = tokio::spawn(async move {
       let _ = axum::serve(listener, app).await;
@@ -183,22 +270,33 @@ impl Accounts {
   }
 
   fn holds(&self, asked: &TupleBody) -> bool {
-    let Some(account) = asked.subject.strip_prefix("user:").and_then(|id| id.parse::<i64>().ok()) else {
-      return false;
-    };
-    if asked.relation != "owner" && self.governing.lock().expect("the governing").contains(&account) {
+    if let Some(account) = asked.subject.strip_prefix("user:").and_then(|id| id.parse::<i64>().ok())
+      && asked.relation != "owner"
+      && self.governing.lock().expect("the governing").contains(&account)
+    {
       return true;
     }
     let reaching: &[&str] = match asked.relation.as_str() {
       "viewer" => &["viewer", "editor", "owner"],
       "editor" => &["editor", "owner"],
       "owner" => &["owner"],
+      "member" => &["member"],
+      "act_for" => &["act_for"],
       _ => &[],
     };
+    let wide = asked.object.rsplit_once(':').map(|(kind, _)| format!("{kind}:*"));
     let tuples = self.tuples.lock().expect("the relations");
     reaching.iter().any(|relation| {
-      tuples.contains(&(asked.subject.clone(), (*relation).to_owned(), asked.object.clone()))
+      [Some(asked.object.clone()), wide.clone()]
+        .into_iter()
+        .flatten()
+        .any(|object| tuples.contains(&(asked.subject.clone(), (*relation).to_owned(), object)))
     })
+  }
+
+  fn hear(&self, route: &str, headers: &axum::http::HeaderMap) {
+    let key = headers.get("caller-key").and_then(|value| value.to_str().ok()).map(str::to_owned);
+    self.heard.lock().expect("the heard").push((route.to_owned(), key));
   }
 
   fn grant_tuple(&self, tuple: TupleBody) {
@@ -225,6 +323,44 @@ impl Accounts {
       relation.to_owned(),
       object.to_owned(),
     ))
+  }
+
+  /// Gives `subject`, a person, a unit's service or the platform, `relation` on `object`.
+  pub fn give(&self, subject: &str, relation: &str, object: &str) {
+    self.grant_tuple(TupleBody {
+      subject: subject.to_owned(),
+      relation: relation.to_owned(),
+      object: object.to_owned(),
+    });
+  }
+
+  /// Whether `subject` is written as `relation` of `object`, as written and nothing implied.
+  pub fn written_for(&self, subject: &str, relation: &str, object: &str) -> bool {
+    self.tuples.lock().expect("the relations").contains(&(
+      subject.to_owned(),
+      relation.to_owned(),
+      object.to_owned(),
+    ))
+  }
+
+  /// Makes `key` the key of the unit of `namespace`.
+  pub fn know_key(&self, key: &str, namespace: &str) {
+    self.keys.lock().expect("the keys").insert(key.to_owned(), namespace.to_owned());
+  }
+
+  /// The `Caller-Key` each check and write carried, in the order the calls came.
+  pub fn keys_heard(&self) -> Vec<Heard> {
+    self.heard.lock().expect("the heard").clone()
+  }
+
+  /// Each declaration made, the key it came under and its body.
+  pub fn declarations(&self) -> Vec<Declaration> {
+    self.declared.lock().expect("the declarations").clone()
+  }
+
+  /// Answers every declaration with `status`, where it is not the success `0` stands for.
+  pub fn refuse_declarations(&self, status: u16) {
+    self.declaring.store(usize::from(status), Ordering::SeqCst);
   }
 
   /// How many calls the service was made, checks and writes alike.

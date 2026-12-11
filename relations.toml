@@ -1,0 +1,172 @@
+# What the job service's own design allows, as relations of the account service (docs/api.md, "Access"). The service
+# declares these as it starts, under its key (docs/settings.md, `[accounts]`), and judges every call a unit makes under
+# its key against them. Every object stands in `job/`. `job/item:*` and `job/queue:*` stand for every item and every
+# queue; `job/service:root` is everything else the service keeps; `job/health:root` is its readiness; `job/role:supervisor`
+# is the voice of the work, whose members settle the questions put to the supervisor.
+
+# The platform's own.
+
+[[relation]]
+subject = "system:root"
+relation = "owner"
+object = "job/service:root"
+why = "The service as a whole is the platform's own: the event stream, subscriptions, scopes, label values and the leases belong to no person."
+
+# The readiness route, read by every unit that checks the service is up.
+
+[[relation]]
+subject = "service:testbed"
+relation = "viewer"
+object = "job/health:root"
+why = "The deployment checks the service is ready before it flips to a release."
+
+[[relation]]
+subject = "service:agency"
+relation = "viewer"
+object = "job/health:root"
+why = "The agency reads whether the service is ready before it files or leases work."
+
+[[relation]]
+subject = "service:web"
+relation = "viewer"
+object = "job/health:root"
+why = "The console shows whether the service is ready."
+
+[[relation]]
+subject = "service:receiver"
+relation = "viewer"
+object = "job/health:root"
+why = "The receiver reads whether the service is ready before it hands a room's words on."
+
+# The agency: the harness and every run it launches stand as one caller.
+
+[[relation]]
+subject = "service:agency"
+relation = "editor"
+object = "job/item:*"
+why = "The agency files, leases, changes and closes items and writes their notes, reports and reviews, for its supervisors and for every run it launches."
+
+[[relation]]
+subject = "service:agency"
+relation = "editor"
+object = "job/queue:*"
+why = "The agency reads and orders the queues, and holds and releases them."
+
+[[relation]]
+subject = "service:agency"
+relation = "editor"
+object = "job/service:root"
+why = "The agency reads the event stream, leases and subscriptions, and asks questions of no item."
+
+[[relation]]
+subject = "service:agency"
+relation = "member"
+object = "job/role:supervisor"
+why = "The supervisors' calls are the voice of the work: they settle a question put to the supervisor, put one to a person and permit a merge."
+
+[[relation]]
+subject = "service:agency"
+relation = "act_for"
+object = "job/user:*"
+why = "A hosted entry of a session acts for the person of the session's account, and the person's own relations judge it."
+
+# The console: a person's screens, and the deployment's own reads that name no person.
+
+[[relation]]
+subject = "service:web"
+relation = "act_for"
+object = "job/user:*"
+why = "The console acts for the signed-in person, whose own relations judge each call."
+
+[[relation]]
+subject = "service:web"
+relation = "editor"
+object = "job/item:*"
+why = "The console's own reads and writes of items, questions and their streams that name no person."
+
+[[relation]]
+subject = "service:web"
+relation = "editor"
+object = "job/queue:*"
+why = "The console's own reads of the queues that name no person."
+
+[[relation]]
+subject = "service:web"
+relation = "editor"
+object = "job/service:root"
+why = "The console reads the event stream and the leases of the whole service as the deployment's own."
+
+# The receiver's port: a room's holdings and move, the questions open in it, the owner's answer and talk.
+
+[[relation]]
+subject = "service:receiver"
+relation = "editor"
+object = "job/service:root"
+why = "The receiver port reads a room's holdings, moves a room, lists its open questions and settles or talks over a question for the owner."
+
+[[relation]]
+subject = "service:receiver"
+relation = "viewer"
+object = "job/item:*"
+why = "The receiver lists the open items."
+
+# The units that file into the service or ask through it.
+
+[[relation]]
+subject = "service:review"
+relation = "editor"
+object = "job/item:*"
+why = "The review files an item into a queue for each pull request it examines and writes its reviews."
+
+[[relation]]
+subject = "service:review"
+relation = "editor"
+object = "job/service:root"
+why = "The review reads what the service as a whole holds, as its caller does today."
+
+[[relation]]
+subject = "service:research"
+relation = "editor"
+object = "job/item:*"
+why = "The research files its repair items into the todo queue."
+
+[[relation]]
+subject = "service:work"
+relation = "editor"
+object = "job/item:*"
+why = "The work service files an item, changes it and adds its notes."
+
+[[relation]]
+subject = "service:work"
+relation = "editor"
+object = "job/service:root"
+why = "The work service subscribes to the service's events."
+
+[[relation]]
+subject = "service:node"
+relation = "editor"
+object = "job/item:*"
+why = "A node's hosted tool puts a question to the owner for an approval and reads its answer."
+
+[[relation]]
+subject = "service:node"
+relation = "editor"
+object = "job/service:root"
+why = "The question a node's tool asks names no item, so it and its replies are judged on the service."
+
+# no relation: a person's own raise makes the person the item's owner, and every item and queue the service keeps
+# stands as an object of its own as it is made; the service writes `(user:<account>, owner, job/item:<id>)` itself, under
+# its key, which the account service allows for objects of `job/` alone.
+# no relation: the service's own writes of those owners and its reads of a person's relations travel under its key; the
+# account service takes them for its own namespace, so no line stands for the service calling the account service.
+# no relation: a deployment's unattended labels are settings of this service alone; an item carrying one opens by itself,
+# and no unit or person is given anything.
+# no relation: the receiver speaks the owner's answer and talk on a port route that names no person, so no act_for
+# stands for it; the owner the port speaks for is the question's own addressee.
+# no relation: `bmo-job` verbs run from a person's shell or a run's own process and read the queues, holds and leases for
+# whoever holds the entry; they call under the token the run or shell carries, and each person's reach is judged on
+# `job/queue:<name>` and `job/item:<id>` as the person's own relations say.
+# no relation: the tool entries of the tool host (`queue.read`, `room.tools`) are capabilities the tool host grants an
+# agent; they are no tuple of the account service.
+# no relation: the service delivers each event to the address a subscriber registered, signed with the subscription's own
+# secret; the subscriber's route is its own to judge.

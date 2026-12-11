@@ -1196,7 +1196,10 @@ async fn main() -> ExitCode {
         .to_owned()
     })),
     Verb::Serve => ended(match Settings::load(&Settings::place()) {
-      Ok(settings) => bmo_job::serve(settings, PlatformMode::read(&data_root())).await,
+      Ok(settings) => {
+        let data_root = data_root();
+        bmo_job::serve(settings, PlatformMode::read(&data_root), &data_root).await
+      }
       Err(why) => Err(why),
     }),
     Verb::Mcp {

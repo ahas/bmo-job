@@ -7,7 +7,7 @@ use bmo_job::{Clock, Store};
 const SCHEMA: &str = include_str!("../src/store/schema.sql");
 
 /// The version the steps bring a store to, the current one.
-const CURRENT: i64 = 19;
+const CURRENT: i64 = 20;
 
 /// The steps from the baseline, version 9, to the current version.
 const STEPS: &str = concat!(
@@ -20,7 +20,8 @@ const STEPS: &str = concat!(
   include_str!("../src/store/migrate_v15.sql"),
   include_str!("../src/store/migrate_v16.sql"),
   include_str!("../src/store/migrate_v17.sql"),
-  include_str!("../src/store/migrate_v18.sql")
+  include_str!("../src/store/migrate_v18.sql"),
+  include_str!("../src/store/migrate_v19.sql")
 );
 
 /// The steps as far as version 16, which is where an install stands whose items name no account.
@@ -449,8 +450,8 @@ async fn an_install_at_version_16_gives_its_items_the_accounts_their_records_nam
     .expect("the line");
   assert_eq!(
     waiting,
-    (1..=9).map(|id| (id,)).collect::<Vec<_>>(),
-    "every item that took an account waits for its owner"
+    (1..=12).map(|id| (id,)).collect::<Vec<_>>(),
+    "every item waits for its owner: the person it took, or the platform where it took none"
   );
 }
 
@@ -478,8 +479,8 @@ async fn the_owners_waiting_are_written_once_the_account_service_answers() {
   accounts.set_down(true);
   assert_eq!(
     write_owners(&store, &relations).await.expect("a pass"),
-    2,
-    "both wait while the service is down"
+    3,
+    "all wait while the service is down"
   );
   assert!(!accounts.written(7, "owner", "job/item:1"));
 
@@ -491,6 +492,10 @@ async fn the_owners_waiting_are_written_once_the_account_service_answers() {
   );
   assert!(accounts.written(7, "owner", "job/item:1"));
   assert!(accounts.written(8, "owner", "job/item:2"));
+  assert!(
+    accounts.written_for("system:root", "owner", "job/item:3"),
+    "an item holding no account is the platform's own"
+  );
   assert!(
     store.owners_unwritten(0, 10).await.expect("the line").is_empty(),
     "each is let go once written"

@@ -54,6 +54,13 @@ instead, the section says so.
 - **The TypeScript types** in `package/` are compared with what openapi-typescript generates from the committed
   document, by the package's own test; `bun run generate` in `package/` writes them again.
 
+## The declared relations
+
+- **`relations.toml`** is the file the binary declares: every line reads with its `why`, its object stands in
+  `job/`, its subject is one a declaration takes, and a whole kind takes only the relations a kind takes.
+- **A key is judged by the account service,** a stand-in of the tests': a key it does not know or one that holds
+  less is refused, one that holds what the call needs passes, and so does a unit acting for a person it acts for.
+
 ## The layout
 
 - **Only Cargo manifests at the root.** A manifest of any other build tool at the root fails.

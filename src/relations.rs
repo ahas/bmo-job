@@ -5,6 +5,9 @@
 //! anything is judged: standalone holds every relation without asking and writes none; console asks the account
 //! service, and allows nothing it does not answer as held.
 
+use std::time::Duration;
+
+use bmo_app_service::{CALLER_KEY, Chain, Designed, Verdict};
 use bmo_job_client::Code;
 use serde::{Deserialize, Serialize};
 
@@ -17,6 +20,13 @@ pub const OWNER: &str = "owner";
 pub const EDITOR: &str = "editor";
 /// Reading a thing; editing it is also reading it.
 pub const VIEWER: &str = "viewer";
+/// Belonging to a group; it stands alone, and implies nothing else.
+pub const MEMBER: &str = "member";
+/// The right of a service to act for the people of a kind.
+pub const ACT_FOR: &str = "act_for";
+
+/// The namespace this service's objects, its declaration and its key stand under.
+pub const NAMESPACE: &str = "job";
 
 /// An item.
 pub fn item_object(id: i64) -> String {
@@ -32,10 +42,30 @@ pub fn queue_object(name: &str) -> String {
 /// and label values.
 pub const SERVICE_OBJECT: &str = "job/service:root";
 
+/// Every item: what a call that names no one item, as a list or a raise, is judged on where a unit makes it.
+pub const ITEMS_OBJECT: &str = "job/item:*";
+
+/// Every queue: what a list of queues is judged on where a unit makes it.
+pub const QUEUES_OBJECT: &str = "job/queue:*";
+
+/// The readiness the health route answers.
+pub const HEALTH_OBJECT: &str = "job/health:root";
+
+/// The units that speak as the supervisor of the work stand as its members.
+pub const SUPERVISOR_OBJECT: &str = "job/role:supervisor";
+
+/// The people of this service a unit acts for: the person of `account`.
+pub fn person_object(account: i64) -> String {
+  format!("{NAMESPACE}/user:{account}")
+}
+
 /// A person as a subject.
 pub fn user(account: i64) -> String {
   format!("user:{account}")
 }
+
+/// The subject of the platform's own, which owns what no person does.
+pub const SYSTEM: &str = "system:root";
 
 /// One relation: a subject, a relation and an object.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -52,6 +82,23 @@ impl Tuple {
       subject: user(account),
       relation,
       object,
+    }
+  }
+
+  /// The platform's own subject in `relation` to `object`.
+  pub fn system(relation: &'static str, object: String) -> Self {
+    Self {
+      subject: SYSTEM.to_owned(),
+      relation,
+      object,
+    }
+  }
+
+  /// `account` the owner of `object`, or the platform where the object is no person's.
+  pub fn owner(account: Option<i64>, object: String) -> Self {
+    match account {
+      Some(account) => Self::person(account, OWNER, object),
+      None => Self::system(OWNER, object),
     }
   }
 }
@@ -73,8 +120,14 @@ enum Judging {
 struct Reach {
   address: String,
   token: String,
+  /// The key the service calls the account service under, where it holds one.
+  key: Option<String>,
   http: reqwest::Client,
+  chain: Chain,
 }
+
+/// How long one call to the account service waits for an answer.
+const WAIT: Duration = Duration::from_secs(15);
 
 impl Relations {
   /// The relations of `mode`: in console mode the account service `accounts` names, its address and token.
@@ -111,13 +164,32 @@ impl Relations {
     let http = bmo_app_transport::apply(reqwest::Client::builder().no_proxy(), &address)
       .build()
       .unwrap_or_default();
+    let chain = Chain::new(&address, &token, NAMESPACE, WAIT)
+      .with_road(|builder, address| bmo_app_transport::apply(builder.no_proxy(), address));
     Self {
       judging: Judging::Console(Some(Reach {
         address,
         token,
+        key: None,
         http,
+        chain,
       })),
     }
+  }
+
+  /// The same relations with every call to the account service made under `key`, the service's own, which the
+  /// account service takes for the namespace `job` and allows to write the objects of that namespace alone. No key
+  /// leaves the calls as they were.
+  pub fn keyed(mut self, key: Option<String>) -> Self {
+    if let Judging::Console(Some(reach)) = &mut self.judging {
+      reach.key = key.map(|key| key.trim().to_owned()).filter(|key| !key.is_empty());
+    }
+    self
+  }
+
+  /// Whether the account service is named, so a key a call carries can be asked about.
+  pub fn names_accounts(&self) -> bool {
+    matches!(self.judging, Judging::Console(Some(_)))
   }
 
   fn reach(&self) -> Result<&Reach, Refusal> {
@@ -147,9 +219,7 @@ impl Relations {
     }
     let reach = self.reach()?;
     let answer = reach
-      .http
-      .post(format!("{}/relations/checks", reach.address))
-      .bearer_auth(&reach.token)
+      .signed(reach.http.post(format!("{}/relations/checks", reach.address)))
       .json(&Checks { checks: asked })
       .send()
       .await
@@ -193,6 +263,40 @@ impl Relations {
     Err(forbidden(account, relation, &object, what))
   }
 
+  /// What the account service says of the unit `key` belongs to: its namespace, and whether it holds `relation` on
+  /// `object`, for the person of `acting` where one is named also whether it acts for them and they hold it. A key
+  /// the account service does not know has no namespace and holds nothing; a service that does not answer is
+  /// refused as unchecked, so nothing is allowed on a guess.
+  pub async fn caller_holds(
+    &self,
+    key: &str,
+    relation: &str,
+    object: &str,
+    acting: Option<i64>,
+  ) -> Result<Verdict, Refusal> {
+    let reach = self.reach()?;
+    let person = acting.map(user);
+    reach
+      .chain
+      .check_caller(key, relation, object, person.as_deref())
+      .await
+      .map_err(|error| unchecked(&format!("The account service did not answer a caller check: {error}.")))
+  }
+
+  /// Declares the relations of this service's design to the account service under its key, again each `pause`
+  /// while the account service does not answer, and answers why where it refuses them or no key stands.
+  pub async fn declare(&self, lines: &[Designed], pause: Duration) -> Result<(), String> {
+    let reach = self.reach().map_err(|refusal| refusal.sentence)?;
+    let Some(key) = &reach.key else {
+      return Err("the service holds no key to declare its relations under".to_owned());
+    };
+    reach
+      .chain
+      .declare_when_answered(key, lines, pause)
+      .await
+      .map_err(|refused| refused.to_string())
+  }
+
   /// Writes one relation, and answers whether it was written: standalone mode keeps no relation and writes none.
   /// One that stands already changes nothing.
   pub async fn write(&self, tuple: &Tuple) -> Result<bool, Refusal> {
@@ -201,9 +305,7 @@ impl Relations {
     }
     let reach = self.reach()?;
     reach
-      .http
-      .put(format!("{}/relations", reach.address))
-      .bearer_auth(&reach.token)
+      .signed(reach.http.put(format!("{}/relations", reach.address)))
       .json(tuple)
       .send()
       .await
@@ -215,6 +317,17 @@ impl Relations {
           tuple.subject, tuple.relation, tuple.object
         ))
       })
+  }
+}
+
+impl Reach {
+  /// The call carrying the account service's bearer, and the service's key where it holds one.
+  fn signed(&self, call: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
+    let call = call.bearer_auth(&self.token);
+    match &self.key {
+      Some(key) => call.header(CALLER_KEY, key),
+      None => call,
+    }
   }
 }
 

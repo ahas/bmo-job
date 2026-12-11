@@ -5,11 +5,16 @@ use crate::refusal::Refusal;
 
 impl Store {
   /// Up to `limit` items past key `after` whose owner relation is still to be written, lowest key first, each
-  /// with the account it is for: none for an item gone or one holding no account.
-  pub async fn owners_unwritten(&self, after: i64, limit: i64) -> Result<Vec<(i64, Option<i64>)>, Refusal> {
+  /// with whether the item still stands and the account it is for: none for one holding no account, the platform's
+  /// own.
+  pub async fn owners_unwritten(
+    &self,
+    after: i64,
+    limit: i64,
+  ) -> Result<Vec<(i64, bool, Option<i64>)>, Refusal> {
     Ok(
       sqlx::query_as(
-        "SELECT owners_unwritten.item_id, items.account FROM owners_unwritten \
+        "SELECT owners_unwritten.item_id, items.id IS NOT NULL, items.account FROM owners_unwritten \
          LEFT JOIN items ON items.id = owners_unwritten.item_id WHERE owners_unwritten.item_id > $1 \
          ORDER BY owners_unwritten.item_id LIMIT $2",
       )

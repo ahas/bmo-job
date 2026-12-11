@@ -44,7 +44,7 @@ pub(crate) type Tx = Transaction<'static, Sqlite>;
 const BASELINE_VERSION: i64 = 9;
 
 /// The steps that bring a database from the baseline up to the current version, each from the version it reads.
-const STEPS: [(i64, &str); 10] = [
+const STEPS: [(i64, &str); 11] = [
   (9, include_str!("migrate_v9.sql")),
   (10, include_str!("migrate_v10.sql")),
   (11, include_str!("migrate_v11.sql")),
@@ -55,6 +55,7 @@ const STEPS: [(i64, &str); 10] = [
   (16, include_str!("migrate_v16.sql")),
   (17, include_str!("migrate_v17.sql")),
   (18, include_str!("migrate_v18.sql")),
+  (19, include_str!("migrate_v19.sql")),
 ];
 
 /// The schema's version, kept in the database's own user version: the baseline's raised by each step.

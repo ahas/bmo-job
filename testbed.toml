@@ -57,6 +57,13 @@ if ! grep -q '[^[:space:]]' "$mode" 2>/dev/null; then
 fi
 '''
 
+# The key the service calls the account service under and declares its relations with (`relations.toml`), made once
+# and left as it stands: the file `env/identity/job.token` under the data root.
+[[deploy.step]]
+id = "identity"
+phase = "before-flip"
+command = "bmo-testbed identity job"
+
 # The binary, linked into `.local/bin` under the home directory beside `bmo`, which serves the nouns it
 # declares from there (docs/deploy.md, "The unit command").
 [[deploy.step]]

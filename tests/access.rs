@@ -1,5 +1,6 @@
-//! Access and the error shape: the token on every route, in either shape it is made in, a route that is not
-//! served, and a request not of a route's shape (docs/api.md, "Access").
+//! Access and the error shape: the token on every route, in either shape it is made in, a bearer that is no token
+//! the settings name asked of the account service as a key, a route that is not served, and a request not of a
+//! route's shape (docs/api.md, "Access").
 
 use crate::support;
 
@@ -19,7 +20,7 @@ async fn every_route_takes_the_token() {
   let service = Service::start().await;
   let wrong = JobClient::new(&service.url, "not-the-token").expect("a client");
   let refused = wrong.health().await.expect_err("the wrong token");
-  assert_eq!((refused.status(), refused.code()), (Some(401), Some("unauthorized")));
+  assert_eq!((refused.status(), refused.code()), (Some(403), Some("forbidden")));
   let bare = reqwest::get(format!("{}/items", service.url)).await.expect("answered");
   assert_eq!(bare.status().as_u16(), 401);
   let body: ErrorBody = bare.json().await.expect("a refusal in the error shape");
@@ -43,7 +44,7 @@ async fn a_token_is_taken_bare_as_before_or_with_the_installs_prefix_and_compare
   }
   for near in [format!("sk-bmo-{bare}"), "cd".repeat(32)] {
     let refused = service.client_with(&near).health().await.expect_err("a near token");
-    assert_eq!((refused.status(), refused.code()), (Some(401), Some("unauthorized")));
+    assert_eq!((refused.status(), refused.code()), (Some(403), Some("forbidden")));
   }
 }
 

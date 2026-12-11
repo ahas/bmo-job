@@ -1,6 +1,7 @@
 //! Who a request is made by: the tokens the service takes, each naming its caller and whether it speaks as the
-//! supervisor of the work, and the person a call acts for (docs/api.md, "Access" and 「The addressee」;
-//! docs/settings.md, `[callers]`). What a person reaches is the account service's to answer, never this one's.
+//! supervisor of the work, a unit's key, which the account service names the caller of, and the person a call acts
+//! for (docs/api.md, "Access" and 「The addressee」; docs/settings.md, `[callers]`). What a person or a unit reaches
+//! is the account service's to answer, never this one's.
 
 use bmo_job_client::ApprovalKind;
 use subtle::ConstantTimeEq;
@@ -15,9 +16,12 @@ pub struct Caller {
   /// ahead of the work. It is the protocol's voice, which grants no person anything.
   pub supervises: bool,
   /// The account of the person the call acts for, as its `Acting-Account` header names it; none where the call is
-  /// the platform's own. Every call acting for a person has passed the account service's check before a route
+  /// the caller's own. Every call acting for a person has passed the account service's check before a route
   /// reads it.
   pub acting: Option<i64>,
+  /// Whether the caller came in by its key rather than a token of the settings: the account service has judged
+  /// what the call reaches, for the person it acts for where it names one, before any route reads it.
+  pub keyed: bool,
 }
 
 impl Caller {
@@ -27,6 +31,7 @@ impl Caller {
       name: None,
       supervises: false,
       acting: None,
+      keyed: false,
     }
   }
 
@@ -36,6 +41,15 @@ impl Caller {
       name: Some(name.to_owned()),
       supervises: false,
       acting: None,
+      keyed: false,
+    }
+  }
+
+  /// The unit `namespace`, which called under its own key.
+  pub fn keyed(namespace: &str) -> Self {
+    Self {
+      keyed: true,
+      ..Self::named(namespace)
     }
   }
 

@@ -48,7 +48,8 @@ file = "job/tokens/review.token"
 # supervises. Who reaches what is the account service's relations: a person a caller acts for opens a draft where they
 # hold editor on it, and an item filed on its owner's own word opens at once. The account service is asked with the
 # bearer its install hands every caller, `web.server` in env/web.token, which its server alone takes: bmo-web's
-# accounts document, 「Where it answers」, names bmo-job among the callers holding that token in their own settings.
+# accounts document, 「Where it answers」, names bmo-job among the callers holding that token in their own settings,
+# and under the key of its own, `env/identity/job.token`, which the deployment makes.
 # The review of a pull request opens by itself.
 [[settings]]
 file = "env/bmo-job.toml"
