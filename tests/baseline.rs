@@ -25,6 +25,21 @@ const STEPS: &str = concat!(
   include_str!("../src/store/migrate_v20.sql")
 );
 
+/// The steps as far as version 20, which is where an install stands whose priorities still count the other way.
+const THROUGH_V20: &str = concat!(
+  include_str!("../src/store/migrate_v9.sql"),
+  include_str!("../src/store/migrate_v10.sql"),
+  include_str!("../src/store/migrate_v11.sql"),
+  include_str!("../src/store/migrate_v12.sql"),
+  include_str!("../src/store/migrate_v13.sql"),
+  include_str!("../src/store/migrate_v14.sql"),
+  include_str!("../src/store/migrate_v15.sql"),
+  include_str!("../src/store/migrate_v16.sql"),
+  include_str!("../src/store/migrate_v17.sql"),
+  include_str!("../src/store/migrate_v18.sql"),
+  include_str!("../src/store/migrate_v19.sql")
+);
+
 /// The steps as far as version 16, which is where an install stands whose items name no account.
 const THROUGH_V16: &str = concat!(
   include_str!("../src/store/migrate_v9.sql"),
@@ -546,5 +561,46 @@ async fn an_install_at_version_16_puts_the_queues_reason_on_its_items_standing_i
       ("Set aside".to_owned(), String::new()),
     ],
     "an item standing in the queue without a reason takes the queue's own, one it carries stands, and an item set aside is touched nothing"
+  );
+}
+
+/// An install at version 20 counted a higher priority first; the step for the new order negates each priority it
+/// keeps, so one that stood at 5 reads -5 (docs/api.md, "Its place in a queue").
+#[tokio::test]
+async fn an_install_at_version_20_reads_its_priorities_the_other_way() {
+  let directory = tempfile::tempdir().expect("a directory");
+  let url = format!("sqlite://{}?mode=rwc", directory.path().join("job.db").display());
+  let pool = sqlx::SqlitePool::connect(&url).await.expect("the store");
+  sqlx::raw_sql(&format!(
+    r#"{SCHEMA} {THROUGH_V20}
+     INSERT INTO items (title, brief, state, queue_name, position, priority, labels, approvals, created_at,
+                        changed_at)
+       VALUES ('High', 'Its brief', 'open', 'todo', 1, 5, '{{}}', '[]', 1, 1);
+     INSERT INTO items (title, brief, state, queue_name, position, priority, labels, approvals, created_at,
+                        changed_at)
+       VALUES ('Plain', 'Its brief', 'open', 'todo', 2, 0, '{{}}', '[]', 1, 1);
+     INSERT INTO items (title, brief, state, queue_name, position, priority, labels, approvals, created_at,
+                        changed_at)
+       VALUES ('Low', 'Its brief', 'open', 'todo', 3, -2, '{{}}', '[]', 1, 1);
+     PRAGMA user_version = 20;"#
+  ))
+  .execute(&pool)
+  .await
+  .expect("the install");
+  pool.close().await;
+
+  drop(Store::open(&url, Clock::manual(0)).await.expect("the store opens"));
+  let pool = sqlx::SqlitePool::connect(&url).await.expect("the store");
+
+  assert_eq!(shape(&pool).await.0, CURRENT, "the step is taken");
+  let priorities: Vec<(String, i64)> =
+    sqlx::query_as("SELECT title, priority FROM items ORDER BY position")
+      .fetch_all(&pool)
+      .await
+      .expect("the priorities");
+  assert_eq!(
+    priorities,
+    vec![("High".to_owned(), -5), ("Plain".to_owned(), 0), ("Low".to_owned(), 2)],
+    "each priority is negated and zero stays"
   );
 }
