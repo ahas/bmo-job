@@ -289,6 +289,7 @@ async fn a_rewrite_writes_the_new_words_and_keeps_the_old_as_one_row() {
         actor_name: "chat-agent".to_owned(),
         background: Some("the grounds as they now stand".to_owned()),
         goal: Some("the goal the instruction rewrote".to_owned()),
+        found: None,
         conversation: vec![support::piece(Some(2), "owner", Some(START + 20), "one more condition")],
       },
     )
@@ -709,4 +710,68 @@ async fn a_replacement_of_labels_keeps_the_reason_and_a_merge_taking_it_off_is_r
     Some("approved"),
     "the refused merge left the item as it stood"
   );
+}
+
+/// What was found of the work before it was raised is the item's own words too: raised with it, read back with it,
+/// and rewritten as the background is, the words a rewrite takes out kept on its row (docs/api.md, Items,
+/// 「Its texts」).
+#[tokio::test]
+async fn what_was_found_is_raised_read_and_rewritten_as_the_item_s_own_words() {
+  let service = Service::start().await;
+  let client = service.client();
+  let raised = client
+    .create_item(&NewItem {
+      found: Some("the guard reads the old field at src/guard.rs:40".to_owned()),
+      ..filed("build", "the found row")
+    })
+    .await
+    .expect("raised");
+
+  assert_eq!(raised.found.as_deref(), Some("the guard reads the old field at src/guard.rs:40"));
+  assert_eq!(
+    client.item(raised.id).await.expect("read").found.as_deref(),
+    Some("the guard reads the old field at src/guard.rs:40")
+  );
+
+  let rewritten = service
+    .client_with(CALLER_TOKEN)
+    .rewrite_item(
+      raised.id,
+      &ItemRewrite {
+        actor_name: "chat-agent".to_owned(),
+        found: Some("the guard and its test both read the old field".to_owned()),
+        ..ItemRewrite::default()
+      },
+    )
+    .await
+    .expect("rewritten");
+
+  assert_eq!(rewritten.found.as_deref(), Some("the guard and its test both read the old field"));
+  assert_eq!(
+    rewritten.background.as_deref(),
+    Some("the grounds as first read"),
+    "the background stands"
+  );
+
+  let stood = client.rewrites(raised.id, &WaitQuery::default()).await.expect("read").items;
+
+  assert_eq!(stood.len(), 1, "{stood:?}");
+  assert_eq!(
+    stood[0].found, "the guard reads the old field at src/guard.rs:40",
+    "the found it took out is kept"
+  );
+
+  let blank = service
+    .client_with(CALLER_TOKEN)
+    .rewrite_item(
+      raised.id,
+      &ItemRewrite {
+        actor_name: "chat-agent".to_owned(),
+        found: Some("  ".to_owned()),
+        ..ItemRewrite::default()
+      },
+    )
+    .await;
+
+  assert!(blank.is_err(), "a blank found is refused as a blank background is");
 }

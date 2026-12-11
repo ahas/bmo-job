@@ -21,6 +21,7 @@ before 1.0.0 brings it up first. One of a later version than the current is refu
 | 17 | An item's `account`, the account whose person its work is for, and the `owners_unwritten` table, the items whose owner relation the account service is still to be told. An item standing then takes the account its record names: its own `account` label, else the nearest item up its `raised_by` line that carries one, else, up the same line, the one account every labelled item of its scope, or of its requester's name, names. One with no such trace takes none and stays the platform's own. Every item that takes an account waits in `owners_unwritten` |
 | 18 | Every item standing in the queue carries its waiting reason: one standing there without one takes `queued` |
 | 19 | An item's `hold_waits`, what its hold waits for, an empty list on every item standing then |
+| 20 | An item's `found`, what was found of its work before it was raised, and the found a rewrite supersedes, kept on its `rewrites` row. An item standing then has found nothing, and every row standing then holds an empty found |
 
 ## The rules of every table
 
@@ -40,7 +41,7 @@ before 1.0.0 brings it up first. One of a later version than the current is refu
 |---|---|
 | `items` | An item: its conversation, background and goal, or the one brief of an item raised before those texts were fields, its state, queue and place there, the names and scope the caller gave, its labels, approvals, where its closes stand, merge, the item it was raised from, the account whose person its work is for, standing lease, the reason, caller and time of its hold and what it waits for while it is held, and the reason, caller and time of its notices switched off while they are |
 | `notes` | A note on an item |
-| `rewrites` | One background and goal a rewrite of an item took out of it, with who superseded them and when. A rewrite answers them and nothing else, and no read a job is launched from does |
+| `rewrites` | One background, goal and found a rewrite of an item took out of it, with who superseded them and when. A rewrite answers them and nothing else, and no read a job is launched from does |
 | `reports` | A report on an item |
 | `reviews` | An entry of an item's review: the run it examines, its stage and round, its kind, words and labels |
 | `work_orders` | An item's work order from when items carried a plan of steps, keyed by the item; kept as history, and nothing writes it now |

@@ -738,6 +738,13 @@ export interface components {
              */
             endedAt: number | null;
             /**
+             * @description What was found of the work before the item was raised, as far as whoever raised it looked: a fault's cause,
+             *     the place, what it was checked against; null where nothing was. The work starts from it rather than finding
+             *     it again (docs/api.md, Items, "Its texts").
+             * @default null
+             */
+            found: string | null;
+            /**
              * @description What the work is to reach; null only on an item raised before the three were fields, whose text is its
              *     `brief`. The work to do stands in the item's plan, never here.
              * @default null
@@ -872,6 +879,8 @@ export interface components {
             background?: string | null;
             /** @description The pieces added behind the conversation that stood, in the order they were said. */
             conversation?: components["schemas"]["ConversationPiece"][];
+            /** @description What was found of the work as it now stands; left out, what stood stands. */
+            found?: string | null;
             /** @description The item's goal as it now stands; left out, the one that stood stands. */
             goal?: string | null;
         };
@@ -1023,6 +1032,11 @@ export interface components {
             background?: string | null;
             /** @description The words the item was asked in, in the order they were said. */
             conversation?: components["schemas"]["ConversationPiece"][];
+            /**
+             * @description What was found of the work before it was raised, as far as whoever raises it looked: a fault's cause, the
+             *     place, what it was checked against. The work starts from it; left out, nothing was.
+             */
+            found?: string | null;
             /** @description What the work is to reach, in the language the asker used. */
             goal: string;
             /** @description The caller's own metadata. */
@@ -1506,6 +1520,11 @@ export interface components {
              */
             at: number;
             background: string;
+            /**
+             * @description What was found, as it stood; empty where the item held none.
+             * @default
+             */
+            found: string;
             goal: string;
             /** Format: int64 */
             id: number;

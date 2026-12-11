@@ -10,6 +10,7 @@ const item: Item = {
   brief: "write it",
   background: null,
   goal: null,
+  found: null,
   conversation: [],
   state: "open",
   queueName: "build",

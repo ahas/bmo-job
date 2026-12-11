@@ -369,6 +369,7 @@ async fn recorder() -> (String, mpsc::UnboundedReceiver<Value>, tokio::task::Joi
           brief: String::new(),
           background: None,
           goal: Some("the recorded work".to_owned()),
+          found: None,
           conversation: Vec::new(),
           state: ItemState::Draft,
           queue_name: "build".to_owned(),

@@ -22,7 +22,7 @@ use super::{
 use crate::access::Caller;
 use crate::refusal::Refusal;
 
-const ITEM_COLUMNS: &str = "id, title, brief, background, goal, conversation, state, queue_name, position, \
+const ITEM_COLUMNS: &str = "id, title, brief, background, goal, found, conversation, state, queue_name, position, \
   priority, assignee_name, requester_name, scope, labels, approvals, close_record, merged_into, raised_by, \
   account, lease_id, created_at, changed_at, ended_at, hold_reason, hold_caller_name, hold_at, hold_waits, \
   notices_off_reason, notices_off_caller_name, notices_off_at, \
@@ -94,6 +94,7 @@ fn item_from(row: &SqliteRow) -> Result<Item, Refusal> {
     brief: row.try_get("brief")?,
     background: row.try_get("background")?,
     goal: row.try_get("goal")?,
+    found: row.try_get("found")?,
     conversation: from_json(row.try_get::<&str, _>("conversation")?)?,
     state: stored(row.try_get("state")?, ItemState::parse)?,
     queue_name: row.try_get("queue_name")?,
@@ -143,7 +144,7 @@ pub(crate) async fn save_item(tx: &mut Tx, item: &Item) -> Result<(), Refusal> {
      assignee_name = $10, requester_name = $11, scope = $12, labels = $13, approvals = $14, \
      merged_into = $15, lease_id = $16, changed_at = $17, ended_at = $18, hold_reason = $19, \
      hold_caller_name = $20, hold_at = $21, notices_off_reason = $22, notices_off_caller_name = $23, \
-     notices_off_at = $24, close_record = $25, hold_waits = $26 WHERE id = $27",
+     notices_off_at = $24, close_record = $25, hold_waits = $26, found = $27 WHERE id = $28",
   )
   .bind(&item.title)
   .bind(&item.brief)
@@ -171,6 +172,7 @@ pub(crate) async fn save_item(tx: &mut Tx, item: &Item) -> Result<(), Refusal> {
   .bind(item.notices_off.as_ref().map(|off| off.at))
   .bind(to_json(&item.close_record))
   .bind(to_json(item.hold.as_ref().map_or(&[][..], |hold| &hold.waits_for[..])))
+  .bind(&item.found)
   .bind(item.id)
   .execute(&mut **tx)
   .await?;
@@ -334,6 +336,9 @@ impl Store {
     if let Some(background) = new.background.as_deref() {
       filled("background", background)?;
     }
+    if let Some(found) = new.found.as_deref() {
+      filled("found", found)?;
+    }
     refuse_brief(new.brief.is_some())?;
     queue_name(&new.queue_name)?;
     let now = self.now();
@@ -374,8 +379,8 @@ impl Store {
     let id: i64 = sqlx::query_scalar(
       "INSERT INTO items (title, brief, background, goal, conversation, state, queue_name, position, priority, \
        assignee_name, requester_name, scope, \
-       labels, approvals, raised_by, account, created_at, changed_at) \
-       VALUES ($1, '', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $16) RETURNING id",
+       labels, approvals, raised_by, account, created_at, changed_at, found) \
+       VALUES ($1, '', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $16, $17) RETURNING id",
     )
     .bind(&new.title)
     .bind(&new.background)
@@ -393,6 +398,7 @@ impl Store {
     .bind(raised_by)
     .bind(owner)
     .bind(now)
+    .bind(&new.found)
     .fetch_one(&mut *tx)
     .await?;
     let item = item_at(&mut tx, id).await?;

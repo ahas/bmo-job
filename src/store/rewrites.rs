@@ -54,6 +54,7 @@ fn rewrite_from(row: &SqliteRow) -> Result<Rewrite, Refusal> {
     item_id: row.try_get("item_id")?,
     background: row.try_get("background")?,
     goal: row.try_get("goal")?,
+    found: row.try_get("found")?,
     actor_name: row.try_get("actor_name")?,
     at: row.try_get("at")?,
   })
@@ -64,22 +65,24 @@ fn stood(text: &Option<String>) -> String {
   text.clone().unwrap_or_default()
 }
 
-/// The words a rewrite takes out of the item, kept as one row: the background and goal as they stood, with the
-/// empty standing for the none the item had.
+/// The words a rewrite takes out of the item, kept as one row: the background, goal and found as they stood, with
+/// the empty standing for the none the item had.
 async fn supersede(
   tx: &mut Tx,
   item_id: i64,
-  stood_background: &str,
-  stood_goal: &str,
+  stood: (&str, &str, &str),
   actor_name: &str,
   now: i64,
 ) -> Result<(), Refusal> {
+  let (stood_background, stood_goal, stood_found) = stood;
+
   sqlx::query(
-    "INSERT INTO rewrites (item_id, background, goal, actor_name, at) VALUES ($1, $2, $3, $4, $5)",
+    "INSERT INTO rewrites (item_id, background, goal, found, actor_name, at) VALUES ($1, $2, $3, $4, $5, $6)",
   )
   .bind(item_id)
   .bind(stood_background)
   .bind(stood_goal)
+  .bind(stood_found)
   .bind(actor_name)
   .bind(now)
   .execute(&mut **tx)
@@ -101,18 +104,23 @@ impl Store {
       actor_name,
       background,
       goal,
+      found,
       conversation,
     } = rewrite;
     filled("actorName", &actor_name)?;
 
-    if background.is_none() && goal.is_none() && conversation.is_empty() {
+    if background.is_none() && goal.is_none() && found.is_none() && conversation.is_empty() {
       return Err(Refusal::bad_request(
-        "A rewrite writes the item's own words: name a background, a goal or the conversation pieces to add.",
+        "A rewrite writes the item's own words: name a background, a goal, what was found or the conversation \
+         pieces to add.",
       ));
     }
 
     if let Some(background) = background.as_deref() {
       filled("background", background)?;
+    }
+    if let Some(found) = found.as_deref() {
+      filled("found", found)?;
     }
     if let Some(goal) = goal.as_deref() {
       filled("goal", goal)?;
@@ -134,15 +142,20 @@ impl Store {
       )));
     }
 
-    let (stood_background, stood_goal) = (stood(&item.background), stood(&item.goal));
+    let (stood_background, stood_goal, stood_found) =
+      (stood(&item.background), stood(&item.goal), stood(&item.found));
     let wrote_text = (background.is_some() && background.as_deref() != item.background.as_deref())
-      || (goal.is_some() && goal.as_deref() != item.goal.as_deref());
+      || (goal.is_some() && goal.as_deref() != item.goal.as_deref())
+      || (found.is_some() && found.as_deref() != item.found.as_deref());
 
     if let Some(background) = background {
       item.background = Some(background);
     }
     if let Some(goal) = goal {
       item.goal = Some(goal);
+    }
+    if let Some(found) = found {
+      item.found = Some(found);
     }
 
     if !conversation.is_empty() {
@@ -151,8 +164,8 @@ impl Store {
 
     // Only words that stood are superseded: an item raised with no background and no goal, or a rewrite that
     // writes the same words again, leaves no row behind.
-    if wrote_text && !(stood_background.is_empty() && stood_goal.is_empty()) {
-      supersede(&mut tx, item_id, &stood_background, &stood_goal, &actor_name, now).await?;
+    if wrote_text && !(stood_background.is_empty() && stood_goal.is_empty() && stood_found.is_empty()) {
+      supersede(&mut tx, item_id, (&stood_background, &stood_goal, &stood_found), &actor_name, now).await?;
     }
 
     item.changed_at = now;
@@ -182,7 +195,7 @@ impl Store {
     let mut tx = self.begin().await?;
     item_at(&mut tx, item_id).await?;
     let rows = sqlx::query(
-      "SELECT id, item_id, background, goal, actor_name, at FROM rewrites WHERE item_id = $1 AND id > $2 \
+      "SELECT id, item_id, background, goal, found, actor_name, at FROM rewrites WHERE item_id = $1 AND id > $2 \
        ORDER BY id LIMIT $3",
     )
     .bind(item_id)

@@ -225,6 +225,11 @@ pub struct Item {
   /// `brief`. The work to do stands in the item's plan, never here.
   #[serde(default)]
   pub goal: Option<String>,
+  /// What was found of the work before the item was raised, as far as whoever raised it looked: a fault's cause,
+  /// the place, what it was checked against; null where nothing was. The work starts from it rather than finding
+  /// it again (docs/api.md, Items, "Its texts").
+  #[serde(default)]
+  pub found: Option<String>,
   /// The words the item was asked in, copied as they were said, each with who wrote it and when, in the order
   /// they were given.
   #[serde(default)]
@@ -288,6 +293,10 @@ pub struct NewItem {
   /// What stands around the work; left out, the item has no background.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub background: Option<String>,
+  /// What was found of the work before it was raised, as far as whoever raises it looked: a fault's cause, the
+  /// place, what it was checked against. The work starts from it; left out, nothing was.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub found: Option<String>,
   /// The words the item was asked in, in the order they were said.
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   pub conversation: Vec<ConversationPiece>,

@@ -55,6 +55,9 @@ pub struct Rewrite {
   pub item_id: i64,
   pub background: String,
   pub goal: String,
+  /// What was found, as it stood; empty where the item held none.
+  #[serde(default)]
+  pub found: String,
   /// Who wrote the rewrite that superseded them.
   pub actor_name: String,
   /// Epoch milliseconds.
@@ -74,6 +77,9 @@ pub struct ItemRewrite {
   /// The item's goal as it now stands; left out, the one that stood stands.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub goal: Option<String>,
+  /// What was found of the work as it now stands; left out, what stood stands.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub found: Option<String>,
   /// The pieces added behind the conversation that stood, in the order they were said.
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   pub conversation: Vec<ConversationPiece>,
