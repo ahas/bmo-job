@@ -39,7 +39,7 @@ bmo-testbed's. This document states what the declaration says of this service.
 ## Its key
 
 - **The key the service calls the account service under is made before the flip,** by the `[[deploy.step]]` named
-  `identity`: `bmo-testbed identity job` writes `env/identity/job.token` under the data root once and leaves it as
+  `identity`: a script of the step writes `env/identity/job.token` under the data root once and leaves it as
   it stands. The service declares `relations.toml` under it as it starts (docs/api.md, "Access").
 
 ## Its tools
