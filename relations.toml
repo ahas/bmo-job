@@ -4,14 +4,6 @@
 # queue; `job/service:root` is everything else the service keeps; `job/health:root` is its readiness; `job/role:supervisor`
 # is the voice of the work, whose members settle the questions put to the supervisor.
 
-# The platform's own.
-
-[[relation]]
-subject = "system:root"
-relation = "owner"
-object = "job/service:root"
-why = "The service as a whole is the platform's own: the event stream, subscriptions, scopes, label values and the leases belong to no person."
-
 # The readiness route, read by every unit that checks the service is up.
 
 [[relation]]
@@ -170,3 +162,5 @@ why = "The question a node's tool asks names no item, so it and its replies are 
 # agent; they are no tuple of the account service.
 # no relation: the service delivers each event to the address a subscriber registered, signed with the subscription's own
 # secret; the subscriber's route is its own to judge.
+# no relation: no call asks as `system:root` for `job/service:root`: a unit's calls on it stand on the `service:` lines
+#   above, and a platform administrator holds it by the store's own rules.
