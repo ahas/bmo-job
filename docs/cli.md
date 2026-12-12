@@ -481,7 +481,10 @@ and their language; neither the service nor the verb ever puts it there as the j
 - **Pages hosted elsewhere are refused:** an address of a claude.ai artifact, a published Claude page, a gist or a
   paste in the question, an option, the reason or the words of a talk.
 - **Where it reaches the receiver:** `BMO_RECEIVER_URL` with `BMO_RECEIVER_TOKEN` or `BMO_RECEIVER_TOKEN_FILE` in
-  the run's environment, else `RECEIVER_ADDRESS` and `RECEIVER_TOKEN` in `env/receiver.env` under the data root.
+  the run's environment, else `RECEIVER_ADDRESS` and `RECEIVER_TOKEN` in `env/receiver.env` under the data root. It
+  is asked under the job service's key, `env/identity/job.token`, and once more under that token where it refuses the
+  key 401 or 403. The hosted tools call the other units the same way, under agency's key, and the gate under the
+  job service's.
 
 ## `bmo-job job reassign`
 

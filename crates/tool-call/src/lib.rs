@@ -16,6 +16,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 
 pub mod acting;
+pub mod credential;
 pub mod item_changes;
 pub mod labels;
 pub mod leases;
@@ -257,6 +258,8 @@ fn queue_name_of(root: &Path) -> String {
 pub struct Service {
   pub url: String,
   pub token: String,
+  /// The token a call refused under `token`, the calling unit's key, is made once more under.
+  pub old_token: Option<String>,
   /// The account of the person every call acts for, sent as the job service's `Acting-Account`; none where the
   /// calls are the platform's own.
   pub acting: Option<i64>,
@@ -268,8 +271,19 @@ impl Service {
     Self {
       url: url.into(),
       token: token.into(),
+      old_token: None,
       acting: None,
     }
+  }
+
+  /// A service called under `key` with `token` behind it, else under `token`; none where neither stands.
+  pub fn keyed(url: impl Into<String>, key: Option<String>, token: Option<String>) -> Option<Self> {
+    let (token, old_token) = credential::bearers(key, token)?;
+
+    Some(Self {
+      old_token,
+      ..Self::new(url, token)
+    })
   }
 
   /// The same service, its calls the platform's own, as a session's filing is, and an approval its run's account
@@ -289,6 +303,11 @@ impl Service {
     }
   }
 }
+
+// The unit a hosted tool calls as: it runs inside agency's tool host.
+const HOST_NAMESPACE: &str = "agency";
+// The unit the gate declares the reading of kept translations for.
+const JOB_NAMESPACE: &str = "job";
 
 /// The job service: its settings under the data root, and the chat caller's token where the deployment keeps
 /// one, since filing and approving are the chat agent's acts. Its calls act for the account the session acts for,
@@ -315,11 +334,12 @@ pub fn job_service(session: &Session) -> Result<Service, String> {
     .ok()
     .filter(|token| !token.is_empty())
     .or_else(|| token_file(&root.join("env/job-chat.token")))
-    .or_else(|| token_file(&root.join("env/job.token")))
+    .or_else(|| token_file(&root.join("env/job.token")));
+  let service = Service::keyed(url, credential::identity_key(&root, HOST_NAMESPACE), token)
     .ok_or_else(|| "the job service's token is set nowhere".to_owned())?;
   let acting = owner_account(session)?;
 
-  Ok(Service { url, token, acting })
+  Ok(Service { acting, ..service })
 }
 
 /// The account the session's record says it acts for: none where the record names none, the deployment's own
@@ -345,10 +365,10 @@ pub fn agency_service(session: &Session) -> Result<Service, String> {
     .or_else(|| variable("AGENCY_CONTROL_PORT", &file).map(|port| address(&format!("127.0.0.1:{port}"))));
   let url = url.ok_or_else(|| "the agency's address is set nowhere".to_owned())?;
   let token = variable("AGENCY_CONTROL_TOKEN", &file)
-    .or_else(|| variable("AGENCY_CONTROL_TOKEN_FILE", &file).and_then(|path| token_file(Path::new(&path))))
-    .ok_or_else(|| "the agency's token is set nowhere".to_owned())?;
+    .or_else(|| variable("AGENCY_CONTROL_TOKEN_FILE", &file).and_then(|path| token_file(Path::new(&path))));
 
-  Ok(Service::new(url, token))
+  Service::keyed(url, credential::identity_key(&root, HOST_NAMESPACE), token)
+    .ok_or_else(|| "the agency's token is set nowhere".to_owned())
 }
 
 /// The receiver, from its own environment file.
@@ -366,10 +386,10 @@ pub fn receiver_service(session: &Session) -> Result<Service, String> {
     .filter(|token| !token.is_empty())
     .or_else(|| variable("RECEIVER_TOKEN", &file))
     .or_else(|| variable("BMO_RECEIVER_TOKEN_FILE", &agency).and_then(|path| token_file(Path::new(&path))))
-    .or_else(|| token_file(&root.join("env/receiver.token")))
-    .ok_or_else(|| "the receiver's token is set nowhere".to_owned())?;
+    .or_else(|| token_file(&root.join("env/receiver.token")));
 
-  Ok(Service::new(url, token))
+  Service::keyed(url, credential::identity_key(&root, HOST_NAMESPACE), token)
+    .ok_or_else(|| "the receiver's token is set nowhere".to_owned())
 }
 
 /// The variable of the record naming the gate's address.
@@ -377,8 +397,8 @@ pub const GATE_URL_VARIABLE: &str = "BMO_GATE_URL";
 /// The variable of the record naming the file the gate's token stands in.
 pub const GATE_TOKEN_FILE_VARIABLE: &str = "BMO_GATE_TOKEN_FILE";
 
-/// The gate the record names, by its address and its token file, else this process's environment; none where
-/// either is set nowhere or the token file holds nothing.
+/// The gate the record names, by its address and its token file, else this process's environment, asked under the
+/// job service's key first; none where the address is set nowhere, or there is no key and no token.
 pub fn gate_service(session: &Session) -> Option<Service> {
   let named = |name: &str| {
     session
@@ -390,13 +410,10 @@ pub fn gate_service(session: &Session) -> Option<Service> {
       .filter(|value| !value.is_empty())
   };
   let url = named(GATE_URL_VARIABLE)?;
-  let token = token_file(Path::new(&named(GATE_TOKEN_FILE_VARIABLE)?))?;
+  let token = named(GATE_TOKEN_FILE_VARIABLE).and_then(|file| token_file(Path::new(&file)));
+  let key = credential::identity_key(&data_root(session), JOB_NAMESPACE);
 
-  Some(Service {
-    url: url.trim_end_matches('/').to_owned(),
-    token,
-    acting: None,
-  })
+  Service::keyed(url.trim_end_matches('/'), key, token)
 }
 
 /// A client for calls to `url`, on the road the base's transport gives the unit standing there.
@@ -509,6 +526,13 @@ fn unreached(service: &Service) -> impl FnOnce(reqwest::Error) -> Refused + '_ {
   move |why| Refused::unanswered(format!("{} could not be reached: {why}", service.url))
 }
 
+// One authorized request sent, once more under the old token where the key is refused.
+async fn sent(service: &Service, request: reqwest::RequestBuilder) -> Result<reqwest::Response, Refused> {
+  credential::send(request, service.old_token.as_deref(), &service.url)
+    .await
+    .map_err(unreached(service))
+}
+
 /// A read of one service route.
 pub async fn get(service: &Service, path: &str, query: &[(&str, String)]) -> Result<Value, Refused> {
   let mut request = service.authorized(client_for(&service.url).get(format!("{}{}", service.url, path)));
@@ -517,42 +541,35 @@ pub async fn get(service: &Service, path: &str, query: &[(&str, String)]) -> Res
     request = request.query(&[(key, value)]);
   }
 
-  let response = request.send().await.map_err(unreached(service))?;
+  let response = sent(service, request).await?;
 
   answered(response).await
 }
 
 /// A POST of one JSON body.
 pub async fn post(service: &Service, path: &str, body: &Value) -> Result<Value, Refused> {
-  let response = service
+  let request = service
     .authorized(client_for(&service.url).post(format!("{}{}", service.url, path)))
-    .json(body)
-    .send()
-    .await
-    .map_err(unreached(service))?;
+    .json(body);
+  let response = sent(service, request).await?;
 
   answered(response).await
 }
 
 /// A PATCH of one JSON body.
 pub async fn patch(service: &Service, path: &str, body: &Value) -> Result<Value, Refused> {
-  let response = service
+  let request = service
     .authorized(client_for(&service.url).patch(format!("{}{}", service.url, path)))
-    .json(body)
-    .send()
-    .await
-    .map_err(unreached(service))?;
+    .json(body);
+  let response = sent(service, request).await?;
 
   answered(response).await
 }
 
 /// A DELETE of one route, answered with what it answers, null where it answers nothing.
 pub async fn delete(service: &Service, path: &str) -> Result<Value, Refused> {
-  let response = service
-    .authorized(client_for(&service.url).delete(format!("{}{}", service.url, path)))
-    .send()
-    .await
-    .map_err(unreached(service))?;
+  let request = service.authorized(client_for(&service.url).delete(format!("{}{}", service.url, path)));
+  let response = sent(service, request).await?;
 
   answered(response).await
 }

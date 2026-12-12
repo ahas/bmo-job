@@ -20,6 +20,7 @@ mod label_values;
 mod layout;
 mod leases;
 mod notes;
+mod old_token;
 mod openapi;
 mod operate;
 mod platform_mode;

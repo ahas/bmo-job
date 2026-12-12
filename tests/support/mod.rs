@@ -465,6 +465,11 @@ impl Service {
     }
   }
 
+  /// The service's scratch directory, which a command run beside it takes as its data root.
+  pub fn data_root(&self) -> &std::path::Path {
+    self._dir.path()
+  }
+
   /// A client with the shared token.
   pub fn client(&self) -> JobClient {
     self.client_with(TOKEN)
