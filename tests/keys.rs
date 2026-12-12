@@ -163,6 +163,25 @@ async fn a_member_of_the_supervisors_speaks_as_the_supervisor_and_a_unit_that_is
 }
 
 #[tokio::test]
+async fn a_unit_s_key_is_asked_about_under_the_service_s_own_key() {
+  let service = keyed().await;
+  service
+    .client_with(TESTBED_KEY)
+    .health()
+    .await
+    .expect("the testbed reads the readiness");
+
+  let checks: Vec<_> = service
+    .accounts
+    .keys_heard()
+    .into_iter()
+    .filter(|(route, _)| route == "callers")
+    .collect();
+  assert!(!checks.is_empty());
+  assert!(checks.iter().all(|(_, key)| key.as_deref() == Some(OWN_KEY)), "{checks:?}");
+}
+
+#[tokio::test]
 async fn a_platform_raise_makes_the_platform_its_owner_under_the_service_s_key() {
   let service = keyed().await;
   let item = service

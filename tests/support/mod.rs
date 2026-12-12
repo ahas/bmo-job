@@ -195,6 +195,7 @@ impl Accounts {
       axum::Json(ask): axum::Json<CallerAsk>,
     ) -> Result<axum::Json<serde_json::Value>, StatusCode> {
       accounts.asked.fetch_add(1, Ordering::SeqCst);
+      accounts.hear("callers", &headers);
       if accounts.down.load(Ordering::SeqCst) {
         return Err(StatusCode::SERVICE_UNAVAILABLE);
       }
@@ -348,7 +349,7 @@ impl Accounts {
     self.keys.lock().expect("the keys").insert(key.to_owned(), namespace.to_owned());
   }
 
-  /// The `Caller-Key` each check and write carried, in the order the calls came.
+  /// The `Caller-Key` each check, caller check and write carried, in the order the calls came.
   pub fn keys_heard(&self) -> Vec<Heard> {
     self.heard.lock().expect("the heard").clone()
   }

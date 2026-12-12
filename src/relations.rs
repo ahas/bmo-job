@@ -183,6 +183,7 @@ impl Relations {
   pub fn keyed(mut self, key: Option<String>) -> Self {
     if let Judging::Console(Some(reach)) = &mut self.judging {
       reach.key = key.map(|key| key.trim().to_owned()).filter(|key| !key.is_empty());
+      reach.chain = reach.chain.clone().keyed(reach.key.clone());
     }
     self
   }
