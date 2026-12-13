@@ -9,7 +9,10 @@ use std::time::Duration;
 
 use bmo_job::declared;
 use bmo_job::relations::Relations;
-use bmo_job_client::{ItemQuery, ItemState, NewItem, NewQuestion, QuestionAddressee, QueueQuery};
+use bmo_job_client::{
+  EventQuery, ItemQuery, ItemState, NewItem, NewQuestion, QuestionAddressee, QueueChange, QueueQuery,
+  QueueState,
+};
 
 use support::{ACCOUNTS_TOKEN, Accounts, Service};
 
@@ -17,13 +20,14 @@ const OWN_KEY: &str = "job-own-key";
 const AGENCY_KEY: &str = "agency-key";
 const WEB_KEY: &str = "web-key";
 const TESTBED_KEY: &str = "testbed-key";
+const PROJECT_KEY: &str = "project-key";
 const NOBODY_KEY: &str = "nobody-key";
 // How long a test lets a write take before it fails; a guard, never a wait.
 const PATIENCE: Duration = Duration::from_secs(30);
 const PERSON: i64 = 7;
 const STRANGER: i64 = 8;
 
-/// The service judging as the deployment does, under a key of its own, with the keys of four units known to the
+/// The service judging as the deployment does, under a key of its own, with the keys of five units known to the
 /// account service and the relations the service's design declares standing as tuples.
 async fn keyed() -> Service {
   let service = Service::start_judging(|accounts| {
@@ -34,6 +38,7 @@ async fn keyed() -> Service {
     (AGENCY_KEY, "agency"),
     (WEB_KEY, "web"),
     (TESTBED_KEY, "testbed"),
+    (PROJECT_KEY, "project"),
     (NOBODY_KEY, "unit-a"),
   ] {
     service.accounts.know_key(key, namespace);
@@ -127,6 +132,24 @@ async fn a_unit_reaches_what_its_declared_relations_cover_and_no_more() {
 
   let item = service.client_with(WEB_KEY).item(item.id).await.expect("the console reads its own");
   assert_eq!(item.title, "tidy the shelf");
+}
+
+#[tokio::test]
+async fn the_project_unit_works_its_items_and_queues_and_nothing_of_the_whole_service() {
+  let service = keyed().await;
+  let project = service.client_with(PROJECT_KEY);
+
+  let item = project.create_item(&raised("plan the goal")).await.expect("files");
+  project.items(&ItemQuery::default()).await.expect("lists");
+  project.item(item.id).await.expect("reads");
+  let paused = QueueChange {
+    state: Some(QueueState::Paused),
+    ..QueueChange::default()
+  };
+  project.change_queue("build", &paused).await.expect("holds its queue");
+
+  let refused = project.events_page(&EventQuery::default()).await.expect_err("the service's stream");
+  assert_eq!(refused.status(), Some(403));
 }
 
 #[tokio::test]

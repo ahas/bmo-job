@@ -164,3 +164,17 @@ why = "The question a node's tool asks names no item, so it and its replies are 
 # secret; the subscriber's route is its own to judge.
 # no relation: no call asks as `system:root` for `job/service:root`: a unit's calls on it stand on the `service:` lines
 #   above, and a platform administrator holds it by the store's own rules.
+
+# --- #4922
+
+[[relation]]
+subject = "service:project"
+relation = "editor"
+object = "job/item:*"
+why = "The project unit files the items of its projects, changes and drops them, writes their notes and reads the items and questions standing on them."
+
+[[relation]]
+subject = "service:project"
+relation = "editor"
+object = "job/queue:*"
+why = "The project unit holds and releases the queue of each of its projects."
