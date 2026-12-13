@@ -113,7 +113,12 @@ fn a_hosted_tools_services_take_the_callers_key_from_the_data_root() {
       tool_call::receiver_service(&session).expect("the receiver"),
       "agency-test-key",
     ),
-    ("gate", tool_call::gate_service(&session).expect("the gate"), "job-test-key"),
+    ("gate", tool_call::gate_service(&session).expect("the gate"), "agency-test-key"),
+    (
+      "the agency as the job service's own verb",
+      tool_call::agency_service_of_job(&session).expect("the agency"),
+      "job-test-key",
+    ),
   ];
 
   // No value is printed: an environment of the shell's own may name a token of the deployment.
@@ -135,9 +140,19 @@ async fn the_receivers_every_call_asks_under_the_key_first() {
 
     receiver.private_room(7).await.expect("the private room");
     receiver.order(&at, "question", 1, "a summary", "an order").await.expect("the order");
-    receiver.withdraw(1).await;
+    receiver.withdraw(1).await.expect("the withdrawal");
     receiver.notice(1).await.expect("the notice");
 
     assert_eq!(*bearers.lock().expect("the bearers"), calls.repeat(4), "{only} {refusal}");
   }
+}
+
+#[tokio::test]
+async fn a_withdrawal_the_receiver_refuses_is_answered_as_refused() {
+  let (address, _) = callee("another-token", 403).await;
+  let receiver = Receiver::new(&address, OLD).keyed(Some(KEY.to_owned()));
+
+  let why = receiver.withdraw(1).await.expect_err("refused");
+
+  assert!(why.to_string().contains("403 to DELETE /instructions/{id}"), "{why}");
 }

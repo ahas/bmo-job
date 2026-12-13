@@ -1,8 +1,8 @@
 //! The owners of items kept before items carried an account, written to the account service after the step that
 //! gave those items their accounts (docs/api.md, "Access"; docs/schema.md, versions 17 and 20), and of items raised
 //! in standalone mode, which writes no relation. An item with no account is owned by the platform, `system:root`.
-//! Each is written once the account service answers, and the service tries again until every one is; it runs in
-//! console mode alone.
+//! Each is written once the account service answers, and the service tries again until every one is; a platform
+//! item raised later that the account service did not take joins them.
 
 use std::time::Duration;
 
@@ -47,13 +47,12 @@ pub async fn write_owners(store: &Store, relations: &Relations) -> Result<usize,
   }
 }
 
-/// Writes every owner still unwritten, again each `retry` until none is left.
+/// Writes every owner still unwritten, again each `retry` for as long as the service runs: a platform owner the
+/// account service does not take as its item is raised waits for a later pass.
 pub async fn keep_writing_owners(store: Store, relations: Relations, retry: Duration) {
   loop {
-    match write_owners(&store, &relations).await {
-      Ok(0) => return,
-      Ok(_) => {}
-      Err(refusal) => eprintln!("bmo-job: the owners still to write do not read: {}", refusal.sentence),
+    if let Err(refusal) = write_owners(&store, &relations).await {
+      eprintln!("bmo-job: the owners still to write do not read: {}", refusal.sentence);
     }
     tokio::time::sleep(retry).await;
   }

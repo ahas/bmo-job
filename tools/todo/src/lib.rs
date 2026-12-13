@@ -11,11 +11,11 @@ use chrono::{FixedOffset, Local, TimeZone};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use tool_call::acting::run_account;
+use tool_call::acting::{RunAccount, run_account};
 use tool_call::labels;
 use tool_call::{
-  Answer, Handed, Service, entry_name, gate_service, job_service, queue_name, read_handed, turn_agent,
-  turn_room, write_answer,
+  Answer, Handed, Refused, Service, entry_name, gate_service, job_service, queue_name, read_handed,
+  turn_agent, turn_room, write_answer,
 };
 
 use crate::titles::{AsWritten, Kept, Titles};
@@ -303,6 +303,9 @@ pub struct Reading {
   pub folded_questions: Vec<Value>,
   pub reports: Vec<Value>,
   pub folded_reports: Vec<Value>,
+  /// What the job service did not answer of the lists, a line for each with why, so no list it refused reads as
+  /// an empty one.
+  pub unread: Vec<String>,
 }
 
 impl Reading {
@@ -348,7 +351,9 @@ async fn read(
   state: String,
   full: bool,
 ) -> Reading {
-  let notes = every(service, &format!("/items/{id}/notes")).await;
+  let mut unread = Vec::new();
+  let (notes, failed) = every(service, &format!("/items/{id}/notes")).await;
+  unread.extend(failed.map(|why| not_read("the notes", &why)));
   let (kept_notes, folded_notes) =
     answered(&notes, SHOWN_NOTE_CHARS, |note| characters(note, "text"), |_| false, full);
 
@@ -357,7 +362,10 @@ async fn read(
       .await
     {
       Ok(page) => page.get("items").and_then(Value::as_array).cloned().unwrap_or_default(),
-      Err(_) => Vec::new(),
+      Err(why) => {
+        unread.push(not_read("the questions", &why));
+        Vec::new()
+      }
     };
   // A question still waiting on its answer is answered whenever it was asked.
   let (kept_questions, folded_questions) = answered(
@@ -369,13 +377,22 @@ async fn read(
   );
   let mut asked = Vec::new();
   for question in kept_questions {
+    let answer = match settling_answer(service, question).await {
+      Ok(answer) => answer,
+      Err(why) => {
+        let number = question.get("id").and_then(Value::as_i64).unwrap_or(0);
+        unread.push(not_read(&format!("the answer to question #{number}"), &why));
+        None
+      }
+    };
     asked.push(Asked {
       value: question.clone(),
-      answer: settling_answer(service, question).await,
+      answer,
     });
   }
 
-  let reports = every(service, &format!("/items/{id}/reports")).await;
+  let (reports, failed) = every(service, &format!("/items/{id}/reports")).await;
+  unread.extend(failed.map(|why| not_read("the reports", &why)));
   // The job's ending is what a reader of the item comes for: its final report is never folded away, and never cut.
   let (kept_reports, folded_reports) =
     answered(&reports, SHOWN_REPORT_CHARS, |report| characters(report, "body"), is_final, full);
@@ -391,7 +408,12 @@ async fn read(
     folded_questions: owned(folded_questions),
     reports: owned(kept_reports),
     folded_reports: owned(folded_reports),
+    unread,
   }
+}
+
+fn not_read(what: &str, why: &Refused) -> String {
+  format!("(not read: {what}: {why})")
 }
 
 fn owned(members: Vec<&Value>) -> Vec<Value> {
@@ -445,6 +467,11 @@ pub fn reading_lines(reading: &Reading) -> Vec<String> {
     for report in &reading.reports {
       lines.push(report_line(report, !reading.folded_reports.is_empty() || is_final(report)));
     }
+  }
+
+  if !reading.unread.is_empty() {
+    lines.push(String::new());
+    lines.extend(reading.unread.iter().cloned());
   }
 
   let folded = reading.folded();
@@ -556,6 +583,11 @@ pub fn reading_text(reading: &Reading, format_at: &dyn Fn(i64) -> String) -> Str
     }
   }
 
+  if !reading.unread.is_empty() {
+    lines.push(String::new());
+    lines.extend(reading.unread.iter().cloned());
+  }
+
   let folded = reading.folded();
   if folded > 0 {
     lines.push(String::new());
@@ -603,21 +635,23 @@ fn question_line(question: &Asked) -> String {
 
 // The answer a question was settled by: the choice or words of the reply that settles it, where the question is
 // answered and such a reply stands; none otherwise.
-async fn settling_answer(service: &Service, question: &Value) -> Option<String> {
+async fn settling_answer(service: &Service, question: &Value) -> Result<Option<String>, Refused> {
   if text(question, "state").as_deref() != Some("answered") {
-    return None;
+    return Ok(None);
   }
-  let id = question.get("id").and_then(Value::as_i64)?;
-  let page = tool_call::get(service, &format!("/questions/{id}/replies"), &[("limit", MOST.to_owned())])
-    .await
-    .ok()?;
+  let Some(id) = question.get("id").and_then(Value::as_i64) else {
+    return Ok(None);
+  };
+  let page =
+    tool_call::get(service, &format!("/questions/{id}/replies"), &[("limit", MOST.to_owned())]).await?;
   let settling = page
     .get("items")
-    .and_then(Value::as_array)?
-    .iter()
-    .find(|reply| reply.get("settles") == Some(&Value::Bool(true)))?;
+    .and_then(Value::as_array)
+    .into_iter()
+    .flatten()
+    .find(|reply| reply.get("settles") == Some(&Value::Bool(true)));
 
-  Some(text(settling, "choice").or_else(|| text(settling, "text")).unwrap_or_default())
+  Ok(settling.map(|reply| text(reply, "choice").or_else(|| text(reply, "text")).unwrap_or_default()))
 }
 
 /// One instant as a person reads it: the date and the time of day, with the offset from UTC named.
@@ -713,9 +747,9 @@ pub const SHOWN_CHARS: usize = 4000;
 // The most pages of one list a reading reads.
 const PAGES: usize = 20;
 
-// Every member of a list the job service pages oldest first, read page after page; what a page that fails
-// leaves unread is left out.
-async fn every(service: &Service, path: &str) -> Vec<Value> {
+// Every member of a list the job service pages oldest first, read page after page, and why a page failed where
+// one did; what it leaves unread is left out.
+async fn every(service: &Service, path: &str) -> (Vec<Value>, Option<Refused>) {
   let mut all: Vec<Value> = Vec::new();
 
   // A list that pages by no key answers the same page again; the pages are bounded and a page holding nothing
@@ -727,7 +761,10 @@ async fn every(service: &Service, path: &str) -> Vec<Value> {
       query.push(("after", last.to_string()));
     }
 
-    let Ok(page) = tool_call::get(service, path, &query).await else { break };
+    let page = match tool_call::get(service, path, &query).await {
+      Ok(page) => page,
+      Err(why) => return (all, Some(why)),
+    };
     let items = page.get("items").and_then(Value::as_array).cloned().unwrap_or_default();
     let more = page.get("more").and_then(Value::as_bool).unwrap_or(false);
     let last = all.last().and_then(|one| one.get("id")).and_then(Value::as_i64).unwrap_or(i64::MIN);
@@ -744,7 +781,7 @@ async fn every(service: &Service, path: &str) -> Vec<Value> {
     }
   }
 
-  all
+  (all, None)
 }
 
 /// What a reading answers of one list the service pages oldest first, and what it folds away, oldest of each first:
@@ -864,7 +901,7 @@ pub fn filed_labels(model: Option<String>, account: Option<i64>) -> serde_json::
   labels
 }
 
-async fn add(service: &Service, account: Option<i64>, arguments: &Value, handed: &Handed) -> Answer {
+async fn add(service: &Service, run: RunAccount, arguments: &Value, handed: &Handed) -> Answer {
   let args: AddArgs = match serde_json::from_value(arguments.clone()) {
     Ok(args) => args,
     Err(why) => return Answer::refusal(format!("todo_add: {why}")),
@@ -881,6 +918,7 @@ async fn add(service: &Service, account: Option<i64>, arguments: &Value, handed:
   let background = args.background.map(|part| part.trim().to_owned()).filter(|part| !part.is_empty());
   let scope = args.chat.or_else(|| turn_room(&handed.session)).map(|chat| chat.to_string());
   let requester = args.requester.or_else(|| turn_agent(&handed.session));
+  let account = run.account;
   let labels = filed_labels(args.model, account);
   let mut body = json!({
     "title": args.title,
@@ -905,7 +943,7 @@ async fn add(service: &Service, account: Option<i64>, arguments: &Value, handed:
     Ok(item) => {
       let id = item.get("id").and_then(Value::as_i64).unwrap_or(0);
       let state = text(&item, "state").unwrap_or_default();
-      Answer::structured(json!({ "id": id, "state": state }))
+      answered_row(json!({ "id": id, "state": state }), &run)
     }
     Err(why) => Answer::refusal(why),
   }
@@ -1070,9 +1108,18 @@ fn members<'a>(answered: &'a Value, key: &str) -> &'a [Value] {
   answered.get(key).and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default()
 }
 
-/// `bmo/todo_approve`: an approval of an item given as `account`, the account the run acts as, or its withdrawal
-/// with `unapprove`.
-pub async fn approve(service: &Service, account: Option<i64>, arguments: &Value) -> Answer {
+// A row's answer, saying why the receiver did not name the run's account where it did not.
+fn answered_row(mut answer: Value, run: &RunAccount) -> Answer {
+  if let Some(why) = &run.unread {
+    answer["accountNotRead"] = json!(why.to_string());
+  }
+
+  Answer::structured(answer)
+}
+
+/// `bmo/todo_approve`: an approval of an item given as the account the run acts as, or its withdrawal with
+/// `unapprove`.
+pub async fn approve(service: &Service, run: RunAccount, arguments: &Value) -> Answer {
   let args: ApproveArgs = match serde_json::from_value(arguments.clone()) {
     Ok(args) => args,
     Err(why) => return Answer::refusal(format!("todo_approve: {why}")),
@@ -1093,26 +1140,32 @@ pub async fn approve(service: &Service, account: Option<i64>, arguments: &Value)
   } else {
     // The approval is the run's account's: it opens what that account holds editor on and is kept as a
     // recommendation elsewhere (docs/tools.md, 「The todo tool」).
-    match tool_call::acting::approve_as(service, account, id).await {
+    match tool_call::acting::approve_as(service, run.account, id).await {
       Ok(approved) => (approved.item, approved.recommended, "approval"),
       Err(why) => return Answer::refusal(why),
     }
   };
 
-  if let Some(note) = args.note.filter(|note| !note.trim().is_empty()) {
-    let _ = tool_call::post(
+  let state = text(&moved, "state").unwrap_or_default();
+  let mut answer = json!({ "id": id, "state": state });
+
+  if let Some(why) = recommended {
+    answer["recommendation"] = json!(why.to_string());
+  }
+
+  // The approval or withdrawal stands whatever becomes of the note, so a note refused is told beside it.
+  if let Some(note) = args.note.filter(|note| !note.trim().is_empty())
+    && let Err(why) = tool_call::post(
       &platform,
       &format!("/items/{id}/notes"),
       &json!({ "text": note, "actorName": actor }),
     )
-    .await;
+    .await
+  {
+    answer["noteNotAdded"] = json!(why.to_string());
   }
 
-  let state = text(&moved, "state").unwrap_or_default();
-  match recommended {
-    Some(why) => Answer::structured(json!({ "id": id, "state": state, "recommendation": why.to_string() })),
-    None => Answer::structured(json!({ "id": id, "state": state })),
-  }
+  answered_row(answer, &run)
 }
 
 /// The executable's whole main.

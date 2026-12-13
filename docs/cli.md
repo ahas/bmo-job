@@ -483,8 +483,7 @@ and their language; neither the service nor the verb ever puts it there as the j
 - **Where it reaches the receiver:** `BMO_RECEIVER_URL` with `BMO_RECEIVER_TOKEN` or `BMO_RECEIVER_TOKEN_FILE` in
   the run's environment, else `RECEIVER_ADDRESS` and `RECEIVER_TOKEN` in `env/receiver.env` under the data root. It
   is asked under the job service's key, `env/identity/job.token`, and once more under that token where it refuses the
-  key 401 or 403. The hosted tools call the other units the same way, under agency's key, and the gate under the
-  job service's.
+  key 401 or 403. The hosted tools call the other units the same way, under agency's key.
 
 ## `bmo-job job reassign`
 
@@ -504,7 +503,8 @@ owner's word, and nothing else in this unit stops one.
 - **Who it acts for.** The agent is the shell's `BMO_TURN_AGENT`; a shell with none is refused before anything is
   asked. The agency stops the job only in that agent's turn where every message is the owner's.
 - **Where it reaches.** The job service as the item's verbs reach it (below); the agency at `BMO_AGENCY_URL`, or the
-  control port and token in `env/agency.env` under the data root, `BMO_DATA_DIR`.
+  control port and token in `env/agency.env` under the data root, `BMO_DATA_DIR`. The agency is asked under the job
+  service's key, `env/identity/job.token`, and once more under that token where it refuses the key 401 or 403.
 - **How it ends:**
 
   | What happened | Standard output | Standard error | Exit |
@@ -583,7 +583,8 @@ queue, its holds and its leases」). They reach the job service as the item's ve
 | Option | What it gives |
 |---|---|
 | `--service <url>` | The base address the service's routes stand at; required |
-| `--token <token>` | The bearer token every call is made with: the shared token, or a caller's own, under whose name the service records an approval the server gives (docs/settings.md, `[callers]`); read from `BMO_JOB_TOKEN` where it is left out |
+| `--token <token>` | The bearer token the calls are made with: the shared token, or a caller's own, under whose name the service records an approval the server gives (docs/settings.md, `[callers]`); read from `BMO_JOB_TOKEN` where it is left out. With a key named, it stands behind the key |
+| `--key-file <path>` | The file of the launcher's unit key, `env/identity/<namespace>.token` of the data root; read from `BMO_JOB_KEY_FILE` where it is left out. Each call is made under the key, the service recording it as that unit's (docs/api.md, "Access"), and once more under the token where the key is refused 401 or 403; with none named, or a file holding no key, the token alone is sent |
 | `--account <id>` | The account of the person every call is made for, sent as `Acting-Account` (docs/api.md, "Access"); read from `BMO_JOB_ACCOUNT` where it is left out, and the calls are the platform's where neither names one |
 | `--approval-account <id>` | The account an approval the server gives is made for, the account the run it serves acts as: a change carrying `approval` is sent with that `Acting-Account`, and where the service refuses it `forbidden` or `access-unchecked` it is sent again as the server's other calls are, kept as the caller's recommendation (docs/api.md, "Approvals"); read from `BMO_JOB_APPROVAL_ACCOUNT` where it is left out |
 | `--holder <name>` and `--queue <name>` | A holder name and the queues it is told of from the start, `--queue` given once for each; each needs the other |

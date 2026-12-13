@@ -5,16 +5,18 @@ mod titles;
 
 use std::path::Path;
 
+use axum::http::StatusCode;
 use axum::routing::get;
 use axum::{Json, Router};
 use chrono::FixedOffset;
 use serde_json::{Value, json};
 use todo_tool::titles::AsWritten;
 use todo_tool::{
-  Asked, ENTRIES, ListArgs, Reader, Reading, SHOWN_CHARS, SHOWN_NOTE_CHARS, ShowArgs, answered, characters,
-  cut, folded_line, is_final, item_line, note_line, reading_lines, reading_text, show, stamp, states,
-  texts_lines,
+  Asked, ENTRIES, ListArgs, Reader, Reading, SHOWN_CHARS, SHOWN_NOTE_CHARS, ShowArgs, answered, approve,
+  characters, cut, folded_line, is_final, item_line, note_line, reading_lines, reading_text, show, stamp,
+  states, texts_lines,
 };
+use tool_call::acting::RunAccount;
 use tool_call::{Handed, Service, Session};
 
 fn manifest() -> toml::Table {
@@ -347,6 +349,7 @@ fn a_reading() -> Reading {
       json!({ "id": 31, "actorName": "job-1", "kind": "final", "body": "the final report" }),
     ],
     folded_reports: vec![json!({ "id": 29 })],
+    unread: Vec::new(),
   }
 }
 
@@ -570,5 +573,75 @@ async fn the_reading_answers_as_text_alone_and_as_the_object_only_when_asked() {
     object["structuredContent"]["lines"].as_array().unwrap()[0],
     "#7 Repair the queue [open]",
     "asked for, the reading answers as the object of lines"
+  );
+}
+
+// The job service answered by a stand-in that hands out one draft and refuses every other read and write.
+async fn refusing_job() -> Service {
+  async fn refused() -> (StatusCode, Json<Value>) {
+    (
+      StatusCode::FORBIDDEN,
+      Json(json!({ "code": "forbidden", "error": "The unit does not hold that." })),
+    )
+  }
+
+  let draft =
+    json!({ "id": 7, "state": "draft", "title": "Repair the queue", "goal": "what it is to reach" });
+  let read = draft.clone();
+  let app = Router::new()
+    .route(
+      "/items/{id}",
+      get(move || async move { Json(read) }).patch(move || async move { Json(draft) }),
+    )
+    .route("/items/{id}/notes", get(refused).post(refused))
+    .route("/items/{id}/reports", get(refused))
+    .route("/questions", get(refused));
+  let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+  let url = format!("http://{}", listener.local_addr().unwrap());
+
+  tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+  Service::new(url, "test-token")
+}
+
+/// A list the job service refuses is named with why, in both shapes, and is not answered as an empty one.
+#[tokio::test]
+async fn a_list_the_service_refuses_is_said_in_the_reading() {
+  let service = refusing_job().await;
+
+  for arguments in [json!({ "item": "7" }), json!({ "item": "7", "json": true })] {
+    let answer = show(&service, &arguments, &handed(arguments.clone()), Reader::Chat).await;
+    let said = serde_json::to_value(answer).unwrap().to_string();
+
+    for list in ["the notes", "the questions", "the reports"] {
+      assert!(said.contains(&format!("not read: {list}")), "{list}: {said}");
+    }
+    assert!(said.contains("The unit does not hold that."), "{said}");
+  }
+}
+
+/// An approval stands where its note is refused, and the answer says the note was not added and why; a run whose
+/// account the receiver did not name is said beside it.
+#[tokio::test]
+async fn a_refused_note_and_an_unnamed_account_are_said_beside_the_approval() {
+  let service = refusing_job().await;
+  let run = RunAccount {
+    account: Some(1),
+    unread: Some(tool_call::Refused::unanswered("the receiver did not answer")),
+  };
+
+  let answer = approve(&service, run, &json!({ "item": "7", "note": "as agreed" })).await;
+  let answered = serde_json::to_value(answer).unwrap();
+
+  assert_eq!(answered["structuredContent"]["state"], "draft", "{answered}");
+  assert!(
+    answered["structuredContent"]["noteNotAdded"]
+      .as_str()
+      .is_some_and(|why| why.contains("does not hold")),
+    "{answered}"
+  );
+  assert_eq!(
+    answered["structuredContent"]["accountNotRead"], "the receiver did not answer",
+    "{answered}"
   );
 }

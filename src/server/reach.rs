@@ -116,7 +116,8 @@ fn refused(known: bool, relation: &str, what: &str, acting: Option<i64>) -> Refu
   };
   Refusal::new(Code::Forbidden, sentence)
     .who_may(format!(
-      "A unit the account service holds {relation} on {what} for, which its declared relations or whoever governs        this service give."
+      "A unit the account service holds {relation} on {what} for, which the service's declared relations or \
+       whoever governs this service give."
     ))
     .next("Ask whoever governs the service to give the relation in the account service.")
 }

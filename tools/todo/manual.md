@@ -68,7 +68,8 @@ bmo use bmo/todo_show --json '{"item": "<id>", "json": true}'
 ## bmo/todo_add
 
 Files a row through the job service, for the account your run acts as. It is a draft until an approval of an account
-that holds editor on it opens it, unless the deployment opens its labels unattended.
+that holds editor on it opens it, unless the deployment opens its labels unattended. Where the receiver did not say
+which account your run acts as, `accountNotRead` says why.
 
 - `title` (required): the row's title.
 - `goal` (required): what the row is to reach, in the words the work is to answer to. Say the outcome, not the
@@ -224,7 +225,8 @@ Approves an item as the account your run acts as, your agent's owner account, or
 - `unapprove`: `true` withdraws the approval: an item `open` or `held` goes back to `draft`, awaiting approval
   again, its approvals taken off.
 
-The answer is `id` and `state`. An approval opens a draft your run's account holds `editor` on. Where that account
+The answer is `id` and `state`, with `noteNotAdded` saying why where the note was refused, and `accountNotRead`
+where the receiver did not say which account your run acts as. An approval opens a draft your run's account holds `editor` on. Where that account
 does not reach the item, the approval is recorded as the platform's recommendation, `state` stays `draft`, and
 `recommendation` says why: the item waits for the approval of an account that holds `editor` on it. After a
 withdrawal, `state` is `draft`.

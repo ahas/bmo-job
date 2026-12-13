@@ -42,6 +42,9 @@ enum Verb {
     /// The service's bearer token.
     #[arg(long, env = "BMO_JOB_TOKEN", hide_env_values = true)]
     token: String,
+    /// The file of the launcher's unit key, sent before the token.
+    #[arg(long, value_name = "path", env = "BMO_JOB_KEY_FILE")]
+    key_file: Option<PathBuf>,
     /// The account whose person every call is made for; left out, the calls are the platform's.
     #[arg(long, value_name = "id", env = "BMO_JOB_ACCOUNT")]
     account: Option<i64>,
@@ -793,7 +796,7 @@ async fn job_reassign(item: String, moved: tool_call::reassign::Move) -> ExitCod
     );
   }
   let reached = todo_cli::service().and_then(|job| {
-    let agency = tool_call::agency_service(&tool_call::Session::default())?;
+    let agency = tool_call::agency_service_of_job(&tool_call::Session::default())?;
     Ok((job, agency))
   });
   let (job, agency) = match reached {
@@ -1205,6 +1208,7 @@ async fn main() -> ExitCode {
     Verb::Mcp {
       service,
       token,
+      key_file,
       account,
       approval_account,
       holder,
@@ -1215,6 +1219,7 @@ async fn main() -> ExitCode {
       bmo_job_plugin::serve_stdio(Start {
         service,
         token,
+        key_file,
         account,
         approval_account,
         holder,

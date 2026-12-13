@@ -306,7 +306,7 @@ impl Service {
 
 // The unit a hosted tool calls as: it runs inside agency's tool host.
 const HOST_NAMESPACE: &str = "agency";
-// The unit the gate declares the reading of kept translations for.
+// The unit the job service's own verbs call another unit as.
 const JOB_NAMESPACE: &str = "job";
 
 /// The job service: its settings under the data root, and the chat caller's token where the deployment keeps
@@ -357,8 +357,18 @@ pub fn owner_account(session: &Session) -> Result<Option<i64>, String> {
   }
 }
 
-/// The agency's control port, from its own environment file.
+/// The agency's control port, from its own environment file, asked under the tool host's key first.
 pub fn agency_service(session: &Session) -> Result<Service, String> {
+  agency_asked_by(session, HOST_NAMESPACE)
+}
+
+/// The agency's control port as a verb of the job service's own reaches it, asked under the job service's key
+/// first.
+pub fn agency_service_of_job(session: &Session) -> Result<Service, String> {
+  agency_asked_by(session, JOB_NAMESPACE)
+}
+
+fn agency_asked_by(session: &Session, unit: &str) -> Result<Service, String> {
   let root = data_root(session);
   let file = env_file(&root.join("env/agency.env"));
   let url = variable("BMO_AGENCY_URL", &file)
@@ -367,7 +377,7 @@ pub fn agency_service(session: &Session) -> Result<Service, String> {
   let token = variable("AGENCY_CONTROL_TOKEN", &file)
     .or_else(|| variable("AGENCY_CONTROL_TOKEN_FILE", &file).and_then(|path| token_file(Path::new(&path))));
 
-  Service::keyed(url, credential::identity_key(&root, HOST_NAMESPACE), token)
+  Service::keyed(url, credential::identity_key(&root, unit), token)
     .ok_or_else(|| "the agency's token is set nowhere".to_owned())
 }
 
@@ -398,7 +408,7 @@ pub const GATE_URL_VARIABLE: &str = "BMO_GATE_URL";
 pub const GATE_TOKEN_FILE_VARIABLE: &str = "BMO_GATE_TOKEN_FILE";
 
 /// The gate the record names, by its address and its token file, else this process's environment, asked under the
-/// job service's key first; none where the address is set nowhere, or there is no key and no token.
+/// tool host's key first; none where the address is set nowhere, or there is no key and no token.
 pub fn gate_service(session: &Session) -> Option<Service> {
   let named = |name: &str| {
     session
@@ -411,7 +421,7 @@ pub fn gate_service(session: &Session) -> Option<Service> {
   };
   let url = named(GATE_URL_VARIABLE)?;
   let token = named(GATE_TOKEN_FILE_VARIABLE).and_then(|file| token_file(Path::new(&file)));
-  let key = credential::identity_key(&data_root(session), JOB_NAMESPACE);
+  let key = credential::identity_key(&data_root(session), HOST_NAMESPACE);
 
   Service::keyed(url.trim_end_matches('/'), key, token)
 }

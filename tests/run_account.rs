@@ -15,7 +15,8 @@ use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
 use tool_call::Service as Reached;
-use tool_call::acting::{agent_account, approve_as};
+use tool_call::Session;
+use tool_call::acting::{account_of, agent_account, approve_as};
 
 use support::{SUPERVISOR, SUPERVISOR_TOKEN, Service};
 
@@ -109,5 +110,30 @@ async fn an_agent_the_receiver_does_not_know_acts_as_no_account() {
   let refused = agent_account(&receiver, "unknown").await.expect_err("no account");
 
   assert!(refused.is("unknown-supervisor"), "{refused}");
+  answering.abort();
+}
+
+/// A receiver that does not name the run's account is told of, the account the session's record names standing in.
+#[tokio::test]
+async fn a_receiver_that_does_not_name_the_run_s_account_is_said() {
+  let (receiver, answering) = receiver().await;
+  let session = |agent: &str| -> Session {
+    serde_json::from_value(json!({ "holderName": agent, "ownerAccount": "2" })).expect("a record")
+  };
+
+  let named = account_of(Some(&receiver), &session(SUPERVISOR)).await;
+  assert_eq!(named.account, Some(SUPERVISED));
+  assert!(named.unread.is_none(), "{:?}", named.unread);
+
+  let refused = account_of(Some(&receiver), &session("unknown")).await;
+  assert_eq!(refused.account, Some(ELSEWHERE));
+  assert!(
+    refused.unread.as_ref().is_some_and(|why| why.is("unknown-supervisor")),
+    "{:?}",
+    refused.unread
+  );
+
+  let none = account_of(None, &session(SUPERVISOR)).await;
+  assert_eq!((none.account, none.unread.is_none()), (Some(ELSEWHERE), true));
   answering.abort();
 }

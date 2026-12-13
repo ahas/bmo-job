@@ -1,5 +1,6 @@
-//! The HTTP server: every route of docs/api.md over the store, behind the bearer tokens, each request carrying
-//! the caller its token names and the person it acts for, whose reach the account service judges.
+//! The HTTP server: every route of docs/api.md over the store, behind a bearer, a token of the settings or a
+//! unit's key, each request carrying the caller it names and the person it acts for, whose reach the account
+//! service judges.
 
 mod extract;
 mod port;
@@ -74,7 +75,7 @@ impl App {
   }
 }
 
-/// The server's routes, each behind the tokens.
+/// The server's routes, each behind a bearer.
 pub fn router(app: App) -> Router {
   routes::routes()
     .fallback(no_route)

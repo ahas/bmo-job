@@ -15,17 +15,20 @@ or a relation written there when a person's item is raised (Access). Who a membe
 the caller's metadata, none of which it reads but for two things: an item raised with a label the settings name
 unattended opens at once (Items, "Unattended labels"), and a label key a caller published a list of values for
 takes only a value on that list (Label values).
-The names it does not take from a body are the caller's the request's token names: who gave an approval
+The names it does not take from a body are the caller's the request's bearer names: who gave an approval
 (Items, "Approvals"), who changed an item as its events tell it (Events), who held an item and who switched its
 notices off (Items, "Held, and why" and "Notices switched off"), and who holds a lease (Leases).
 
 ## Access
 
-- **Every route takes a bearer token** the settings name (docs/settings.md), `/health` included: the shared
-  token, or the token of one of the callers the settings list. A request without one of them is answered 401
-  `unauthorized`, its `next` saying to send one of them as the bearer; an empty token matches none.
-- **The token names the caller.** A request with a caller's own token is that caller's, known to the service
-  by the caller's name in the settings; a request with the shared token is no named caller's. Every route
+- **Every route takes a bearer,** `/health` included: the shared token or the token of one of the callers the
+  settings list (docs/settings.md), or a unit's key (below). A request with none is answered 401
+  `unauthorized`, its `next` saying what to send as the bearer, and so is one whose bearer is no token of the
+  settings where no key is taken; an empty token matches none.
+- **The bearer names the caller.** A request with a caller's own token is that caller's, known to the service
+  by the caller's name in the settings; one with a unit's key is that unit's, known by its namespace; a request
+  with the shared token is no named caller's. A caller below called supervising, or marked so, is one the
+  settings mark `supervises` or a unit that is a member of `job/role:supervisor`. Every route
   answers either alike but for six readings of who the caller is: the kind of an approval it gives (Items,
   "Approvals"), the `changedBy` the events of an item it writes carry (Events), the `callerName` an item's
   `hold` and `noticesOff` keep and the `actorName` of the held report its hold writes (Items, "Held, and why"
@@ -148,7 +151,7 @@ asked for it and who is to take it, the caller's scope and labels, its approvals
 
 - **An approval is given by a change carrying `approval`,** which holds at most `at`, the time it was given,
   the time of the change where left out. An `actorName` in it is read and has no effect.
-- **Who gave it is the caller the request's token names** (Access), recorded as `callerName`; an approval
+- **Who gave it is the caller the request's bearer names** (Access), recorded as `callerName`; an approval
   given with the shared token, or recorded with no caller, has `callerName` null. The person the call was made
   for is recorded as `account`, left out where it was the platform's.
 - **Its `kind` is fixed when it is given,** by whom the call is made for: `approval` where it is made for a
@@ -196,7 +199,7 @@ asked for it and who is to take it, the caller's scope and labels, its approvals
   naming no item is answered 422 `unknown-item`. It is fixed when the item is raised: a change carrying it is
   answered 400 `bad-request`. Every read answers it, null where there is none.
 - **A raise with none takes it from the caller's lease.** Where `POST /items` carries no `raisedBy` and the
-  caller the request's token names holds exactly one standing lease (Leases), the item is raised with that
+  caller the request's bearer names holds exactly one standing lease (Leases), the item is raised with that
   lease's item as its `raisedBy`: a holder filing a follow-up out of the item it holds names that item without
   saying so. A caller holding no lease or several, and a request with the shared token, raise it with none.
 - **A label is not it.** A label naming an item, such as `raised-by`, is the caller's metadata like any other;
@@ -248,12 +251,12 @@ asked for it and who is to take it, the caller's scope and labels, its approvals
 - **A move to `held` carries its reason.** A change whose `state` moves the item to `held` carries `reason`, a
   sentence that is not blank; one without is answered 400 `reason_required`. A `reason` on a change that does
   not move the item to `held`, one on an item already held among them, is answered 400 `reason_without_hold`.
-- **The item keeps it as `hold`:** `reason` as it was given, `callerName`, the caller the request's token names
+- **The item keeps it as `hold`:** `reason` as it was given, `callerName`, the caller the request's bearer names
   (Access), null for the shared token, and `at`, the time of the change. Any move out of `held` clears it, and
   `hold` is null on every item that is not held. An item held with no reason kept, such as one held before the
   service kept reasons or one imported with none, reads `hold` null while it stays held.
 - **The same change writes the held report.** The move writes a report of the kind `held` whose `body` is the
-  reason (Reports), its `actorName` the caller the token names, or `bmo-job` for the shared token, which names
+  reason (Reports), its `actorName` the caller the bearer names, or `bmo-job` for the shared token, which names
   none. The report is told as `report.created` before the item's `item.changed`.
 
 ### What a hold waits for
@@ -277,7 +280,7 @@ asked for it and who is to take it, the caller's scope and labels, its approvals
 ### Notices switched off
 
 - **A caller may switch notices of an item off,** with a change carrying `noticesOff`, `{"reason"}`: the item
-  keeps it as `noticesOff`, `reason` as given, `callerName`, the caller the request's token names, null for the
+  keeps it as `noticesOff`, `reason` as given, `callerName`, the caller the request's bearer names, null for the
   shared token, and `at`, the time of the change. A blank reason is answered 400 `reason_required`. A change
   carrying it again replaces it; one carrying `noticesOff` null switches notices back on, and `noticesOff` reads
   null.
@@ -308,7 +311,7 @@ is merged, or permitted, or waiting to go live.
   `open` and at `testing` alike, so an entry left `testing` by a close that died gives no leave to merge work
   written after the examination. An entry moves back to `open` when a close gives up before it merges, at the
   commit it came from; work written after an examination is permitted afresh only by the caller that examines it.
-- **What a caller may move is read from who the token names** (Access), and the record is the only place the
+- **What a caller may move is read from who the bearer names** (Access), and the record is the only place the
   service judges a merge:
   - **a caller the settings mark as supervising** moves an entry as it likes. It is the caller that examines
     the work, so it is the one that permits a merge, and a close it makes itself — a supervisor's or a person's
@@ -569,7 +572,7 @@ A lease is an item held by one holder for a span: `id`, `queueName`, `itemId`, `
 renewed; one that runs out gives its item back to `open` and is told as `lease.expired`. An ended lease,
 given back, run out or ended by its item's move, is answered 410 `gone` from then on.
 
-- **A lease is held by the caller whose token took it** (Access): one taken with a caller's own token is that
+- **A lease is held by the caller whose bearer took it** (Access): one taken with a caller's own token is that
   caller's, one taken with the shared token no named caller's. `holderName` is the caller's string and is not
   read for it. The service reads who holds a lease only to give an item a caller raises its `raisedBy` (Items,
   "Raised from an item").
@@ -685,15 +688,15 @@ recommendation's reason. The source is the voice a reply is heard in, whatever `
     recommendation, given in the same change or standing on the question already, or is answered 422
     `no-recommendation`. A change that names neither `choices` nor `addressee` is not judged on these: it pauses,
     opens or withdraws a person's question as it stands;
-  - **who settles it:** a settling reply to a question put to the supervisor is taken only with the token of a
-    caller the settings mark as supervising (docs/settings.md, `[callers]`), and one to a question put to a person
+  - **who settles it:** a settling reply to a question put to the supervisor is taken only from a supervising
+    caller (Access; docs/settings.md, `[callers]`), and one to a question put to a person
     only from a caller that answers for a person: the shared token or a caller the settings do not mark as
     supervising. Any other is answered 403 `not-the-addressee`, so the supervisor never answers what it put to a
     person; its `whoMay` names who settles the question, and its `next` a reply that settles nothing or, on a
     question put to a person, taking it back to the supervisor. A word that settles nothing is taken from anyone, as on every question, and is heard in its caller's
     voice: a supervisor's word on a question put to a person is the supervisor's, never the person's;
   - **who puts it to a person:** a change naming `addressee` `person` puts an `open` or `paused` question from the
-    supervisor before a person, with that same token alone, any other caller's answered 403 `not-the-addressee`,
+    supervisor before a person, from a supervising caller alone, any other caller's answered 403 `not-the-addressee`,
     and a question the supervisor alone answers refused 409 `conflict` whatever the caller ("`supervisorOnly`",
     above);
     its `whoMay` a caller the settings mark as supervising.
@@ -704,8 +707,8 @@ recommendation's reason. The source is the voice a reply is heard in, whatever `
     (「The due time」 above), its `readdressedBy` the caller and its `readdressedAt` the moment, and it is told as
     `question.changed`;
   - **who takes it back:** a change naming `addressee` `supervisor` takes an `open` or `paused` question put to a
-    person back to the supervisor while no person has settled it, whoever put it there, with that same token
-    alone, any other caller's answered 403 `not-the-addressee`. The question then stands `open` for the
+    person back to the supervisor while no person has settled it, whoever put it there, from a supervising
+    caller alone, any other caller's answered 403 `not-the-addressee`. The question then stands `open` for the
     supervisor with its due time the question wait from the moment, its `readdressedBy` and `readdressedAt` null, and it is told as
     `question.changed`. A settled question is put nowhere, and a change naming the addressee the question
     already has is answered 409 `conflict`;
@@ -757,7 +760,7 @@ with the events still to come; a page asked with none starts at the oldest the w
 - **An item's events say what changed and who changed it.** The data of `item.created` and `item.changed` is the
   item as a GET answers it, with two fields beside its own: `previousState`, the state the item stood in before
   the change, or null where the change left its state where it was, and on `item.created`; and `changedBy`, the
-  caller the request's token names (Access), null for the shared token, and `bmo-job` where the service's own
+  caller the request's bearer names (Access), null for the shared token, and `bmo-job` where the service's own
   sweep made the change.
 - **A rewrite of an item tells as its parts, and its superseded words tell nowhere.** A rewrite is one change of
   the item, so it is told once as `item.changed`, carrying the item as it now stands, with `changedBy` the caller
@@ -849,7 +852,7 @@ work orders, tasks and standing leases, the questions under it with their replie
 bmo-receiver reads the work a room's jobs put to the owner, answers a question the owner settles in their chat,
 asks what a room holds before it removes the room, and tells the service when a room's number changes. These routes answer it in the shapes it reads. A
 room's number is a scope written as text: an item or a question filed for a room carries the room's number as
-its `scope`. Every route takes the bearer token as the others do.
+its `scope`. Every route takes a bearer as the others do.
 
 | Method and path | Does |
 |---|---|
@@ -900,7 +903,8 @@ its `scope`. Every route takes the bearer token as the others do.
 
 The crate `bmo-job-client` in `crates/client` is the contract in Rust: every body above as a type, every route
 as a call of `JobClient`, the event stream read as events, the webhook's signature checked, and the OpenAPI
-document generated from those types. The package `bmo-job-client` in `package/` is the same contract in
+document generated from those types. A `JobClient` given a second token with `falling_back_to` makes a call
+once more under it where the service refuses the first 401 or 403. The package `bmo-job-client` in `package/` is the same contract in
 TypeScript: the types `openapi-typescript` generates from `docs/openapi.json`, at the entry point and at the
 package's `./schema` subpath, and `jobClient(baseUrl, token, fetch?, actingAccount?)`, whose calls are the
 document's routes, made for the person of `actingAccount` where it is given (Access), each
@@ -921,8 +925,10 @@ client of its own.
 
 The plugin is `bmo-job`: the MCP server the service's own binary starts and the skill beside it in
 `crates/plugin/skills/bmo-job`. The server is started with the service's address and, from the environment,
-the token it calls with, and the account it acts for where one is named (docs/cli.md). Every call it makes is the
-caller's that token names, made for that account's person where one is named, so an approval given through
+the token it calls with, the account it acts for where one is named, and the file of its unit's key where the
+launcher names one (docs/cli.md). With a key it makes each call under the key, and once more under the token
+where the service refuses the key 401 or 403. Every call it makes is the caller's its bearer names, made for
+that account's person where one is named, so an approval given through
 `job_item_update` is recorded under that caller and is of the kind `approval` only where the server acts for a
 person (Items, "Approvals"); the tool takes no name of who approves.
 
@@ -982,6 +988,7 @@ harness:
 
 ## What the service calls
 
-Nothing but the `url` of each subscription that names one, as stated under Subscriptions. `bmo-job job ask` is a
+The `url` of each subscription that names one, as stated under Subscriptions, and, where one is named, the
+account service (Access). Nothing else: `bmo-job job ask` is a
 verb in the asker's own process, and it is that process that reaches the receiver (docs/cli.md); `bmo-job job
 reassign` is one in the supervisor's, which reaches the agency the same way.

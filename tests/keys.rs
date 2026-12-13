@@ -18,6 +18,8 @@ const AGENCY_KEY: &str = "agency-key";
 const WEB_KEY: &str = "web-key";
 const TESTBED_KEY: &str = "testbed-key";
 const NOBODY_KEY: &str = "nobody-key";
+// How long a test lets a write take before it fails; a guard, never a wait.
+const PATIENCE: Duration = Duration::from_secs(30);
 const PERSON: i64 = 7;
 const STRANGER: i64 = 8;
 
@@ -107,6 +109,13 @@ async fn a_unit_reaches_what_its_declared_relations_cover_and_no_more() {
     .await
     .expect_err("it holds viewer on the health alone");
   assert_eq!((refused.status(), refused.code()), (Some(403), Some("forbidden")));
+  assert_eq!(
+    refused.refusal().and_then(|body| body.who_may.as_deref()),
+    Some(
+      "A unit the account service holds editor on the items for, which the service's declared relations or \
+       whoever governs this service give."
+    )
+  );
 
   let agency = service.client_with(AGENCY_KEY);
   let item = agency.create_item(&raised("tidy the shelf")).await.expect("the agency raises");
@@ -271,4 +280,39 @@ async fn a_service_without_a_key_declares_nothing() {
 
   assert!(refused.contains("key"), "{refused}");
   assert!(service.accounts.declarations().is_empty());
+}
+
+/// The writer of the waiting owners outlives its first clean pass: a platform owner the account service does not
+/// take later is written once it answers again.
+#[tokio::test]
+async fn an_owner_missed_while_the_service_runs_is_written_without_a_restart() {
+  let service = keyed().await;
+  let relations = Relations::at(&service.accounts.url, ACCOUNTS_TOKEN).keyed(Some(OWN_KEY.to_owned()));
+  let missed = async |title: &str| {
+    service.accounts.set_down(true);
+    let item = service.client().create_item(&raised(title)).await.expect("kept all the same");
+    service.accounts.set_down(false);
+    format!("job/item:{}", item.id)
+  };
+  let written = async |object: String| {
+    tokio::time::timeout(PATIENCE, async {
+      while !service.accounts.written_for("system:root", "owner", &object) {
+        tokio::time::sleep(Duration::from_millis(1)).await;
+      }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("the owner of {object} was never written"));
+  };
+
+  let first = missed("feed the cat").await;
+  let writing = tokio::spawn(bmo_job::owners::keep_writing_owners(
+    service.store.clone(),
+    relations,
+    Duration::from_millis(1),
+  ));
+  written(first).await;
+  let second = missed("water the plants").await;
+  written(second).await;
+
+  writing.abort();
 }

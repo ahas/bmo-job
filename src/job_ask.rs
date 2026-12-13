@@ -316,10 +316,19 @@ impl Receiver {
     Ok(kept["id"].as_i64())
   }
 
-  /// A pending order withdrawn, where it has not reached the supervisor yet. It is a courtesy to the supervisor:
-  /// the answer stands whether or not this lands.
-  pub async fn withdraw(&self, id: i64) {
-    let _ = self.sent(self.http.delete(format!("{}/instructions/{id}", self.url))).await;
+  /// A pending order withdrawn, where it has not reached the supervisor yet.
+  pub async fn withdraw(&self, id: i64) -> Result<(), ReceiverFailure> {
+    let answer = self.sent(self.http.delete(format!("{}/instructions/{id}", self.url))).await;
+
+    receiver_answer(answer, "DELETE /instructions/{id}").await.map(|_| ())
+  }
+
+  // The order taken back as a courtesy to the supervisor: what the job is told stands whether or not this lands,
+  // and one that does not is said.
+  async fn take_back(&self, id: i64) {
+    if let Err(why) = self.withdraw(id).await {
+      eprintln!("ask: the order #{id} queued for the supervisor was not withdrawn: {why}");
+    }
   }
 
   /// Where an order stands as the receiver reads it back: still waiting for a turn, delivered once the round that
@@ -1351,7 +1360,7 @@ async fn withdrawn(client: &JobClient, receiver: &Receiver, id: i64, told: Optio
   let closing = closed(client, id, QuestionState::Withdrawn).await;
 
   if let Some(told) = told {
-    receiver.withdraw(told).await;
+    receiver.take_back(told).await;
   }
 
   let left = closing
@@ -1465,7 +1474,7 @@ async fn wait_on(
     if question.addressee == QuestionAddressee::Supervisor && current.addressee == QuestionAddressee::Person
     {
       if let Some(notice) = watch.take().map(|watched| watched.notice) {
-        receiver.withdraw(notice).await;
+        receiver.take_back(notice).await;
       }
 
       eprintln!("ask: the supervisor put question #{id} to the owner; waiting on their answer");
@@ -1488,7 +1497,7 @@ async fn wait_on(
 
       if reply.settles {
         if let Some(told) = told {
-          receiver.withdraw(told).await;
+          receiver.take_back(told).await;
         }
 
         return Ok(settled_ending(&reply));

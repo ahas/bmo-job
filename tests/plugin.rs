@@ -7,12 +7,15 @@
 use crate::support;
 
 use std::collections::HashMap;
+use std::path::Path;
 use std::process::Stdio;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use axum::Router;
 use axum::body::Bytes;
+use axum::http::{HeaderMap, StatusCode};
 use axum::routing::patch;
+use axum::{Json, Router};
 use bmo_job_client::{Item, ItemState, SubscriptionQuery};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
@@ -44,11 +47,18 @@ impl Server {
 
   /// The command reaching the service at `url` with `token`.
   async fn started(url: &str, token: &str, extra: &[&str]) -> Self {
+    Self::keyed(url, token, None, extra).await
+  }
+
+  /// As `started`, its launcher naming `key_file` as the file of its unit's key.
+  async fn keyed(url: &str, token: &str, key_file: Option<&Path>, extra: &[&str]) -> Self {
     let mut command = Command::new(env!("CARGO_BIN_EXE_bmo-job"));
     command
       .args(["mcp", "--service", url])
       .args(extra)
       .env("BMO_JOB_TOKEN", token)
+      .env_remove("BMO_JOB_KEY_FILE")
+      .envs(key_file.map(|file| ("BMO_JOB_KEY_FILE", file)))
       .stdin(Stdio::piped())
       .stdout(Stdio::piped())
       .stderr(Stdio::null())
@@ -525,4 +535,46 @@ async fn a_name_that_is_no_tool_refuses_the_start() {
     "{}",
     String::from_utf8_lossy(&ran.stderr)
   );
+}
+
+/// A launcher that names its unit's key has every call made under it; a key the service refuses leaves the call to
+/// the token behind it.
+#[tokio::test]
+async fn a_named_key_is_sent_first_and_the_token_behind_it() {
+  let keys = tempfile::tempdir().expect("a directory");
+  let key_file = keys.path().join("agency.token");
+  std::fs::write(&key_file, "agency-test-key\n").expect("the key file");
+  let heard: Arc<Mutex<Vec<String>>> = Arc::default();
+
+  for taken in ["agency-test-key", "the-token"] {
+    let bearers = heard.clone();
+    let app = Router::new().fallback(move |headers: HeaderMap| async move {
+      let bearer = headers.get("authorization").and_then(|value| value.to_str().ok()).unwrap_or_default();
+      let bearer = bearer.trim_start_matches("Bearer ").to_owned();
+      let refused = bearer != taken;
+      bearers.lock().expect("the bearers").push(bearer);
+
+      if refused {
+        (StatusCode::FORBIDDEN, Json(json!({ "code": "forbidden", "error": "no" })))
+      } else {
+        (StatusCode::OK, Json(json!({ "items": [], "more": false })))
+      }
+    });
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("a loopback port");
+    let url = format!("http://{}", listener.local_addr().expect("the address"));
+    let serving = tokio::spawn(async move { axum::serve(listener, app).await });
+
+    let mut server = Server::keyed(&url, "the-token", Some(&key_file), &[]).await;
+    let listed = server.call("job_items", json!({})).await;
+    assert_ne!(listed["isError"], true, "{taken}: {listed}");
+    server.end().await;
+    serving.abort();
+
+    let calls: &[&str] = if taken == "the-token" {
+      &["agency-test-key", "the-token"]
+    } else {
+      &["agency-test-key"]
+    };
+    assert_eq!(std::mem::take(&mut *heard.lock().expect("the bearers")), calls, "{taken}");
+  }
 }

@@ -2,7 +2,7 @@
   "components": {
     "parameters": {
       "Acting": {
-        "description": "The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise.",
+        "description": "The account of the person the call is made for, a positive integer. Left out, the call is the caller's own: a token of the settings passes as it is, and a unit's key reaches what the unit holds. Named, it reaches only what the account service relates that person to, for a unit's key one the unit acts for, and is refused forbidden otherwise.",
         "in": "header",
         "name": "Acting-Account",
         "required": false,
@@ -2827,13 +2827,14 @@
     },
     "securitySchemes": {
       "bearer": {
+        "description": "A token the service's settings name, or the key of the calling unit, whose reach the account service judges.",
         "scheme": "bearer",
         "type": "http"
       }
     }
   },
   "info": {
-    "description": "A todo kept as middleware: items, notes, reports, work orders and their tasks, queues, leases on items, questions and their replies, and subscriptions, stored and served through this API and nothing else. The service never executes: it launches no run and calls no other service; the only calls it makes are deliveries to the addresses its subscribers registered. Work reaches whoever does it two ways, side by side: pushed, as the events of a subscription it registered, and pulled, by a lease. Who a member belongs to is opaque to the service: scope and the <role>Name fields are the caller's strings, and labels the caller's metadata.",
+    "description": "A todo kept as middleware: items, notes, reports, work orders and their tasks, queues, leases on items, questions and their replies, and subscriptions, stored and served through this API and nothing else. The service never executes: it launches no run; the calls it makes are deliveries to the addresses its subscribers registered and, where one is named, what it asks of and writes in the account service. Work reaches whoever does it two ways, side by side: pushed, as the events of a subscription it registered, and pulled, by a lease. Who a member belongs to is opaque to the service: scope and the <role>Name fields are the caller's strings, and labels the caller's metadata.",
     "title": "bmo-job",
     "version": "0.0.0"
   },
@@ -3312,7 +3313,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "summary": "Change an item: its state (approve, withdraw the approval, hold, release, done, drop, merge), priority, position, assignee, brief, labels, and whether notices of it are switched off. An approval is recorded under the caller the token names; it opens a draft only where the call is made for a person, and is otherwise a recommendation that leaves the item a draft. State draft withdraws the approval of an open or held item; a leased item is refused with the next step. A hold carries its reason in the same change, which the item keeps and writes as its held report.",
+        "summary": "Change an item: its state (approve, withdraw the approval, hold, release, done, drop, merge), priority, position, assignee, brief, labels, and whether notices of it are switched off. An approval is recorded under the caller the bearer names; it opens a draft only where the call is made for a person, and is otherwise a recommendation that leaves the item a draft. State draft withdraws the approval of an open or held item; a leased item is refused with the next step. A hold carries its reason in the same change, which the item keeps and writes as its held report.",
         "tags": [
           "items"
         ],
