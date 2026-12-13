@@ -36,6 +36,12 @@ bmo-testbed's. This document states what the declaration says of this service.
 - **Settings the new release could not read stop the deployment before the flip,** and stand as they were, so no
   release starts on them.
 
+## Its key
+
+- **The key the service calls the account service under is made before the flip,** by the `[[deploy.step]]` named
+  `identity`: a script of the step writes `env/identity/job.token` under the data root once and leaves it as
+  it stands. The service declares `relations.toml` under it as it starts (docs/api.md, "Access").
+
 ## Its tools
 
 - **Each tool is placed before the flip,** by a `[[deploy.step]]` named `place-<tool>-tool`: the release's

@@ -319,9 +319,10 @@ impl Opening<'_> {
 
 impl Store {
   /// Raises an item for `caller` (docs/api.md, "Access", "Approvals" and "Unattended labels"). Its owner is the
-  /// account the raise names, else the person the call acts for, else the owner of the item it is raised from;
-  /// `own` writes that owner in the account service before the raise is kept, so an item whose owner is not
-  /// written is not raised; one `own` answers as kept nowhere, as in standalone mode, waits in `owners_unwritten`. A raise a person makes for themselves is their approval and opens at once; one
+  /// account the raise names, else the person the call acts for, else the owner of the item it is raised from,
+  /// else the platform; `own` writes that owner in the account service before the raise is kept, so an item whose
+  /// owner is not written is not raised; one `own` answers as kept nowhere, as in standalone mode, waits in
+  /// `owners_unwritten`. A raise a person makes for themselves is their approval and opens at once; one
   /// carrying `unattended`, a label the settings name unattended, opens by itself; any other is a draft. Each
   /// that opens says why in a note.
   pub async fn create_item(
@@ -329,7 +330,7 @@ impl Store {
     new: NewItem,
     unattended: Option<&str>,
     caller: &Caller,
-    own: impl AsyncFnOnce(i64, i64) -> Result<bool, Refusal>,
+    own: impl AsyncFnOnce(i64, Option<i64>) -> Result<bool, Refusal>,
   ) -> Result<Item, Refusal> {
     filled("title", &new.title)?;
     filled("goal", &new.goal)?;
@@ -417,9 +418,7 @@ impl Store {
         super::notes::opened_on_owners_word(&mut tx, now, &item, person).await?;
       }
     }
-    if let Some(owner) = item.account
-      && !own(item.id, owner).await?
-    {
+    if !own(item.id, item.account).await? {
       sqlx::query("INSERT OR IGNORE INTO owners_unwritten (item_id) VALUES ($1)")
         .bind(item.id)
         .execute(&mut *tx)

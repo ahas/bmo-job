@@ -72,7 +72,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Change an item: its state (approve, withdraw the approval, hold, release, done, drop, merge), priority, position, assignee, brief, labels, and whether notices of it are switched off. An approval is recorded under the caller the token names; it opens a draft only where the call is made for a person, and is otherwise a recommendation that leaves the item a draft. State draft withdraws the approval of an open or held item; a leased item is refused with the next step. A hold carries its reason in the same change, which the item keeps and writes as its held report. */
+        /** Change an item: its state (approve, withdraw the approval, hold, release, done, drop, merge), priority, position, assignee, brief, labels, and whether notices of it are switched off. An approval is recorded under the caller the bearer names; it opens a draft only where the call is made for a person, and is otherwise a recommendation that leaves the item a draft. State draft withdraws the approval of an open or held item; a leased item is refused with the next step. A hold carries its reason in the same change, which the item keeps and writes as its held report. */
         patch: operations["changeItemsByItemId"];
         trace?: never;
     };
@@ -1651,7 +1651,7 @@ export interface components {
         };
     };
     parameters: {
-        /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+        /** @description The account of the person the call is made for, a positive integer. Left out, the call is the caller's own: a token of the settings passes as it is, and a unit's key reaches what the unit holds. Named, it reaches only what the account service relates that person to, for a unit's key one the unit acts for, and is refused forbidden otherwise. */
         Acting: number;
     };
     requestBodies: never;
@@ -1674,7 +1674,7 @@ export interface operations {
                 subscriptionId?: number;
             };
             header?: {
-                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the caller's own: a token of the settings passes as it is, and a unit's key reaches what the unit holds. Named, it reaches only what the account service relates that person to, for a unit's key one the unit acts for, and is refused forbidden otherwise. */
                 "Acting-Account"?: components["parameters"]["Acting"];
             };
             path?: never;
@@ -1699,7 +1699,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the caller's own: a token of the settings passes as it is, and a unit's key reaches what the unit holds. Named, it reaches only what the account service relates that person to, for a unit's key one the unit acts for, and is refused forbidden otherwise. */
                 "Acting-Account"?: components["parameters"]["Acting"];
             };
             path?: never;
@@ -1727,7 +1727,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the caller's own: a token of the settings passes as it is, and a unit's key reaches what the unit holds. Named, it reaches only what the account service relates that person to, for a unit's key one the unit acts for, and is refused forbidden otherwise. */
                 "Acting-Account"?: components["parameters"]["Acting"];
             };
             path?: never;
@@ -1774,7 +1774,7 @@ export interface operations {
                 state?: string;
             };
             header?: {
-                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the caller's own: a token of the settings passes as it is, and a unit's key reaches what the unit holds. Named, it reaches only what the account service relates that person to, for a unit's key one the unit acts for, and is refused forbidden otherwise. */
                 "Acting-Account"?: components["parameters"]["Acting"];
             };
             path?: never;
@@ -1798,7 +1798,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the caller's own: a token of the settings passes as it is, and a unit's key reaches what the unit holds. Named, it reaches only what the account service relates that person to, for a unit's key one the unit acts for, and is refused forbidden otherwise. */
                 "Acting-Account"?: components["parameters"]["Acting"];
             };
             path?: never;
@@ -1826,7 +1826,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the caller's own: a token of the settings passes as it is, and a unit's key reaches what the unit holds. Named, it reaches only what the account service relates that person to, for a unit's key one the unit acts for, and is refused forbidden otherwise. */
                 "Acting-Account"?: components["parameters"]["Acting"];
             };
             path?: never;
@@ -1854,7 +1854,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the caller's own: a token of the settings passes as it is, and a unit's key reaches what the unit holds. Named, it reaches only what the account service relates that person to, for a unit's key one the unit acts for, and is refused forbidden otherwise. */
                 "Acting-Account"?: components["parameters"]["Acting"];
             };
             path: {
@@ -1880,7 +1880,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the caller's own: a token of the settings passes as it is, and a unit's key reaches what the unit holds. Named, it reaches only what the account service relates that person to, for a unit's key one the unit acts for, and is refused forbidden otherwise. */
                 "Acting-Account"?: components["parameters"]["Acting"];
             };
             path: {
@@ -1910,7 +1910,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the caller's own: a token of the settings passes as it is, and a unit's key reaches what the unit holds. Named, it reaches only what the account service relates that person to, for a unit's key one the unit acts for, and is refused forbidden otherwise. */
                 "Acting-Account"?: components["parameters"]["Acting"];
             };
             path: {
@@ -1936,7 +1936,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the caller's own: a token of the settings passes as it is, and a unit's key reaches what the unit holds. Named, it reaches only what the account service relates that person to, for a unit's key one the unit acts for, and is refused forbidden otherwise. */
                 "Acting-Account"?: components["parameters"]["Acting"];
             };
             path: {
@@ -1973,7 +1973,7 @@ export interface operations {
                 waitMs?: number;
             };
             header?: {
-                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the caller's own: a token of the settings passes as it is, and a unit's key reaches what the unit holds. Named, it reaches only what the account service relates that person to, for a unit's key one the unit acts for, and is refused forbidden otherwise. */
                 "Acting-Account"?: components["parameters"]["Acting"];
             };
             path: {
@@ -1999,7 +1999,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the caller's own: a token of the settings passes as it is, and a unit's key reaches what the unit holds. Named, it reaches only what the account service relates that person to, for a unit's key one the unit acts for, and is refused forbidden otherwise. */
                 "Acting-Account"?: components["parameters"]["Acting"];
             };
             path: {
@@ -2029,7 +2029,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the caller's own: a token of the settings passes as it is, and a unit's key reaches what the unit holds. Named, it reaches only what the account service relates that person to, for a unit's key one the unit acts for, and is refused forbidden otherwise. */
                 "Acting-Account"?: components["parameters"]["Acting"];
             };
             path: {
@@ -2059,7 +2059,7 @@ export interface operations {
                 limit?: number;
             };
             header?: {
-                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the caller's own: a token of the settings passes as it is, and a unit's key reaches what the unit holds. Named, it reaches only what the account service relates that person to, for a unit's key one the unit acts for, and is refused forbidden otherwise. */
                 "Acting-Account"?: components["parameters"]["Acting"];
             };
             path: {
@@ -2085,7 +2085,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the caller's own: a token of the settings passes as it is, and a unit's key reaches what the unit holds. Named, it reaches only what the account service relates that person to, for a unit's key one the unit acts for, and is refused forbidden otherwise. */
                 "Acting-Account"?: components["parameters"]["Acting"];
             };
             path: {
@@ -2122,7 +2122,7 @@ export interface operations {
                 ref?: string;
             };
             header?: {
-                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the caller's own: a token of the settings passes as it is, and a unit's key reaches what the unit holds. Named, it reaches only what the account service relates that person to, for a unit's key one the unit acts for, and is refused forbidden otherwise. */
                 "Acting-Account"?: components["parameters"]["Acting"];
             };
             path: {
@@ -2148,7 +2148,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the caller's own: a token of the settings passes as it is, and a unit's key reaches what the unit holds. Named, it reaches only what the account service relates that person to, for a unit's key one the unit acts for, and is refused forbidden otherwise. */
                 "Acting-Account"?: components["parameters"]["Acting"];
             };
             path: {
@@ -2185,7 +2185,7 @@ export interface operations {
                 waitMs?: number;
             };
             header?: {
-                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the caller's own: a token of the settings passes as it is, and a unit's key reaches what the unit holds. Named, it reaches only what the account service relates that person to, for a unit's key one the unit acts for, and is refused forbidden otherwise. */
                 "Acting-Account"?: components["parameters"]["Acting"];
             };
             path: {
@@ -2211,7 +2211,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the caller's own: a token of the settings passes as it is, and a unit's key reaches what the unit holds. Named, it reaches only what the account service relates that person to, for a unit's key one the unit acts for, and is refused forbidden otherwise. */
                 "Acting-Account"?: components["parameters"]["Acting"];
             };
             path: {
@@ -2246,7 +2246,7 @@ export interface operations {
                 limit?: number;
             };
             header?: {
-                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the caller's own: a token of the settings passes as it is, and a unit's key reaches what the unit holds. Named, it reaches only what the account service relates that person to, for a unit's key one the unit acts for, and is refused forbidden otherwise. */
                 "Acting-Account"?: components["parameters"]["Acting"];
             };
             path?: never;
@@ -2270,7 +2270,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the caller's own: a token of the settings passes as it is, and a unit's key reaches what the unit holds. Named, it reaches only what the account service relates that person to, for a unit's key one the unit acts for, and is refused forbidden otherwise. */
                 "Acting-Account"?: components["parameters"]["Acting"];
             };
             path: {
@@ -2296,7 +2296,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the caller's own: a token of the settings passes as it is, and a unit's key reaches what the unit holds. Named, it reaches only what the account service relates that person to, for a unit's key one the unit acts for, and is refused forbidden otherwise. */
                 "Acting-Account"?: components["parameters"]["Acting"];
             };
             path: {
@@ -2326,7 +2326,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the caller's own: a token of the settings passes as it is, and a unit's key reaches what the unit holds. Named, it reaches only what the account service relates that person to, for a unit's key one the unit acts for, and is refused forbidden otherwise. */
                 "Acting-Account"?: components["parameters"]["Acting"];
             };
             path: {
@@ -2357,7 +2357,7 @@ export interface operations {
                 queueName?: string;
             };
             header?: {
-                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the caller's own: a token of the settings passes as it is, and a unit's key reaches what the unit holds. Named, it reaches only what the account service relates that person to, for a unit's key one the unit acts for, and is refused forbidden otherwise. */
                 "Acting-Account"?: components["parameters"]["Acting"];
             };
             path?: never;
@@ -2384,7 +2384,7 @@ export interface operations {
                 waitMs?: number;
             };
             header?: {
-                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the caller's own: a token of the settings passes as it is, and a unit's key reaches what the unit holds. Named, it reaches only what the account service relates that person to, for a unit's key one the unit acts for, and is refused forbidden otherwise. */
                 "Acting-Account"?: components["parameters"]["Acting"];
             };
             path?: never;
@@ -2419,7 +2419,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the caller's own: a token of the settings passes as it is, and a unit's key reaches what the unit holds. Named, it reaches only what the account service relates that person to, for a unit's key one the unit acts for, and is refused forbidden otherwise. */
                 "Acting-Account"?: components["parameters"]["Acting"];
             };
             path: {
@@ -2445,7 +2445,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the caller's own: a token of the settings passes as it is, and a unit's key reaches what the unit holds. Named, it reaches only what the account service relates that person to, for a unit's key one the unit acts for, and is refused forbidden otherwise. */
                 "Acting-Account"?: components["parameters"]["Acting"];
             };
             path: {
@@ -2469,7 +2469,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the caller's own: a token of the settings passes as it is, and a unit's key reaches what the unit holds. Named, it reaches only what the account service relates that person to, for a unit's key one the unit acts for, and is refused forbidden otherwise. */
                 "Acting-Account"?: components["parameters"]["Acting"];
             };
             path: {
@@ -2510,7 +2510,7 @@ export interface operations {
                 state?: string;
             };
             header?: {
-                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the caller's own: a token of the settings passes as it is, and a unit's key reaches what the unit holds. Named, it reaches only what the account service relates that person to, for a unit's key one the unit acts for, and is refused forbidden otherwise. */
                 "Acting-Account"?: components["parameters"]["Acting"];
             };
             path?: never;
@@ -2534,7 +2534,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the caller's own: a token of the settings passes as it is, and a unit's key reaches what the unit holds. Named, it reaches only what the account service relates that person to, for a unit's key one the unit acts for, and is refused forbidden otherwise. */
                 "Acting-Account"?: components["parameters"]["Acting"];
             };
             path?: never;
@@ -2562,7 +2562,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the caller's own: a token of the settings passes as it is, and a unit's key reaches what the unit holds. Named, it reaches only what the account service relates that person to, for a unit's key one the unit acts for, and is refused forbidden otherwise. */
                 "Acting-Account"?: components["parameters"]["Acting"];
             };
             path: {
@@ -2588,7 +2588,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the caller's own: a token of the settings passes as it is, and a unit's key reaches what the unit holds. Named, it reaches only what the account service relates that person to, for a unit's key one the unit acts for, and is refused forbidden otherwise. */
                 "Acting-Account"?: components["parameters"]["Acting"];
             };
             path: {
@@ -2625,7 +2625,7 @@ export interface operations {
                 waitMs?: number;
             };
             header?: {
-                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the caller's own: a token of the settings passes as it is, and a unit's key reaches what the unit holds. Named, it reaches only what the account service relates that person to, for a unit's key one the unit acts for, and is refused forbidden otherwise. */
                 "Acting-Account"?: components["parameters"]["Acting"];
             };
             path: {
@@ -2651,7 +2651,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the caller's own: a token of the settings passes as it is, and a unit's key reaches what the unit holds. Named, it reaches only what the account service relates that person to, for a unit's key one the unit acts for, and is refused forbidden otherwise. */
                 "Acting-Account"?: components["parameters"]["Acting"];
             };
             path: {
@@ -2686,7 +2686,7 @@ export interface operations {
                 limit?: number;
             };
             header?: {
-                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the caller's own: a token of the settings passes as it is, and a unit's key reaches what the unit holds. Named, it reaches only what the account service relates that person to, for a unit's key one the unit acts for, and is refused forbidden otherwise. */
                 "Acting-Account"?: components["parameters"]["Acting"];
             };
             path?: never;
@@ -2710,7 +2710,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the caller's own: a token of the settings passes as it is, and a unit's key reaches what the unit holds. Named, it reaches only what the account service relates that person to, for a unit's key one the unit acts for, and is refused forbidden otherwise. */
                 "Acting-Account"?: components["parameters"]["Acting"];
             };
             path: {
@@ -2736,7 +2736,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the caller's own: a token of the settings passes as it is, and a unit's key reaches what the unit holds. Named, it reaches only what the account service relates that person to, for a unit's key one the unit acts for, and is refused forbidden otherwise. */
                 "Acting-Account"?: components["parameters"]["Acting"];
             };
             path: {
@@ -2766,7 +2766,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the caller's own: a token of the settings passes as it is, and a unit's key reaches what the unit holds. Named, it reaches only what the account service relates that person to, for a unit's key one the unit acts for, and is refused forbidden otherwise. */
                 "Acting-Account"?: components["parameters"]["Acting"];
             };
             path: {
@@ -2796,7 +2796,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the caller's own: a token of the settings passes as it is, and a unit's key reaches what the unit holds. Named, it reaches only what the account service relates that person to, for a unit's key one the unit acts for, and is refused forbidden otherwise. */
                 "Acting-Account"?: components["parameters"]["Acting"];
             };
             path: {
@@ -2823,7 +2823,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the caller's own: a token of the settings passes as it is, and a unit's key reaches what the unit holds. Named, it reaches only what the account service relates that person to, for a unit's key one the unit acts for, and is refused forbidden otherwise. */
                 "Acting-Account"?: components["parameters"]["Acting"];
             };
             path: {
@@ -2852,7 +2852,7 @@ export interface operations {
                 dryRun?: boolean;
             };
             header?: {
-                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the caller's own: a token of the settings passes as it is, and a unit's key reaches what the unit holds. Named, it reaches only what the account service relates that person to, for a unit's key one the unit acts for, and is refused forbidden otherwise. */
                 "Acting-Account"?: components["parameters"]["Acting"];
             };
             path: {
@@ -2886,7 +2886,7 @@ export interface operations {
                 state?: string;
             };
             header?: {
-                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the caller's own: a token of the settings passes as it is, and a unit's key reaches what the unit holds. Named, it reaches only what the account service relates that person to, for a unit's key one the unit acts for, and is refused forbidden otherwise. */
                 "Acting-Account"?: components["parameters"]["Acting"];
             };
             path?: never;
@@ -2910,7 +2910,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the caller's own: a token of the settings passes as it is, and a unit's key reaches what the unit holds. Named, it reaches only what the account service relates that person to, for a unit's key one the unit acts for, and is refused forbidden otherwise. */
                 "Acting-Account"?: components["parameters"]["Acting"];
             };
             path?: never;
@@ -2938,7 +2938,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the caller's own: a token of the settings passes as it is, and a unit's key reaches what the unit holds. Named, it reaches only what the account service relates that person to, for a unit's key one the unit acts for, and is refused forbidden otherwise. */
                 "Acting-Account"?: components["parameters"]["Acting"];
             };
             path: {
@@ -2964,7 +2964,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the caller's own: a token of the settings passes as it is, and a unit's key reaches what the unit holds. Named, it reaches only what the account service relates that person to, for a unit's key one the unit acts for, and is refused forbidden otherwise. */
                 "Acting-Account"?: components["parameters"]["Acting"];
             };
             path: {
@@ -2988,7 +2988,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the platform's and passes as its token lets it; named, it reaches only what the account service relates that person to, and is refused forbidden otherwise. */
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the caller's own: a token of the settings passes as it is, and a unit's key reaches what the unit holds. Named, it reaches only what the account service relates that person to, for a unit's key one the unit acts for, and is refused forbidden otherwise. */
                 "Acting-Account"?: components["parameters"]["Acting"];
             };
             path: {

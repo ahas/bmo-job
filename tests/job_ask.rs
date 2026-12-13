@@ -11,8 +11,10 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::Router;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Request, State};
 use axum::http::StatusCode;
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use bmo_job_client::{
   JobClient, NewItem, NewReply, Question, QuestionAddressee, QuestionChange, QuestionQuery,
@@ -41,6 +43,28 @@ struct Heard {
   delivered: Arc<Mutex<Vec<i64>>>,
   room_unavailable: Arc<AtomicUsize>,
   orders_unavailable: Arc<AtomicUsize>,
+  bearers: Arc<Mutex<Vec<String>>>,
+  // The one bearer the receiver takes, and what it answers any other; none takes every one.
+  only: Option<(&'static str, StatusCode)>,
+}
+
+// Every request's bearer written down, and refused where the receiver takes another.
+async fn admitted(State(heard): State<Heard>, request: Request, next: Next) -> Response {
+  let bearer = request
+    .headers()
+    .get("authorization")
+    .and_then(|value| value.to_str().ok())
+    .and_then(|value| value.strip_prefix("Bearer "))
+    .unwrap_or_default()
+    .to_owned();
+  let refusal = heard.only.filter(|(taken, _)| *taken != bearer).map(|(_, status)| status);
+
+  heard.bearers.lock().expect("the bearers").push(bearer);
+
+  match refusal {
+    Some(status) => status.into_response(),
+    None => next.run(request).await,
+  }
 }
 
 // Whether a route answers 503 this time, its count of such answers taken down by one.
@@ -132,6 +156,7 @@ async fn serve(heard: Heard) -> (String, Heard) {
     .route("/accounts/{account}/private-room", get(private_room))
     .route("/instructions", post(instruct))
     .route("/instructions/{id}", get(order_state).delete(withdraw))
+    .layer(middleware::from_fn_with_state(heard.clone(), admitted))
     .with_state(heard.clone());
   let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("a loopback port");
   let address = listener.local_addr().expect("the port's address");
@@ -189,6 +214,7 @@ fn command(service: &Service, receiver: &str, words: &[impl AsRef<std::ffi::OsSt
     .env("BMO_JOB_TOKEN", support::TOKEN)
     .env("BMO_RECEIVER_URL", receiver)
     .env("BMO_RECEIVER_TOKEN", "receiver-token")
+    .env("BMO_DATA_DIR", service.data_root())
     .env("BMO_RUN_NAME", "job-7")
     .stdin(Stdio::null())
     .stdout(Stdio::piped())
@@ -1813,4 +1839,40 @@ async fn the_line_tells_who_holds_the_question_and_what_is_left_of_the_superviso
     order_line(&owners, 4811, 1_000_000, Line::Asked),
     format!("#{id} on #4811 from job-7, awaits the owner")
   );
+}
+
+#[tokio::test]
+async fn the_ask_reaches_the_receiver_under_the_job_key_and_once_more_under_its_token_where_refused() {
+  let key_first = ["job-test-key", "receiver-token"];
+
+  for (only, calls) in [
+    (("job-test-key", StatusCode::UNAUTHORIZED), &key_first[..1]),
+    (("receiver-token", StatusCode::UNAUTHORIZED), &key_first[..]),
+    (("receiver-token", StatusCode::FORBIDDEN), &key_first[..]),
+  ] {
+    let service = Service::start().await;
+    let client = service.client();
+    let (address, heard) = serve(Heard {
+      only: Some(only),
+      ..Heard::default()
+    })
+    .await;
+    let root = tempfile::tempdir().expect("a data root");
+
+    std::fs::create_dir_all(root.path().join("env/identity")).expect("the identity folder");
+    std::fs::write(root.path().join("env/identity/job.token"), "job-test-key\n").expect("the key");
+
+    let item = item(&client).await;
+    let _child = command(&service, &address, &asked_words(item))
+      .env("BMO_DATA_DIR", root.path())
+      .spawn()
+      .expect("the command runs");
+
+    opened(&client, &heard, 1).await;
+
+    // The private room's lookup and the order, each as the bearers it was asked under.
+    let bearers = heard.bearers.lock().expect("the bearers").clone();
+
+    assert_eq!(&bearers[..calls.len() * 2], [calls, calls].concat(), "{only:?}");
+  }
 }

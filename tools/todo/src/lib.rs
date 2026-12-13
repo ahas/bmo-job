@@ -11,7 +11,7 @@ use chrono::{FixedOffset, Local, TimeZone};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use tool_call::acting::run_account;
+use tool_call::acting::{RunAccount, run_account};
 use tool_call::labels;
 use tool_call::{
   Answer, Handed, Service, entry_name, gate_service, job_service, queue_name, read_handed, turn_agent,
@@ -873,7 +873,7 @@ pub fn filed_labels(model: Option<String>, account: Option<i64>) -> serde_json::
   labels
 }
 
-async fn add(service: &Service, account: Option<i64>, arguments: &Value, handed: &Handed) -> Answer {
+async fn add(service: &Service, run: RunAccount, arguments: &Value, handed: &Handed) -> Answer {
   let args: AddArgs = match serde_json::from_value(arguments.clone()) {
     Ok(args) => args,
     Err(why) => return Answer::refusal(format!("todo_add: {why}")),
@@ -890,6 +890,7 @@ async fn add(service: &Service, account: Option<i64>, arguments: &Value, handed:
   let background = args.background.map(|part| part.trim().to_owned()).filter(|part| !part.is_empty());
   let scope = args.chat.or_else(|| turn_room(&handed.session)).map(|chat| chat.to_string());
   let requester = args.requester.or_else(|| turn_agent(&handed.session));
+  let account = run.account;
   let labels = filed_labels(args.model, account);
   let queue = match queue_name(&handed.session) {
     Ok(queue) => queue,
@@ -918,7 +919,7 @@ async fn add(service: &Service, account: Option<i64>, arguments: &Value, handed:
     Ok(item) => {
       let id = item.get("id").and_then(Value::as_i64).unwrap_or(0);
       let state = text(&item, "state").unwrap_or_default();
-      Answer::structured(json!({ "id": id, "state": state }))
+      answered_row(json!({ "id": id, "state": state }), &run)
     }
     Err(why) => Answer::refusal(why),
   }
@@ -1084,9 +1085,18 @@ fn members<'a>(answered: &'a Value, key: &str) -> &'a [Value] {
   answered.get(key).and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default()
 }
 
-/// `bmo/todo_approve`: an approval of an item given as `account`, the account the run acts as, or its withdrawal
-/// with `unapprove`.
-pub async fn approve(service: &Service, account: Option<i64>, arguments: &Value) -> Answer {
+// A row's answer, saying why the receiver did not name the run's account where it did not.
+fn answered_row(mut answer: Value, run: &RunAccount) -> Answer {
+  if let Some(why) = &run.unread {
+    answer["accountNotRead"] = json!(why.to_string());
+  }
+
+  Answer::structured(answer)
+}
+
+/// `bmo/todo_approve`: an approval of an item given as the account the run acts as, or its withdrawal with
+/// `unapprove`.
+pub async fn approve(service: &Service, run: RunAccount, arguments: &Value) -> Answer {
   let args: ApproveArgs = match serde_json::from_value(arguments.clone()) {
     Ok(args) => args,
     Err(why) => return Answer::refusal(format!("todo_approve: {why}")),
@@ -1107,26 +1117,32 @@ pub async fn approve(service: &Service, account: Option<i64>, arguments: &Value)
   } else {
     // The approval is the run's account's: it opens what that account holds editor on and is kept as a
     // recommendation elsewhere (docs/tools.md, 「The todo tool」).
-    match tool_call::acting::approve_as(service, account, id).await {
+    match tool_call::acting::approve_as(service, run.account, id).await {
       Ok(approved) => (approved.item, approved.recommended, "approval"),
       Err(why) => return Answer::refusal(why),
     }
   };
 
-  if let Some(note) = args.note.filter(|note| !note.trim().is_empty()) {
-    let _ = tool_call::post(
+  let state = text(&moved, "state").unwrap_or_default();
+  let mut answer = json!({ "id": id, "state": state });
+
+  if let Some(why) = recommended {
+    answer["recommendation"] = json!(why.to_string());
+  }
+
+  // The approval or withdrawal stands whatever becomes of the note, so a note refused is told beside it.
+  if let Some(note) = args.note.filter(|note| !note.trim().is_empty())
+    && let Err(why) = tool_call::post(
       &platform,
       &format!("/items/{id}/notes"),
       &json!({ "text": note, "actorName": actor }),
     )
-    .await;
+    .await
+  {
+    answer["noteNotAdded"] = json!(why.to_string());
   }
 
-  let state = text(&moved, "state").unwrap_or_default();
-  match recommended {
-    Some(why) => Answer::structured(json!({ "id": id, "state": state, "recommendation": why.to_string() })),
-    None => Answer::structured(json!({ "id": id, "state": state })),
-  }
+  answered_row(answer, &run)
 }
 
 /// The executable's whole main.

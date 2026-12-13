@@ -43,7 +43,8 @@
   whatever its length, so a section the item has is never left unanswered. **What the job ended on is never
   folded:** its final report stands whatever its age, whole whatever its length and outside the budget, and so does
   every question still waiting on its answer. **`full`** answers every note, question and report; a text past four
-  thousand characters is cut there, with how much it left out said.
+  thousand characters is cut there, with how much it left out said. A list the job service refuses or does not
+  answer refuses the reading, naming the list.
 - **The worker's two readings show every title in the worker's language, English.** A title with no letter
   outside the Latin script stands as written. Any other is shown as the translation the gate keeps for it,
   read through the gate's kept translations by the title's digest, so the reading never asks the gate's
@@ -66,7 +67,8 @@
   filed as the platform's, so it is a draft until an approval of an account that holds `editor` on it opens it.
 - **The account a run acts as is its agent's owner account,** as the receiver answers it for the turn's agent
   (`GET /acting-account`), read from the agency's registration and never from what the turn says; where the
-  receiver names none, it is the account the session's record names, and else none.
+  receiver names none, it is the account the session's record names, and else none. Where the receiver was asked
+  and did not name it, a filing or an approval says why under `accountNotRead`.
 - **`bmo/todo_append`** adds words to an item as a note, so a running job reads them before it reports. Its answer
   says what the note does and what it does not: the words reach the job as what their writer added, they widen no
   step of the plan the job runs in and move no text of the item, and where they make the stage under way wrong the
@@ -92,7 +94,8 @@
   kept as a recommendation, the item stays a draft, and the answer says why under `recommendation`. With `unapprove` it
   withdraws it through the same route with `state: "draft"` (docs/api.md, "Approvals"): an item `open` or `held`
   goes back to awaiting approval, its approvals taken off. An item a lease stands on is refused with the lease, its
-  holder and the next step the service names; a draft, and an item finished, are refused as well.
+  holder and the next step the service names; a draft, and an item finished, are refused as well. A note the service
+  refuses leaves the approval standing, and the answer says why under `noteNotAdded`.
 
 ## Who may operate the queue
 

@@ -486,3 +486,52 @@ fn the_shell_verb_refuses_a_harness_s_shell_and_a_job_s_run_before_anything_is_a
     assert!(said.contains(variable) && said.contains("bmo/job_reassign"), "{variable}: {said}");
   }
 }
+
+/// The shell verb is the job service's own, so it asks the agency under that service's key.
+#[tokio::test]
+async fn the_shell_verb_asks_the_agency_under_the_job_service_s_key() {
+  let service = Service::start().await;
+  let item = service.open_item("todo", "moved from a shell").await;
+  let heard: Arc<Mutex<Vec<String>>> = Arc::default();
+  let bearers = heard.clone();
+  let app = Router::new().fallback(move |headers: axum::http::HeaderMap| async move {
+    let bearer = headers.get("authorization").and_then(|value| value.to_str().ok()).unwrap_or_default();
+
+    bearers.lock().unwrap().push(bearer.to_owned());
+
+    Json(json!({ "items": [], "more": false }))
+  });
+  let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+  let agency = format!("http://{}", listener.local_addr().unwrap());
+
+  tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+  let root = tempfile::tempdir().expect("a data root");
+
+  std::fs::create_dir_all(root.path().join("env/identity")).expect("the identity folder");
+  std::fs::write(root.path().join("env/identity/job.token"), "job-test-key\n").expect("the job key");
+  std::fs::write(root.path().join("env/identity/agency.token"), "agency-test-key\n")
+    .expect("the other key");
+
+  let ran = tokio::process::Command::new(env!("CARGO_BIN_EXE_bmo-job"))
+    .args(["job", "reassign", &item.id.to_string(), "--model", "m"])
+    .env_remove("CLAUDE_PID")
+    .env_remove("BMO_RUN_NAME")
+    .env("BMO_DATA_DIR", root.path())
+    .env("BMO_AGENCY_URL", &agency)
+    .env("AGENCY_CONTROL_TOKEN", "control-test-token")
+    .env("BMO_TURN_AGENT", AGENT)
+    .env("BMO_JOB_URL", &service.url)
+    .env("BMO_JOB_TOKEN", TOKEN)
+    .stdin(std::process::Stdio::null())
+    .kill_on_drop(true)
+    .output()
+    .await
+    .expect("the command runs");
+  let said = String::from_utf8_lossy(&ran.stderr);
+  let heard = heard.lock().unwrap();
+
+  assert!(ran.status.success(), "{said}");
+  assert!(!heard.is_empty());
+  assert!(heard.iter().all(|bearer| bearer == "Bearer job-test-key"), "{heard:?}");
+}

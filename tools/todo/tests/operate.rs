@@ -67,7 +67,7 @@ async fn todo_set_judges_the_shape_of_a_change_and_asks_the_service_the_rest() {
 #[tokio::test]
 async fn a_withdrawal_of_an_approval_is_asked_of_the_service() {
   let arguments = json!({ "item": "1", "unapprove": true });
-  let answer = todo_tool::approve(&nowhere(), None, &arguments).await;
+  let answer = todo_tool::approve(&nowhere(), Default::default(), &arguments).await;
   assert!(
     said(&answer).contains("could not be reached"),
     "the withdrawal is asked: {}",

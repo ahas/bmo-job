@@ -45,8 +45,8 @@ pub fn document(generator: &mut SchemaGenerator) -> Map<String, Value> {
       "version": env!("CARGO_PKG_VERSION"),
       "description": "A todo kept as middleware: items, notes, reports, work orders and their tasks, queues, leases \
         on items, questions and their replies, and subscriptions, stored and served through this API and nothing \
-        else. The service never executes: it launches no run and calls no other service; the only calls it makes \
-        are deliveries to the addresses its subscribers registered. Work reaches whoever does it two ways, side by \
+        else. The service never executes: it launches no run; the calls it makes are deliveries to the addresses \
+        its subscribers registered and, where one is named, what it asks of and writes in the account service. Work reaches whoever does it two ways, side by \
         side: pushed, as the events of a subscription it registered, and pulled, by a lease. Who a member belongs \
         to is opaque to the service: scope and the <role>Name fields are the caller's strings, and labels the \
         caller's metadata.",
@@ -90,15 +90,23 @@ pub fn with_definitions(generator: &mut SchemaGenerator, document: &mut Map<Stri
   document.insert(
     "components".into(),
     json!({
-      "securitySchemes": { "bearer": { "type": "http", "scheme": "bearer" } },
+      "securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "description": "A token the service's settings name, or the key of the calling unit, whose reach the account \
+                          service judges.",
+        }
+      },
       "parameters": {
         "Acting": {
           "name": crate::client::ACTING_HEADER,
           "in": "header",
           "required": false,
           "description": "The account of the person the call is made for, a positive integer. Left out, the call is \
-                          the platform's and passes as its token lets it; named, it reaches only what the account \
-                          service relates that person to, and is refused forbidden otherwise.",
+                          the caller's own: a token of the settings passes as it is, and a unit's key reaches what \
+                          the unit holds. Named, it reaches only what the account service relates that person to, \
+                          for a unit's key one the unit acts for, and is refused forbidden otherwise.",
           "schema": { "type": "integer", "format": "int64", "minimum": 1 },
         }
       },

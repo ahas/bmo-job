@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use futures_util::{Stream, StreamExt};
-use reqwest::header::{ACCEPT, AUTHORIZATION};
+use reqwest::header::{ACCEPT, AUTHORIZATION, HeaderValue};
 use reqwest::{RequestBuilder, Response, StatusCode};
 use serde::de::DeserializeOwned;
 use sse_stream::SseStream;
@@ -92,6 +92,7 @@ pub const ACTING_HEADER: &str = "Acting-Account";
 pub struct JobClient {
   base: Url,
   token: String,
+  second: Option<String>,
   acting: Option<i64>,
   http: reqwest::Client,
 }
@@ -117,9 +118,21 @@ impl JobClient {
     Ok(Self {
       base,
       token: token.into(),
+      second: None,
       acting: None,
       http,
     })
+  }
+
+  /// The same client making a call once more under `token` where the service refuses its first bearer 401 or
+  /// 403: a unit's key standing first, the token it was handed behind it.
+  pub fn falling_back_to(self, token: impl Into<String>) -> Self {
+    let token = token.into();
+
+    Self {
+      second: Some(token).filter(|second| *second != self.token),
+      ..self
+    }
   }
 
   /// The same client acting for the person of `account`, whose relations judge every call it makes.
@@ -172,12 +185,12 @@ impl JobClient {
 
   /// Readiness and version.
   pub async fn health(&self) -> Result<Health, ClientFailure> {
-    answer(self.get(&["health"])).await
+    self.answer(self.get(&["health"])).await
   }
 
   /// A page of the event stream.
   pub async fn events_page(&self, query: &EventQuery) -> Result<Page<Event>, ClientFailure> {
-    answer(self.get(&["events"]).query(query).header(ACCEPT, "application/json")).await
+    self.answer(self.get(&["events"]).query(query).header(ACCEPT, "application/json")).await
   }
 
   /// The event stream, read as it comes, from past `last_event_id` where one is given. It ends when the
@@ -194,7 +207,7 @@ impl JobClient {
     if let Some(id) = last_event_id {
       request = request.header("Last-Event-ID", id.to_string());
     }
-    let response = sent(request).await?;
+    let response = self.sent(request).await?;
     let response = expected(response, &[StatusCode::OK]).await?;
     let events = SseStream::from_bytes_stream(response.bytes_stream()).filter_map(|sse| async move {
       match sse {
@@ -210,43 +223,43 @@ impl JobClient {
 
   /// Publishes an event of a process of the service's own.
   pub async fn publish_event(&self, event: &NewEvent) -> Result<Event, ClientFailure> {
-    answer(self.post(&["events"]).json(event)).await
+    self.answer(self.post(&["events"]).json(event)).await
   }
 
   /// Items in queue order.
   pub async fn items(&self, query: &ItemQuery) -> Result<Page<Item>, ClientFailure> {
-    answer(self.get(&["items"]).query(query)).await
+    self.answer(self.get(&["items"]).query(query)).await
   }
 
   /// Raises an item.
   pub async fn create_item(&self, item: &NewItem) -> Result<Item, ClientFailure> {
-    answer(self.post(&["items"]).json(item)).await
+    self.answer(self.post(&["items"]).json(item)).await
   }
 
   /// One item.
   pub async fn item(&self, item_id: i64) -> Result<Item, ClientFailure> {
-    answer(self.get(&["items", &item_id.to_string()])).await
+    self.answer(self.get(&["items", &item_id.to_string()])).await
   }
 
   /// Changes several items' labels at once.
   pub async fn relabel_items(&self, relabel: &ItemsRelabel) -> Result<ItemsRelabeled, ClientFailure> {
-    answer(self.patch(&["items"]).json(relabel)).await
+    self.answer(self.patch(&["items"]).json(relabel)).await
   }
 
   /// Changes an item.
   pub async fn change_item(&self, item_id: i64, change: &ItemChange) -> Result<Item, ClientFailure> {
-    answer(self.patch(&["items", &item_id.to_string()]).json(change)).await
+    self.answer(self.patch(&["items", &item_id.to_string()]).json(change)).await
   }
 
   /// Where an item's closes stand.
   pub async fn closes(&self, item_id: i64) -> Result<Vec<Close>, ClientFailure> {
-    answer(self.get(&["items", &item_id.to_string(), "closes"])).await
+    self.answer(self.get(&["items", &item_id.to_string(), "closes"])).await
   }
 
   /// Moves an item's closes, each repository's in the order the change goes live, and answers the record as it
   /// now stands (docs/api.md, "Where its closes stand").
   pub async fn move_closes(&self, item_id: i64, moves: &ClosesMove) -> Result<Vec<Close>, ClientFailure> {
-    answer(self.post(&["items", &item_id.to_string(), "closes"]).json(moves)).await
+    self.answer(self.post(&["items", &item_id.to_string(), "closes"]).json(moves)).await
   }
 
   /// Every label key's list of values, in key order.
@@ -254,12 +267,12 @@ impl JobClient {
     &self,
     query: &LabelValuesQuery,
   ) -> Result<Page<LabelValues>, ClientFailure> {
-    answer(self.get(&["label-values"]).query(query)).await
+    self.answer(self.get(&["label-values"]).query(query)).await
   }
 
   /// One label key's list of values.
   pub async fn label_values(&self, key: &str) -> Result<LabelValues, ClientFailure> {
-    answer(self.get(&["label-values", key])).await
+    self.answer(self.get(&["label-values", key])).await
   }
 
   /// Publishes a label key's list of values whole, replacing the one that stood.
@@ -268,89 +281,91 @@ impl JobClient {
     key: &str,
     body: &LabelValuesBody,
   ) -> Result<LabelValues, ClientFailure> {
-    answer(self.request(reqwest::Method::PUT, &["label-values", key]).json(body)).await
+    self.answer(self.request(reqwest::Method::PUT, &["label-values", key]).json(body)).await
   }
 
   /// Removes a label key's list of values.
   pub async fn delete_label_values(&self, key: &str) -> Result<(), ClientFailure> {
-    nothing(self.delete(&["label-values", key])).await
+    self.nothing(self.delete(&["label-values", key])).await
   }
 
   /// The words each rewrite of an item took out of it, past a cursor, waiting for one where `waitMs` asks.
   pub async fn rewrites(&self, item_id: i64, query: &WaitQuery) -> Result<Page<Rewrite>, ClientFailure> {
-    answer(self.get(&["items", &item_id.to_string(), "rewrites"]).query(query)).await
+    self.answer(self.get(&["items", &item_id.to_string(), "rewrites"]).query(query)).await
   }
 
   /// Rewrites an item's own words, its plan ahead of the work written with them. Answers the item as it stands.
   pub async fn rewrite_item(&self, item_id: i64, rewrite: &ItemRewrite) -> Result<Item, ClientFailure> {
-    answer(self.post(&["items", &item_id.to_string(), "rewrites"]).json(rewrite)).await
+    self.answer(self.post(&["items", &item_id.to_string(), "rewrites"]).json(rewrite)).await
   }
 
   /// An item's notes past a cursor, waiting for one where `waitMs` asks.
   pub async fn notes(&self, item_id: i64, query: &WaitQuery) -> Result<Page<Note>, ClientFailure> {
     let segments = ["items", &item_id.to_string(), "notes"];
-    answer(self.request(reqwest::Method::GET, &segments).query(query)).await
+    self.answer(self.request(reqwest::Method::GET, &segments).query(query)).await
   }
 
   /// Appends a note to an item.
   pub async fn add_note(&self, item_id: i64, note: &NewNote) -> Result<Note, ClientFailure> {
-    answer(self.post(&["items", &item_id.to_string(), "notes"]).json(note)).await
+    self.answer(self.post(&["items", &item_id.to_string(), "notes"]).json(note)).await
   }
 
   /// Takes a note back.
   pub async fn delete_note(&self, item_id: i64, note_id: i64) -> Result<(), ClientFailure> {
-    nothing(self.delete(&["items", &item_id.to_string(), "notes", &note_id.to_string()])).await
+    self
+      .nothing(self.delete(&["items", &item_id.to_string(), "notes", &note_id.to_string()]))
+      .await
   }
 
   /// An item's reports, oldest first.
   pub async fn reports(&self, item_id: i64, query: &PageQuery) -> Result<Page<Report>, ClientFailure> {
-    answer(self.get(&["items", &item_id.to_string(), "reports"]).query(query)).await
+    self.answer(self.get(&["items", &item_id.to_string(), "reports"]).query(query)).await
   }
 
   /// Appends a report to an item.
   pub async fn add_report(&self, item_id: i64, report: &NewReport) -> Result<Report, ClientFailure> {
-    answer(self.post(&["items", &item_id.to_string(), "reports"]).json(report)).await
+    self.answer(self.post(&["items", &item_id.to_string(), "reports"]).json(report)).await
   }
 
   /// An item's review, oldest first.
   pub async fn reviews(&self, item_id: i64, query: &ReviewQuery) -> Result<Page<Review>, ClientFailure> {
-    answer(self.get(&["items", &item_id.to_string(), "reviews"]).query(query)).await
+    self.answer(self.get(&["items", &item_id.to_string(), "reviews"]).query(query)).await
   }
 
   /// Appends an entry to an item's review.
   pub async fn add_review(&self, item_id: i64, review: &NewReview) -> Result<Review, ClientFailure> {
-    answer(self.post(&["items", &item_id.to_string(), "reviews"]).json(review)).await
+    self.answer(self.post(&["items", &item_id.to_string(), "reviews"]).json(review)).await
   }
 
   /// Every queue.
   pub async fn queues(&self, query: &QueueQuery) -> Result<Page<Queue>, ClientFailure> {
-    answer(self.get(&["queues"]).query(query)).await
+    self.answer(self.get(&["queues"]).query(query)).await
   }
 
   /// One queue.
   pub async fn queue(&self, queue_name: &str) -> Result<Queue, ClientFailure> {
-    answer(self.get(&["queues", queue_name])).await
+    self.answer(self.get(&["queues", queue_name])).await
   }
 
   /// Pauses or opens a queue, or replaces its holds.
   pub async fn change_queue(&self, queue_name: &str, change: &QueueChange) -> Result<Queue, ClientFailure> {
-    answer(self.patch(&["queues", queue_name]).json(change)).await
+    self.answer(self.patch(&["queues", queue_name]).json(change)).await
   }
 
   /// Adds one hold to a queue: the queue as it then stands, the new hold among its holds.
   pub async fn add_hold(&self, queue_name: &str, hold: &NewHold) -> Result<Queue, ClientFailure> {
-    answer(self.post(&["queues", queue_name, "holds"]).json(hold)).await
+    self.answer(self.post(&["queues", queue_name, "holds"]).json(hold)).await
   }
 
   /// Releases one hold of a queue: the queue as it then stands.
   pub async fn release_hold(&self, queue_name: &str, hold_id: i64) -> Result<Queue, ClientFailure> {
-    answer(self.delete(&["queues", queue_name, "holds", &hold_id.to_string()])).await
+    self.answer(self.delete(&["queues", queue_name, "holds", &hold_id.to_string()])).await
   }
 
   /// Takes a lease: the item, or `None` where nothing waits once the wait has run out.
   pub async fn take_lease(&self, ask: &LeaseAsk, wait: &LeaseWait) -> Result<Option<Lease>, ClientFailure> {
     let request = self.request(reqwest::Method::POST, &["leases"]).query(wait).json(ask);
-    let response = sent(request).await?;
+    let response = self.sent(request).await?;
     if response.status() == StatusCode::NO_CONTENT {
       return Ok(None);
     }
@@ -359,37 +374,37 @@ impl JobClient {
 
   /// The leases standing now.
   pub async fn leases(&self, query: &LeaseQuery) -> Result<Page<Lease>, ClientFailure> {
-    answer(self.get(&["leases"]).query(query)).await
+    self.answer(self.get(&["leases"]).query(query)).await
   }
 
   /// One lease.
   pub async fn lease(&self, lease_id: i64) -> Result<Lease, ClientFailure> {
-    answer(self.get(&["leases", &lease_id.to_string()])).await
+    self.answer(self.get(&["leases", &lease_id.to_string()])).await
   }
 
   /// Renews a lease.
   pub async fn renew_lease(&self, lease_id: i64, renewal: &LeaseRenewal) -> Result<Lease, ClientFailure> {
-    answer(self.patch(&["leases", &lease_id.to_string()]).json(renewal)).await
+    self.answer(self.patch(&["leases", &lease_id.to_string()]).json(renewal)).await
   }
 
   /// Gives a lease back.
   pub async fn release_lease(&self, lease_id: i64) -> Result<(), ClientFailure> {
-    nothing(self.delete(&["leases", &lease_id.to_string()])).await
+    self.nothing(self.delete(&["leases", &lease_id.to_string()])).await
   }
 
   /// Questions.
   pub async fn questions(&self, query: &QuestionQuery) -> Result<Page<Question>, ClientFailure> {
-    answer(self.get(&["questions"]).query(query)).await
+    self.answer(self.get(&["questions"]).query(query)).await
   }
 
   /// Asks a question.
   pub async fn ask(&self, question: &NewQuestion) -> Result<Question, ClientFailure> {
-    answer(self.post(&["questions"]).json(question)).await
+    self.answer(self.post(&["questions"]).json(question)).await
   }
 
   /// One question.
   pub async fn question(&self, question_id: i64) -> Result<Question, ClientFailure> {
-    answer(self.get(&["questions", &question_id.to_string()])).await
+    self.answer(self.get(&["questions", &question_id.to_string()])).await
   }
 
   /// Pauses a question, opens it again or withdraws it.
@@ -398,18 +413,20 @@ impl JobClient {
     question_id: i64,
     change: &QuestionChange,
   ) -> Result<Question, ClientFailure> {
-    answer(self.patch(&["questions", &question_id.to_string()]).json(change)).await
+    self.answer(self.patch(&["questions", &question_id.to_string()]).json(change)).await
   }
 
   /// A question's replies past a cursor, waiting for one where `waitMs` asks.
   pub async fn replies(&self, question_id: i64, query: &WaitQuery) -> Result<Page<Reply>, ClientFailure> {
     let segments = ["questions", &question_id.to_string(), "replies"];
-    answer(self.request(reqwest::Method::GET, &segments).query(query)).await
+    self.answer(self.request(reqwest::Method::GET, &segments).query(query)).await
   }
 
   /// Replies to a question.
   pub async fn reply(&self, question_id: i64, reply: &NewReply) -> Result<Reply, ClientFailure> {
-    answer(self.post(&["questions", &question_id.to_string(), "replies"]).json(reply)).await
+    self
+      .answer(self.post(&["questions", &question_id.to_string(), "replies"]).json(reply))
+      .await
   }
 
   /// Subscriptions.
@@ -417,17 +434,17 @@ impl JobClient {
     &self,
     query: &SubscriptionQuery,
   ) -> Result<Page<Subscription>, ClientFailure> {
-    answer(self.get(&["subscriptions"]).query(query)).await
+    self.answer(self.get(&["subscriptions"]).query(query)).await
   }
 
   /// Subscribes.
   pub async fn subscribe(&self, subscription: &NewSubscription) -> Result<Subscription, ClientFailure> {
-    answer(self.post(&["subscriptions"]).json(subscription)).await
+    self.answer(self.post(&["subscriptions"]).json(subscription)).await
   }
 
   /// One subscription.
   pub async fn subscription(&self, subscription_id: i64) -> Result<Subscription, ClientFailure> {
-    answer(self.get(&["subscriptions", &subscription_id.to_string()])).await
+    self.answer(self.get(&["subscriptions", &subscription_id.to_string()])).await
   }
 
   /// Renews or changes a subscription.
@@ -436,17 +453,19 @@ impl JobClient {
     subscription_id: i64,
     change: &SubscriptionChange,
   ) -> Result<Subscription, ClientFailure> {
-    answer(self.patch(&["subscriptions", &subscription_id.to_string()]).json(change)).await
+    self
+      .answer(self.patch(&["subscriptions", &subscription_id.to_string()]).json(change))
+      .await
   }
 
   /// Ends a subscription.
   pub async fn unsubscribe(&self, subscription_id: i64) -> Result<(), ClientFailure> {
-    nothing(self.delete(&["subscriptions", &subscription_id.to_string()])).await
+    self.nothing(self.delete(&["subscriptions", &subscription_id.to_string()])).await
   }
 
   /// What the service holds under a scope.
   pub async fn scope(&self, scope: &str) -> Result<ScopeHolding, ClientFailure> {
-    answer(self.get(&["scopes", scope])).await
+    self.answer(self.get(&["scopes", scope])).await
   }
 
   /// Lets go of everything held under a scope, or previews it.
@@ -455,12 +474,47 @@ impl JobClient {
     scope: &str,
     deletion: &ScopeDeletion,
   ) -> Result<ScopeHolding, ClientFailure> {
-    answer(self.delete(&["scopes", scope]).query(deletion)).await
+    self.answer(self.delete(&["scopes", scope]).query(deletion)).await
   }
 }
 
-async fn sent(request: RequestBuilder) -> Result<Response, ClientFailure> {
-  request.send().await.map_err(|error| ClientFailure::Unreachable(error.to_string()))
+impl JobClient {
+  /// The request sent, and once more under the second bearer where the first is refused. The second answer
+  /// stands.
+  async fn sent(&self, request: RequestBuilder) -> Result<Response, ClientFailure> {
+    let unreachable = |error: reqwest::Error| ClientFailure::Unreachable(error.to_string());
+    let (http, first) = request.build_split();
+    let first = first.map_err(unreachable)?;
+    let again = self.second.as_ref().and_then(|second| {
+      let mut again = first.try_clone()?;
+      let mut bearer = HeaderValue::try_from(format!("Bearer {second}")).ok()?;
+
+      bearer.set_sensitive(true);
+      again.headers_mut().insert(AUTHORIZATION, bearer);
+
+      Some(again)
+    });
+    let response = http.execute(first).await.map_err(unreachable)?;
+
+    match again {
+      Some(again) if matches!(response.status(), StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN) => {
+        http.execute(again).await.map_err(unreachable)
+      }
+      _ => Ok(response),
+    }
+  }
+
+  /// The answer of a route that answers a member or a page, at 200 or 201.
+  async fn answer<T: DeserializeOwned>(&self, request: RequestBuilder) -> Result<T, ClientFailure> {
+    let response = self.sent(request).await?;
+    read(expected(response, &[StatusCode::OK, StatusCode::CREATED]).await?).await
+  }
+
+  /// The answer of a route that answers 204.
+  async fn nothing(&self, request: RequestBuilder) -> Result<(), ClientFailure> {
+    let response = self.sent(request).await?;
+    expected(response, &[StatusCode::NO_CONTENT]).await.map(|_| ())
+  }
 }
 
 /// The response where its status is one of `statuses`, the failure it answered otherwise.
@@ -480,16 +534,4 @@ async fn expected(response: Response, statuses: &[StatusCode]) -> Result<Respons
 async fn read<T: DeserializeOwned>(response: Response) -> Result<T, ClientFailure> {
   let bytes = response.bytes().await.map_err(|error| ClientFailure::Unreachable(error.to_string()))?;
   serde_json::from_slice(&bytes).map_err(|error| ClientFailure::Unreadable(error.to_string()))
-}
-
-/// The answer of a route that answers a member or a page, at 200 or 201.
-async fn answer<T: DeserializeOwned>(request: RequestBuilder) -> Result<T, ClientFailure> {
-  let response = sent(request).await?;
-  read(expected(response, &[StatusCode::OK, StatusCode::CREATED]).await?).await
-}
-
-/// The answer of a route that answers 204.
-async fn nothing(request: RequestBuilder) -> Result<(), ClientFailure> {
-  let response = sent(request).await?;
-  expected(response, &[StatusCode::NO_CONTENT]).await.map(|_| ())
 }

@@ -18,10 +18,12 @@ use bmo_job_client::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use tool_call::credential::{self, identity_key};
 
 use crate::again::{Halt, Rests, Unanswered, until_answered};
 use crate::ask_words::{direction_refusal, say_refusal, words_refusal};
 use crate::outside::outside_refusal;
+use crate::relations::NAMESPACE;
 use crate::todo_cli::ORDERED_BY;
 
 /// The exit of a call that comes back with talk instead of an answer: the question is still open.
@@ -120,13 +122,13 @@ impl Unanswered for ReceiverFailure {
   }
 }
 
-// A request to the receiver sent, and its answer where its status is a success: a 5xx is no answer, any other
+// What a request to the receiver was answered, its answer where its status is a success: a 5xx is no answer, any other
 // status a refusal of `route`.
 async fn receiver_answer(
-  request: reqwest::RequestBuilder,
+  sent: reqwest::Result<reqwest::Response>,
   route: &str,
 ) -> Result<reqwest::Response, ReceiverFailure> {
-  let answer = request.send().await.map_err(|why| ReceiverFailure::Unanswered(why.to_string()))?;
+  let answer = sent.map_err(|why| ReceiverFailure::Unanswered(why.to_string()))?;
 
   checked(answer, route).await
 }
@@ -182,10 +184,11 @@ impl Watch {
 }
 
 /// The receiver as this verb reaches it: where the words are handed to the room's supervisor.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Receiver {
   url: String,
   token: String,
+  old_token: Option<String>,
   http: reqwest::Client,
 }
 
@@ -194,6 +197,7 @@ impl Receiver {
     Self {
       url: url.trim_end_matches('/').to_owned(),
       token: token.trim().to_owned(),
+      old_token: None,
       // The road is the base's: the receiver's socket beside its port where one answers here.
       http: bmo_app_transport::apply(reqwest::Client::builder(), url)
         .build()
@@ -201,8 +205,20 @@ impl Receiver {
     }
   }
 
-  /// The receiver as the run's environment names it, else as its env file under the data root does.
+  /// The same receiver asked under `key`, the job service's own, with the token it held behind it for a call the
+  /// receiver refuses. No key leaves the calls as they were.
+  pub fn keyed(mut self, key: Option<String>) -> Self {
+    if let Some(key) = key.filter(|key| *key != self.token) {
+      self.old_token = Some(std::mem::replace(&mut self.token, key));
+    }
+
+    self
+  }
+
+  /// The receiver as the run's environment names it, else as its env file under the data root does, asked under the
+  /// job service's key where the data root holds one.
   pub fn of_process(data_root: &Path) -> Result<Self, String> {
+    let key = identity_key(data_root, NAMESPACE);
     let named = |name: &str| {
       std::env::var(name)
         .ok()
@@ -217,7 +233,7 @@ impl Receiver {
           "BMO_RECEIVER_URL names the receiver but no BMO_RECEIVER_TOKEN or BMO_RECEIVER_TOKEN_FILE does",
         )?;
 
-      return Ok(Self::new(&url, &token));
+      return Ok(Self::new(&url, &token).keyed(key));
     }
 
     let file: PathBuf = data_root.join("env/receiver.env");
@@ -235,7 +251,12 @@ impl Receiver {
     let token =
       value("RECEIVER_TOKEN").ok_or_else(|| format!("{} names no RECEIVER_TOKEN", file.display()))?;
 
-    Ok(Self::new(&url, &token))
+    Ok(Self::new(&url, &token).keyed(key))
+  }
+
+  // One request under the receiver's first bearer, once more under the old token where the key is refused.
+  async fn sent(&self, request: reqwest::RequestBuilder) -> reqwest::Result<reqwest::Response> {
+    credential::send(request.bearer_auth(&self.token), self.old_token.as_deref(), "the receiver").await
   }
 
   /// An account's private room, as the receiver's `GET /accounts/{account}/private-room` names it; none where it
@@ -243,10 +264,7 @@ impl Receiver {
   pub async fn private_room(&self, account: i64) -> Result<Option<i64>, ReceiverFailure> {
     let route = "GET /accounts/{account}/private-room";
     let answer = self
-      .http
-      .get(format!("{}/accounts/{account}/private-room", self.url))
-      .bearer_auth(&self.token)
-      .send()
+      .sent(self.http.get(format!("{}/accounts/{account}/private-room", self.url)))
       .await
       .map_err(|why| ReceiverFailure::Unanswered(why.to_string()))?;
 
@@ -282,46 +300,42 @@ impl Receiver {
     summary: &str,
     order: &str,
   ) -> Result<Option<i64>, ReceiverFailure> {
-    let request =
-      self
-        .http
-        .post(format!("{}/instructions", self.url))
-        .bearer_auth(&self.token)
-        .json(&json!({
-          "room": at.room,
-          "said": { "order": order },
-          "agentName": at.voice,
-          "sort": "job",
-          "kind": format!("{kind}:{number}"),
-          "summary": summary,
-          "events": [format!("{kind}:#{number}")],
-          "run": Value::Null,
-        }));
-    let answer = receiver_answer(request, "POST /instructions").await?;
+    let request = self.http.post(format!("{}/instructions", self.url)).json(&json!({
+      "room": at.room,
+      "said": { "order": order },
+      "agentName": at.voice,
+      "sort": "job",
+      "kind": format!("{kind}:{number}"),
+      "summary": summary,
+      "events": [format!("{kind}:#{number}")],
+      "run": Value::Null,
+    }));
+    let answer = receiver_answer(self.sent(request).await, "POST /instructions").await?;
     let kept: Value = answer.json().await.unwrap_or(Value::Null);
 
     Ok(kept["id"].as_i64())
   }
 
-  /// A pending order withdrawn, where it has not reached the supervisor yet. It is a courtesy to the supervisor:
-  /// the answer stands whether or not this lands.
-  pub async fn withdraw(&self, id: i64) {
-    let _ = self
-      .http
-      .delete(format!("{}/instructions/{id}", self.url))
-      .bearer_auth(&self.token)
-      .send()
-      .await;
+  /// A pending order withdrawn, where it has not reached the supervisor yet.
+  pub async fn withdraw(&self, id: i64) -> Result<(), ReceiverFailure> {
+    let answer = self.sent(self.http.delete(format!("{}/instructions/{id}", self.url))).await;
+
+    receiver_answer(answer, "DELETE /instructions/{id}").await.map(|_| ())
+  }
+
+  // The order taken back as a courtesy to the supervisor: what the job is told stands whether or not this lands,
+  // and one that does not is said.
+  async fn take_back(&self, id: i64) {
+    if let Err(why) = self.withdraw(id).await {
+      eprintln!("ask: the order #{id} queued for the supervisor was not withdrawn: {why}");
+    }
   }
 
   /// Where an order stands as the receiver reads it back: still waiting for a turn, delivered once the round that
   /// carried it ended after its turn ended, or let go untaken, which it answers as gone.
   pub async fn notice(&self, id: i64) -> Result<Notice, ReceiverFailure> {
     let answer = self
-      .http
-      .get(format!("{}/instructions/{id}", self.url))
-      .bearer_auth(&self.token)
-      .send()
+      .sent(self.http.get(format!("{}/instructions/{id}", self.url)))
       .await
       .map_err(|why| ReceiverFailure::Unanswered(why.to_string()))?;
     let status = answer.status();
@@ -1290,7 +1304,7 @@ async fn withdrawn(client: &JobClient, receiver: &Receiver, id: i64, told: Optio
   let closing = closed(client, id, QuestionState::Withdrawn).await;
 
   if let Some(told) = told {
-    receiver.withdraw(told).await;
+    receiver.take_back(told).await;
   }
 
   let left = closing
@@ -1404,7 +1418,7 @@ async fn wait_on(
     if question.addressee == QuestionAddressee::Supervisor && current.addressee == QuestionAddressee::Person
     {
       if let Some(notice) = watch.take().map(|watched| watched.notice) {
-        receiver.withdraw(notice).await;
+        receiver.take_back(notice).await;
       }
 
       eprintln!("ask: the supervisor put question #{id} to the owner; waiting on their answer");
@@ -1427,7 +1441,7 @@ async fn wait_on(
 
       if reply.settles {
         if let Some(told) = told {
-          receiver.withdraw(told).await;
+          receiver.take_back(told).await;
         }
 
         return Ok(settled_ending(&reply));

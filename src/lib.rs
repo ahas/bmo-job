@@ -10,6 +10,7 @@ pub mod ask_words;
 pub mod clock;
 pub mod close_line;
 pub mod close_watch;
+pub mod declared;
 pub mod delivery;
 pub mod import;
 pub mod job_ask;
@@ -26,8 +27,10 @@ pub mod settle_settings;
 pub mod store;
 pub mod todo_cli;
 
+use std::path::Path;
 use std::time::Duration;
 
+use bmo_app_service::identity_key;
 use tokio::net::TcpListener;
 use tokio::signal::unix::{Signal, SignalKind, signal};
 use tokio::task::JoinHandle;
@@ -79,18 +82,30 @@ pub async fn serve_on(
 
 /// Serves the service by its settings, judging as `mode` says, until it is told to stop, by an interrupt or a
 /// termination signal, heard from its first moment. Once it listens it says the address on one line of its standard
-/// output, the port the system gave where the settings name port 0. Standalone mode reads no account service.
-pub async fn serve(settings: Settings, mode: PlatformMode) -> Result<(), String> {
+/// output, the port the system gave where the settings name port 0. Standalone mode reads no account service. Where
+/// one is named, the service calls it under its key, read from the data root `data_root`, and declares its relations
+/// to it in the background.
+pub async fn serve(settings: Settings, mode: PlatformMode, data_root: &Path) -> Result<(), String> {
   let stop = told_to_stop(&[SignalKind::interrupt(), SignalKind::terminate()]);
   let access = settings.access()?;
   let accounts = match mode {
     PlatformMode::Standalone => None,
     PlatformMode::Console => settings.accounts()?,
   };
+  let key = accounts.as_ref().and_then(|_| match identity_key(data_root, relations::NAMESPACE) {
+    Ok(key) => Some(key),
+    Err(why) => {
+      eprintln!(
+        "bmo-job: {why}, so no relation is declared and the account service is called without a key"
+      );
+      None
+    }
+  });
   let relations = relations::Relations::of(
     mode,
     accounts.as_ref().map(|(address, token)| (address.as_str(), token.as_str())),
-  );
+  )
+  .keyed(key.clone());
   let store = Store::open(&settings.database.url, Clock::System)
     .await
     .map_err(|refusal| refusal.sentence)?
@@ -103,6 +118,9 @@ pub async fn serve(settings: Settings, mode: PlatformMode) -> Result<(), String>
     .map_err(|error| format!("{} has no address: {error}", settings.server.listen))?;
   println!("bmo-job: listening on {listening}");
   let mut background = spawn_background(store.clone(), DeliveryPolicy::default());
+  if key.is_some() {
+    background.push(tokio::spawn(declared::keep_declared(relations.clone(), declared::PAUSE)));
+  }
   if accounts.is_some() {
     background.push(tokio::spawn(owners::keep_writing_owners(
       store.clone(),

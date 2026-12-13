@@ -24,9 +24,7 @@ use super::port::{self, PortError};
 use super::stream;
 use crate::access::Caller;
 use crate::refusal::Refusal;
-use crate::relations::{
-  EDITOR, OWNER, SERVICE_OBJECT, Tuple, VIEWER, forbidden, item_object, queue_object,
-};
+use crate::relations::{EDITOR, SERVICE_OBJECT, Tuple, VIEWER, forbidden, item_object, queue_object};
 use crate::store::{Store, refused, wait_span};
 use bmo_job_client::Code;
 use bmo_job_client::ItemRewrite;
@@ -207,8 +205,16 @@ async fn create_item(
   }
   let unattended = app.unattended.matched(&item.labels).map(str::to_owned);
   let relations = &app.relations;
-  let own =
-    async |id: i64, owner: i64| relations.write(&Tuple::person(owner, OWNER, item_object(id))).await;
+  // A person's owner is written before the raise is kept, since nobody else reaches the item without it. The
+  // platform's own is written as the account service answers: no one loses a reach by its absence, and the owners
+  // still unwritten are written again until each is (docs/api.md, "Access").
+  let own = async |id: i64, owner: Option<i64>| {
+    let written = relations.write(&Tuple::owner(owner, item_object(id))).await;
+    match owner {
+      Some(_) => written,
+      None => Ok(written.unwrap_or(false)),
+    }
+  };
   created(app.store.create_item(item, unattended.as_deref(), &caller, own).await?)
 }
 

@@ -1,5 +1,6 @@
-//! The HTTP server: every route of docs/api.md over the store, behind the bearer tokens, each request carrying
-//! the caller its token names and the person it acts for, whose reach the account service judges.
+//! The HTTP server: every route of docs/api.md over the store, behind a bearer, a token of the settings or a
+//! unit's key, each request carrying the caller it names and the person it acts for, whose reach the account
+//! service judges.
 
 mod extract;
 mod port;
@@ -74,7 +75,7 @@ impl App {
   }
 }
 
-/// The server's routes, each behind the tokens.
+/// The server's routes, each behind a bearer.
 pub fn router(app: App) -> Router {
   routes::routes()
     .fallback(no_route)
@@ -88,21 +89,24 @@ async fn no_route() -> Refusal {
   Refusal::new(Code::NoRoute, "No route answers this method and path.")
 }
 
-/// Lets a request through only with one of the service's tokens, carrying the caller that token names and the
-/// person its `Acting-Account` header names, if any.
+/// Lets a request through only with one of the service's tokens, or with the key of a unit the account service
+/// names (docs/api.md, "Access"), carrying the caller that names and the person its `Acting-Account` header names,
+/// if any.
 async fn bearer(State(app): State<App>, mut request: Request, next: Next) -> Result<Response, Refusal> {
   let given = request
     .headers()
     .get(AUTHORIZATION)
     .and_then(|value| value.to_str().ok())
     .and_then(|value| value.strip_prefix("Bearer "))
-    .unwrap_or_default();
-  let Some(caller) = app.access.caller(given).cloned() else {
+    .unwrap_or_default()
+    .to_owned();
+  let known = app.access.caller(&given).cloned();
+  if known.is_none() && (given.is_empty() || !app.relations.names_accounts()) {
     return Err(Refusal::new(Code::Unauthorized, "The bearer token is missing or wrong.").next(
-      "Send the service's shared token, or the caller's own token the settings name, as Authorization: Bearer \
-       <token>.",
+      "Send the service's shared token, or the caller's own token the settings name, or the key of your unit, as \
+       Authorization: Bearer <token>.",
     ));
-  };
+  }
   let acting = match request.headers().get(ACTING_HEADER) {
     None => None,
     Some(value) => match value.to_str().ok().and_then(|text| text.trim().parse::<i64>().ok()) {
@@ -114,6 +118,10 @@ async fn bearer(State(app): State<App>, mut request: Request, next: Next) -> Res
       }
     },
   };
-  request.extensions_mut().insert(caller.acting_for(acting));
+  let caller = match known {
+    Some(caller) => caller.acting_for(acting),
+    None => reach::keyed(&app, request.method(), request.uri().path(), &given, acting).await?,
+  };
+  request.extensions_mut().insert(caller);
   Ok(next.run(request).await)
 }

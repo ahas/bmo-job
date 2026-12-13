@@ -10,6 +10,8 @@ mod openapi;
 mod server;
 mod tools;
 
+use std::path::{Path, PathBuf};
+
 use bmo_job_client::JobClient;
 use rmcp::ServiceExt;
 use rmcp::transport::stdio;
@@ -34,6 +36,8 @@ pub struct Start {
   pub service: String,
   /// The service's bearer token.
   pub token: String,
+  /// The file of the launcher's unit key, sent first where it holds one, the token behind it.
+  pub key_file: Option<PathBuf>,
   /// The account whose person every call is made for; left out, the calls are the platform's (docs/api.md,
   /// "Access").
   pub account: Option<i64>,
@@ -47,6 +51,26 @@ pub struct Start {
   pub channel: Option<String>,
   /// Tools left out of what the server offers, by name.
   pub without: Vec<String>,
+}
+
+// The client the calls are made with: under the key of the file named, the token behind it, else the token alone.
+fn client(service: &str, token: String, key_file: Option<&Path>) -> Result<JobClient, String> {
+  let key = key_file.and_then(|file| match std::fs::read_to_string(file) {
+    Ok(text) => Some(text.trim().to_owned()).filter(|key| !key.is_empty()),
+    Err(error) => {
+      eprintln!(
+        "bmo-job: the key file {} does not read, so the token alone is sent: {error}",
+        file.display()
+      );
+      None
+    }
+  });
+  let client = match key {
+    Some(key) => JobClient::new(service, key).map(|client| client.falling_back_to(token)),
+    None => JobClient::new(service, token),
+  };
+
+  client.map_err(|failure| failure.to_string())
 }
 
 /// The names of `without` that are no tool of the plugin.
@@ -63,7 +87,7 @@ pub async fn serve_stdio(start: Start) -> Result<(), String> {
   if !unknown.is_empty() {
     return Err(format!("--without names no tool of the plugin: {}", unknown.join(", ")));
   }
-  let client = JobClient::new(&start.service, start.token).map_err(|failure| failure.to_string())?;
+  let client = client(&start.service, start.token, start.key_file.as_deref())?;
   let client = match start.account {
     Some(account) => client.acting_for(account),
     None => client,

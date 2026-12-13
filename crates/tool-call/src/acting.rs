@@ -21,20 +21,36 @@ pub async fn agent_account(receiver: &Service, agent: &str) -> Result<i64, Refus
     .ok_or_else(|| Refused::unanswered(format!("the receiver named no account the agent {agent} acts as")))
 }
 
+/// The account a session's run acts as, and why the receiver did not name it, where it was asked and refused or
+/// did not answer.
+#[derive(Clone, Debug, Default)]
+pub struct RunAccount {
+  pub account: Option<i64>,
+  pub unread: Option<Refused>,
+}
+
 /// The account the session's run acts as: the receiver's answer for the turn's agent, else the account the
-/// session's record names, else none.
-pub async fn run_account(session: &Session) -> Option<i64> {
-  let named = || owner_account(session).ok().flatten();
-  let Some(agent) = turn_agent(session) else {
-    return named();
+/// session's record names, else none. A receiver that did not name it is told of in what is answered.
+pub async fn run_account(session: &Session) -> RunAccount {
+  account_of(receiver_service(session).ok().as_ref(), session).await
+}
+
+/// As `run_account`, over the receiver given: none where the deployment names none.
+pub async fn account_of(receiver: Option<&Service>, session: &Session) -> RunAccount {
+  let named = |unread| RunAccount {
+    account: owner_account(session).ok().flatten(),
+    unread,
   };
-  let Ok(receiver) = receiver_service(session) else {
-    return named();
+  let (Some(agent), Some(receiver)) = (turn_agent(session), receiver) else {
+    return named(None);
   };
 
-  match agent_account(&receiver, &agent).await {
-    Ok(account) => Some(account),
-    Err(_) => named(),
+  match agent_account(receiver, &agent).await {
+    Ok(account) => RunAccount {
+      account: Some(account),
+      unread: None,
+    },
+    Err(why) => named(Some(why)),
   }
 }
 

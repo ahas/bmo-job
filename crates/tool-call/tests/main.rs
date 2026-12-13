@@ -97,6 +97,7 @@ fn the_gate_is_the_one_the_record_names_by_its_address_and_token_file() {
   let record = |file: &std::path::Path| -> tool_call::Session {
     serde_json::from_value(json!({
       "variables": {
+        tool_call::DATA_ROOT_VARIABLE: dir.path().display().to_string(),
         tool_call::GATE_URL_VARIABLE: "http://127.0.0.1:1/",
         tool_call::GATE_TOKEN_FILE_VARIABLE: file.display().to_string()
       }
