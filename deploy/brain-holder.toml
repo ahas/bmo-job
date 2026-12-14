@@ -7,3 +7,9 @@ key = "job.when"
 type = "tip"
 recall_condition = "a decision that blocks the work, or an item finished"
 text = "Ask with job_question_ask; once the work and its checks pass, write job_report final and set the item done."
+
+[[memory]]
+key = "job.after"
+type = "tip"
+recall_condition = "work that must happen after an item's job ends"
+text = "Link it to the item as a followup memory with subject {\"type\": \"item\", \"key\": \"<item number>\"}; the supervisor is handed it as the job ends, the item closes or goes live, until it is moved done."
