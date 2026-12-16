@@ -10,15 +10,10 @@
       "type": ["string", "null"],
       "description": "A page to bring in whole instead of a question."
     },
-    "depth": {
-      "type": ["string", "null"],
-      "enum": ["basic", "thorough", "exhaustive", null],
-      "description": "How hard to look."
-    },
     "demand": {
       "type": ["string", "null"],
       "enum": ["explicit", "optional", null],
-      "description": "Whether the person insisted on the depth."
+      "description": "Whether the person insisted on the research."
     },
     "period": {
       "type": ["string", "null"],

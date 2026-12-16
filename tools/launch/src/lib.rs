@@ -1,6 +1,6 @@
-//! The chat agent's launching entries for the tool host (the chat agent's `bmo` namespace): a research sent out at a
-//! depth, whose result comes back to the room, asked of the `research/run` entry the session holds, on the call's
-//! own socket back into the host; and an item's work moved to another agent, model or role on the owner's word
+//! The chat agent's launching entries for the tool host (the chat agent's `bmo` namespace): a research sent out,
+//! whose result comes back to the room, asked of the `research/run` entry the session holds, on the call's own
+//! socket back into the host; and an item's work moved to another agent, model or role on the owner's word
 //! (`tool_call::reassign`).
 
 use serde::Deserialize;
@@ -69,8 +69,6 @@ pub struct SearchArgs {
   #[serde(default)]
   pub import: Option<String>,
   #[serde(default)]
-  pub depth: Option<String>,
-  #[serde(default)]
   pub demand: Option<String>,
   #[serde(default)]
   pub period: Option<String>,
@@ -82,16 +80,6 @@ pub struct SearchArgs {
   pub exclude: Option<String>,
   #[serde(default)]
   pub chat: Option<i64>,
-}
-
-/// The research depth a search's `depth` names, `search:basic` where it names none.
-pub fn key_of(depth: Option<&str>) -> Result<&'static str, String> {
-  match depth.unwrap_or("basic") {
-    "basic" => Ok("search:basic"),
-    "thorough" => Ok("search:thorough"),
-    "exhaustive" => Ok("search:exhaustive"),
-    other => Err(format!("depth is {other:?}; it is basic, thorough or exhaustive")),
-  }
 }
 
 /// The question a search asks: its words, or the page an import brings in.
@@ -124,6 +112,18 @@ pub fn options_of(args: &SearchArgs) -> Option<String> {
   if parts.is_empty() { None } else { Some(parts.join("; ")) }
 }
 
+/// The `research/run` call a search makes: the question, the room, and the asker and options where it names them.
+pub fn ask_of(args: &SearchArgs, query: String, room: i64, asker: Option<String>) -> Value {
+  let mut ask = json!({ "query": query, "roomId": room });
+  if let Some(asker) = asker {
+    ask["asker"] = json!(asker);
+  }
+  if let Some(options) = options_of(args) {
+    ask["options"] = json!(options);
+  }
+  ask
+}
+
 /// The entries: a research sent out.
 pub async fn answer(handed: &Handed) -> Answer {
   let name = entry_name(&handed.entry);
@@ -143,10 +143,6 @@ async fn search(handed: &Handed) -> Answer {
     Ok(args) => args,
     Err(why) => return Answer::refusal(format!("search: {why}")),
   };
-  let key = match key_of(args.depth.as_deref()) {
-    Ok(key) => key,
-    Err(why) => return Answer::refusal(why),
-  };
   let query = match question_of(&args) {
     Ok(query) => query,
     Err(why) => return Answer::refusal(why),
@@ -159,13 +155,7 @@ async fn search(handed: &Handed) -> Answer {
   let Some(socket) = handed.callback.as_deref() else {
     return Answer::refusal("this call was handed no call-back socket, so the research cannot be asked");
   };
-  let mut ask = json!({ "key": key, "query": query, "roomId": room });
-  if let Some(asker) = turn_agent(&handed.session) {
-    ask["asker"] = json!(asker);
-  }
-  if let Some(options) = options_of(&args) {
-    ask["options"] = json!(options);
-  }
+  let ask = ask_of(&args, query, room, turn_agent(&handed.session));
 
   match call_back(socket, "research/run", ask).await {
     Ok(result) if result_failed(&result) => Answer::refusal(result_text(&result)),

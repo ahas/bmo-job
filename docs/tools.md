@@ -173,14 +173,13 @@
   answer says where the item stands. It launches nothing: an open item waits for its next launch, the
   supervisor's, and a draft for its approval first.
 - **`search`** asks the `research/run` entry the session holds, on the call's own socket back into the host,
-  with the depth the call names (`search:basic`, `search:thorough` or `search:exhaustive`) and the room the
-  result is told to. A page named by `import` is asked for whole. The research's result comes back to the room
-  when it ends; the call answers at once with the run's id and state.
+  with the question it asks and the room the result is told to. A page named by `import` is asked for whole. The
+  research's result comes back to the room when it ends; the call answers at once with the run's id and state.
 
 ## What is not here
 
 - **The word-chain game and the waits are other units' tools.** The word-chain service places
   `bmo/word_chain_start` and `bmo/word_chain_stop`, and the receiver places `bmo/wait`, so this repository
   declares none of them.
-- **A web search at a depth is the research unit's,** reached through the entry above; a page fetched directly
+- **A web research is the research unit's,** reached through the entry above; a page fetched directly
   is the explorer's `web/web_fetch`. This tool launches the research and does not fetch a page itself.

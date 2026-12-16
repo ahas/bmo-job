@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use launch_tool::{ENTRIES, ReassignArgs, SearchArgs, key_of, options_of, question_of};
+use launch_tool::{ENTRIES, ReassignArgs, SearchArgs, ask_of, options_of, question_of};
 
 fn manifest() -> toml::Table {
   let text = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("tool.toml")).unwrap();
@@ -43,11 +43,32 @@ fn every_schema_the_manifest_names_is_an_object() {
 }
 
 #[test]
-fn a_search_depth_names_its_research_key() {
-  assert_eq!(key_of(None).unwrap(), "search:basic");
-  assert_eq!(key_of(Some("thorough")).unwrap(), "search:thorough");
-  assert_eq!(key_of(Some("exhaustive")).unwrap(), "search:exhaustive");
-  assert!(key_of(Some("deep")).is_err());
+fn a_search_asks_the_research_with_the_question_alone() {
+  let args = SearchArgs {
+    shape: Some("a table".to_owned()),
+    ..Default::default()
+  };
+  let ask = ask_of(&args, "Which GPUs support FP8 inference?".to_owned(), 5, Some("tester".to_owned()));
+
+  assert_eq!(
+    ask,
+    serde_json::json!({
+      "query": "Which GPUs support FP8 inference?",
+      "roomId": 5,
+      "asker": "tester",
+      "options": "shape: a table",
+    })
+  );
+  assert!(ask.get("key").is_none(), "a search sends no research key");
+}
+
+#[test]
+fn the_search_schema_names_no_depth() {
+  let dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+  let text = std::fs::read_to_string(dir.join("search.json")).unwrap();
+  let schema: serde_json::Value = serde_json::from_str(&text).unwrap();
+
+  assert!(schema["properties"].get("depth").is_none(), "the search schema declares no depth");
 }
 
 #[test]
