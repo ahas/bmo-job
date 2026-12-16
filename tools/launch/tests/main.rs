@@ -96,6 +96,7 @@ fn the_search_schema_lets_a_language_be_named_and_keeps_it_optional() {
   let schema: serde_json::Value = serde_json::from_str(&text).unwrap();
 
   assert_eq!(schema["properties"]["language"]["enum"], serde_json::json!(["ko", "en", null]));
+  assert!(schema["properties"].get("depth").is_none(), "the search schema declares no depth");
 
   let required = schema["required"].as_array();
 

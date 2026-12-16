@@ -17,8 +17,8 @@ when the research ends.
 - `mode`, `into`, `message`: accepted and ignored.
 
 ```
-bmo use bmo/search --json '{"query": "Which GPUs support FP8 inference?", "shape": "a table"}'
-bmo use bmo/search --json '{"import": "<url>"}'
+bmo use bmo/search --json '{"query": "Which GPUs support FP8 inference?", "shape": "a table", "language": "en"}'
+bmo use bmo/search --json '{"import": "<url>", "language": "ko"}'
 ```
 
 ### Refusals of bmo/search
