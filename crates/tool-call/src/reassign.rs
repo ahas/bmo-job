@@ -1,8 +1,7 @@
 //! An item's work moved to another agent, model or role in one call, on the owner's word (bmo-job's
 //! `docs/tools.md`, 「The launch tool」): its job stopped through the agency's job stop, its labels merged, and the
 //! item left open for its next launch. The tool `bmo/job_reassign` and `bmo-job job reassign` share it. A job is
-//! stopped only on the owner's word: the agency stops one only in a turn where every message is the owner's, and
-//! nothing here stops a job but this explicit call.
+//! stopped only on the owner's word: nothing here stops a job but this explicit call.
 
 use serde_json::{Map, Value, json};
 
@@ -70,7 +69,7 @@ impl Move {
   }
 }
 
-/// The services a move reaches and the agent it acts for: the one whose turn carries the owner's word.
+/// The services a move reaches and the agent it acts for: the supervisor the move is made for.
 #[derive(Clone, Copy, Debug)]
 pub struct Reach<'a> {
   pub job: &'a Service,
@@ -80,17 +79,10 @@ pub struct Reach<'a> {
 
 /// The refusal of an agency's stop, with who may act and the next step.
 pub fn stop_refusal(item: i64, job: i64, refused: &Refused) -> String {
-  if refused.is("not-owner") || refused.is("no-turn") {
-    format!(
-      "only the owner's word stops a job, and this turn does not carry it: job #{job} of item #{item} runs on and \
-       its labels stand ({refused}). Ask the owner, and call this again in the turn that carries their word"
-    )
-  } else {
-    format!(
-      "job #{job} of item #{item} was not stopped ({refused}), so its labels stand. Read the room's jobs and call \
-       this again once the job can be stopped"
-    )
-  }
+  format!(
+    "job #{job} of item #{item} was not stopped ({refused}), so its labels stand. Read the room's jobs and call \
+     this again once the job can be stopped"
+  )
 }
 
 /// The refusal of the item's labels, with who may act and the next step, after what was already done.
@@ -129,8 +121,8 @@ pub async fn reassign(reach: Reach<'_>, item: &Value, moved: &Move) -> Result<Ve
 
   if reach.agent.trim().is_empty() {
     return Err(
-      "this call acts for no agent, and a job is stopped only in the turn of the agent that carries the owner's \
-       word; call it from that turn"
+      "this call acts for no agent, and a job is stopped only on a supervisor's explicit call; call it for the \
+       supervisor whose word stops the job"
         .to_owned(),
     );
   }

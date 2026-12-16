@@ -170,7 +170,7 @@ async fn a_running_job_is_stopped_and_its_item_moved_and_left_open() {
 }
 
 #[tokio::test]
-async fn a_stop_the_owner_did_not_ask_for_changes_nothing_and_says_who_may_act() {
+async fn a_stop_the_agency_refuses_changes_nothing_and_says_what_to_do() {
   let service = Service::start().await;
   let client = service.client();
   let item = service.open_item("todo", "running work").await;
@@ -178,10 +178,7 @@ async fn a_stop_the_owner_did_not_ask_for_changes_nothing_and_says_who_may_act()
   leased(&client, "todo", item.id).await;
   let agency = agency(Agency {
     job: Some(5),
-    ..stopping((
-      StatusCode::CONFLICT,
-      json!({ "code": "not-owner", "error": "The turn is not the owner's." }),
-    ))
+    ..stopping((StatusCode::CONFLICT, json!({ "error": "job 5 is ending" })))
   })
   .await;
   let job = reached(&service);
@@ -194,8 +191,11 @@ async fn a_stop_the_owner_did_not_ask_for_changes_nothing_and_says_who_may_act()
 
   let refused = reassign(reach, &read, &to_model("new")).await.expect_err("refused");
 
-  assert!(refused.starts_with("only the owner's word stops a job"), "{refused}");
-  assert!(refused.contains("Ask the owner"), "{refused}");
+  assert!(
+    refused.starts_with(&format!("job #5 of item #{} was not stopped", item.id)),
+    "{refused}"
+  );
+  assert!(refused.contains("Read the room's jobs"), "{refused}");
   assert_eq!(client.item(item.id).await.unwrap().labels["agent"], "first");
 }
 

@@ -787,8 +787,7 @@ async fn job_reassign(item: String, moved: tool_call::reassign::Move) -> ExitCod
   {
     return refused(&format!(
       "this shell is a harness's or a job's ({variable} is set), and its variables can name any agent: a supervisor \
-       moves work with its hosted bmo/job_reassign, in the turn that carries the owner's word; nothing was stopped or \
-       changed"
+       moves work with its hosted bmo/job_reassign; nothing was stopped or changed"
     ));
   }
 
@@ -804,8 +803,8 @@ async fn job_reassign(item: String, moved: tool_call::reassign::Move) -> ExitCod
 
   if agent.trim().is_empty() {
     return refused(
-      "this shell names no BMO_TURN_AGENT, and a job is stopped only in the turn of the agent that carries the \
-       owner's word; run it from that turn",
+      "this shell names no BMO_TURN_AGENT, and a job is stopped only for an agent named in the shell; set \
+       BMO_TURN_AGENT and run it again",
     );
   }
   let reached = todo_cli::service().and_then(|job| {

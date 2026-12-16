@@ -185,7 +185,7 @@ async fn search(handed: &Handed) -> Answer {
   }
 }
 
-// The move made for the session record's holder, the supervisor whose turn carries the owner's word.
+// The move made for the session record's holder, the supervisor the host issued the session for.
 async fn job_reassign(handed: &Handed) -> Answer {
   let args: ReassignArgs = match serde_json::from_value(handed.arguments.clone()) {
     Ok(args) => args,

@@ -14,8 +14,8 @@
   first call. The `description` is one line of what the entry does.
 - **The owner of an entry is the capability a session must hold:** the worker's two queue readings ask for
   `queue.read`, and every entry of the chat agent's `bmo` namespace asks for `room.tools`. What a session's call
-  reaches is judged by the job service by the relations of the person it acts for (「Who may operate the queue」),
-  and the agency's route decides whether the turn may file an item. No entry declares a grant.
+  reaches is judged by the job service by the relations of the person it acts for (「Who may operate the queue」).
+  No entry declares a grant.
 - **Every refusal says who may act and what to do next:** the entry's manual lists each with its next step, and a
   refusal an entry makes itself carries both in its own words.
 
@@ -158,14 +158,13 @@
 
 - **`bmo/job_reassign`** moves an item's work to another agent, model or role in one call, on the owner's word.
   A job is stopped only on the owner's word: nothing in the job service or its tools stops one by itself, and this
-  entry is the supervisor's explicit call, made in the turn that carries that word. It names the item by its number
+  entry is the supervisor's explicit call. It names the item by its number
   alone, since a stop cannot be undone: a title is refused with the next step, finding the number with
   `bmo/todo_list`. The agent it acts for is the session record's holder, never a name an argument or a variable
   carries. It reads the item; a finished
   one, `done`, `dropped` or `merged`, is refused, its work staying where it ran. It then stops the item's job that
   is starting, running or under review, read from the agency's jobs by the item, through the agency's job stop for
-  that agent, with the call's reason as the job's report; the agency stops it only where every message of
-  the turn is the owner's, and its refusal, `no-turn` or `not-owner`, ends the call with nothing changed. Once no
+  that agent, with the call's reason as the job's report; its refusal ends the call with nothing changed. Once no
   job holds the item, its labels are merged as `bmo/todo_set` merges them: `agent`, `model` and `role` where named,
   and, where a model is named and no agent, the `agent` label taken off, since an agent label stands over a model
   label. A lease still holding them fixed, one an ended job keeps for its item's close, refuses the change with

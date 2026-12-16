@@ -492,10 +492,10 @@ owner's word, and nothing else in this unit stops one.
   left out.
 - **Whose shell it runs in.** A person's alone. A harness's shell, one whose environment names `CLAUDE_PID`, and
   a job's run, one naming `BMO_RUN_NAME`, are refused before anything is asked, since such a shell sets any
-  variable it likes, an agent's name among them: a supervisor moves work with its hosted `bmo/job_reassign`, in
-  the turn that carries the owner's word, where the agent is the session record's holder.
+  variable it likes, an agent's name among them: a supervisor moves work with its hosted `bmo/job_reassign`, where
+  the agent is the session record's holder.
 - **Who it acts for.** The agent is the shell's `BMO_TURN_AGENT`; a shell with none is refused before anything is
-  asked. The agency stops the job only in that agent's turn where every message is the owner's.
+  asked. The agency stops the job for that agent.
 - **Where it reaches.** The job service as the item's verbs reach it (below); the agency at `BMO_AGENCY_URL`, or the
   control port and token in `env/agency.env` under the data root, `BMO_DATA_DIR`. The agency is asked under the job
   service's key, `env/identity/job.token`, and once more under that token where it refuses the key 401 or 403.
