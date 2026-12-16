@@ -27,6 +27,11 @@
       "type": ["string", "null"],
       "description": "The shape of the answer."
     },
+    "language": {
+      "type": ["string", "null"],
+      "enum": ["ko", "en", null],
+      "description": "The language the document and its narration come in: ko for Korean, en for English. Default: the question's script, Korean where it holds Hangul and English otherwise."
+    },
     "exclude": {
       "type": ["string", "null"],
       "description": "Sources to leave out."

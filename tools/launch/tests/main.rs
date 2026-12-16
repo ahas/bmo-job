@@ -54,6 +54,7 @@ fn a_search_asks_the_research_with_the_question_alone() {
     ask,
     serde_json::json!({
       "query": "Which GPUs support FP8 inference?",
+      "language": "en",
       "roomId": 5,
       "asker": "tester",
       "options": "shape: a table",
@@ -63,12 +64,45 @@ fn a_search_asks_the_research_with_the_question_alone() {
 }
 
 #[test]
+fn a_searches_language_is_the_one_it_names_or_the_questions_script() {
+  let korean = "이 노트북의 발열이 심한 이유는 무엇인가?";
+  let english = "Which GPUs support FP8 inference?";
+  let default = SearchArgs::default();
+
+  assert_eq!(ask_of(&default, korean.to_owned(), 5, None)["language"], "ko");
+  assert_eq!(ask_of(&default, english.to_owned(), 5, None)["language"], "en");
+
+  let named = SearchArgs {
+    language: Some("ko".to_owned()),
+    ..Default::default()
+  };
+
+  assert_eq!(ask_of(&named, english.to_owned(), 5, None)["language"], "ko");
+}
+
+#[test]
 fn the_search_schema_names_no_depth() {
   let dir = Path::new(env!("CARGO_MANIFEST_DIR"));
   let text = std::fs::read_to_string(dir.join("search.json")).unwrap();
   let schema: serde_json::Value = serde_json::from_str(&text).unwrap();
 
   assert!(schema["properties"].get("depth").is_none(), "the search schema declares no depth");
+}
+
+#[test]
+fn the_search_schema_lets_a_language_be_named_and_keeps_it_optional() {
+  let dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+  let text = std::fs::read_to_string(dir.join("search.json")).unwrap();
+  let schema: serde_json::Value = serde_json::from_str(&text).unwrap();
+
+  assert_eq!(schema["properties"]["language"]["enum"], serde_json::json!(["ko", "en", null]));
+
+  let required = schema["required"].as_array();
+
+  assert!(
+    required.is_none_or(|required| !required.iter().any(|key| key == "language")),
+    "language is optional"
+  );
 }
 
 #[test]

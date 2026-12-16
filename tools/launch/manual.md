@@ -11,6 +11,8 @@ when the research ends.
 - `demand`: `explicit` where the person insisted on the research, else `optional`.
 - `period`, `region`, `shape`, `exclude`: the span, the region, the shape of the answer and the sources to leave
   out, each in plain words.
+- `language`: `ko` or `en` for the document and its narration; default: the question's script, Korean where it
+  holds Hangul and English otherwise.
 - `chat`: the room the result goes to, by chat id; default: this turn's room.
 - `mode`, `into`, `message`: accepted and ignored.
 

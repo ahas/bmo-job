@@ -173,8 +173,10 @@
   answer says where the item stands. It launches nothing: an open item waits for its next launch, the
   supervisor's, and a draft for its approval first.
 - **`search`** asks the `research/run` entry the session holds, on the call's own socket back into the host,
-  with the question it asks and the room the result is told to. A page named by `import` is asked for whole. The
-  research's result comes back to the room when it ends; the call answers at once with the run's id and state.
+  with the question it asks, the language its document and narration come in, and the room the result is told
+  to. The language is `ko` or `en` where the caller names one, else the question's script: Korean where it holds
+  Hangul, English otherwise. A page named by `import` is asked for whole. The research's result comes back to
+  the room when it ends; the call answers at once with the run's id and state.
 
 ## What is not here
 

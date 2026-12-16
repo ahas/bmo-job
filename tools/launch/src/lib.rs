@@ -77,6 +77,8 @@ pub struct SearchArgs {
   #[serde(default)]
   pub shape: Option<String>,
   #[serde(default)]
+  pub language: Option<String>,
+  #[serde(default)]
   pub exclude: Option<String>,
   #[serde(default)]
   pub chat: Option<i64>,
@@ -112,9 +114,25 @@ pub fn options_of(args: &SearchArgs) -> Option<String> {
   if parts.is_empty() { None } else { Some(parts.join("; ")) }
 }
 
-/// The `research/run` call a search makes: the question, the room, and the asker and options where it names them.
+/// The language a search's document and narration come in: the one it names, else the question's script.
+pub fn language_of(args: &SearchArgs, query: &str) -> &'static str {
+  match args.language.as_deref().map(str::trim) {
+    Some("ko") => "ko",
+    Some("en") => "en",
+    _ if has_hangul(query) => "ko",
+    _ => "en",
+  }
+}
+
+fn has_hangul(text: &str) -> bool {
+  text.chars().any(|c| matches!(u32::from(c), 0xAC00..=0xD7A3 | 0x1100..=0x11FF))
+}
+
+/// The `research/run` call a search makes: the question, its language, the room, and the asker and options where it
+/// names them.
 pub fn ask_of(args: &SearchArgs, query: String, room: i64, asker: Option<String>) -> Value {
-  let mut ask = json!({ "query": query, "roomId": room });
+  let language = language_of(args, &query);
+  let mut ask = json!({ "query": query, "language": language, "roomId": room });
   if let Some(asker) = asker {
     ask["asker"] = json!(asker);
   }
