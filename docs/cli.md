@@ -142,7 +142,9 @@ flowchart TD
   cannot be told until it is mended.
 - **The repository is the name its testbed declaration gives,** the name its deployment goes by; a checkout
   whose declaration names none goes by the last part of the address of the remote its main is fetched from,
-  without `.git`, and else by its directory's name.
+  without `.git`, and else by its directory's name. The item's record is read against that name with or without a
+  leading `bmo-`: the two are one repository, so a permission, a waiting commit and a close line written under
+  either are this checkout's own.
 - **An item whose work spans repositories carries a pair for each.** A close in one repository writes and takes
   off that repository's pair alone, so the commit another repository's close left waiting stays on the item.
   The item's work is live once every commit its pairs name as waiting is live. Telling that, taking a pair off

@@ -11,11 +11,22 @@ use super::items::{item_at, item_keys, save_item};
 use super::{Store, Tx};
 use crate::access::Caller;
 use crate::refusal::Refusal;
+use crate::same_repository;
 
-/// The entry of `record` standing for the repository `move` names. An item closed in one repository that names
-/// none keeps one unnamed entry, so an unnamed move is that entry.
+/// Whether two `repository` values name one repository: each names it, under either of its two names, or
+/// neither names one.
+fn names_one(one: &Option<String>, other: &Option<String>) -> bool {
+  match (one, other) {
+    (Some(one), Some(other)) => same_repository(one, other),
+    (None, None) => true,
+    _ => false,
+  }
+}
+
+/// The entry of `record` standing for the repository `move` names, under either of its names. An item closed in
+/// one repository that names none keeps one unnamed entry, so an unnamed move is that entry.
 fn held<'a>(record: &'a [Close], move_of: &CloseMove) -> Option<&'a Close> {
-  record.iter().find(|entry| entry.repository == move_of.repository)
+  record.iter().find(|entry| names_one(&entry.repository, &move_of.repository))
 }
 
 fn named(repository: &Option<String>) -> String {
@@ -125,11 +136,12 @@ fn refusal(item: i64, move_of: &CloseMove, standing: Option<&Close>) -> Option<R
   }
 }
 
-/// `record` with `entry` written: in place where the repository already stands, else added at the end.
+/// `record` with `entry` written: in place where the repository already stands, under either of its names, and
+/// standing under the name `entry` gives it from then on, else added at the end.
 fn placed(record: &[Close], entry: Close) -> Vec<Close> {
   let mut moved = record.to_vec();
 
-  match moved.iter().position(|standing| standing.repository == entry.repository) {
+  match moved.iter().position(|standing| names_one(&standing.repository, &entry.repository)) {
     Some(at) => moved[at] = entry,
     None => moved.push(entry),
   }
@@ -137,18 +149,19 @@ fn placed(record: &[Close], entry: Close) -> Vec<Close> {
 }
 
 /// The record's order is the order the change goes live, as the last call that named these repositories wrote
-/// them: the entries `moves` names stand in its order, each once, and every entry the call left alone keeps its
-/// place after them. This is how a close of several checkouts leaves its base library's entry ahead of what
-/// builds against it, which is the order their deployments go in (docs/api.md, 「Where its closes stand」).
+/// them: the entries `moves` names stand in its order, each repository once however it is spelled, and every
+/// entry the call left alone keeps its place after them. This is how a close of several checkouts leaves its base
+/// library's entry ahead of what builds against it, which is the order their deployments go in (docs/api.md,
+/// 「Where its closes stand」).
 fn ordered(record: Vec<Close>, moves: &[CloseMove]) -> Vec<Close> {
   let mut out: Vec<Close> = Vec::with_capacity(record.len());
 
   for repository in moves.iter().map(|move_of| move_of.repository.clone()).collect::<Vec<_>>() {
-    if out.iter().any(|entry| entry.repository == repository) {
+    if out.iter().any(|entry| names_one(&entry.repository, &repository)) {
       continue;
     }
 
-    if let Some(entry) = record.iter().find(|entry| entry.repository == repository) {
+    if let Some(entry) = record.iter().find(|entry| names_one(&entry.repository, &repository)) {
       out.push(entry.clone());
     }
   }
@@ -156,7 +169,7 @@ fn ordered(record: Vec<Close>, moves: &[CloseMove]) -> Vec<Close> {
   out.extend(
     record
       .into_iter()
-      .filter(|entry| !moves.iter().any(|move_of| move_of.repository == entry.repository)),
+      .filter(|entry| !moves.iter().any(|move_of| names_one(&move_of.repository, &entry.repository))),
   );
   out
 }
@@ -197,7 +210,8 @@ pub(crate) async fn moved(
 
     record = match move_of.phase {
       None => {
-        if let Some(at) = record.iter().position(|entry| entry.repository == move_of.repository) {
+        if let Some(at) = record.iter().position(|entry| names_one(&entry.repository, &move_of.repository))
+        {
           record.remove(at);
         }
         record

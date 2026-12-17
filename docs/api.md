@@ -296,8 +296,10 @@ asked for it and who is to take it, the caller's scope and labels, its approvals
 An item's `closeRecord` is what of its work stands merged and what stands permitted to merge. It is one entry
 per repository, in the order the change goes live — a base library before what builds against it — and each
 entry is `repository`, `phase` and `commit`. `repository` is null for an item closed in one repository
-that names none; every close of several names each of its own. An empty record says nothing of the item's work
-is merged, or permitted, or waiting to go live.
+that names none; every close of several names each of its own. A repository is named with or without a leading
+`bmo-`, and the two names are one repository: a move under either finds its one entry and leaves it standing
+under the name the move gave it. An empty record says nothing of the item's work is merged, or permitted, or
+waiting to go live.
 
 - **The phases are three, and each says a fact:** `open` is the commit an examination passed, which the review
   has permitted to merge; `testing` is a close under way with its checks; `waiting-batch` is a commit that

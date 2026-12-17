@@ -1124,3 +1124,32 @@ fn a_close_given_part_of_the_item_s_change_warns_naming_what_is_left_unclosed() 
     "the first close ran its one check over the checkout it was given alone"
   );
 }
+
+// A close run again where the item names the waiting commit under the other of its repository's two names: the
+// commit is read as this checkout's own, it ended already closed, and the close says nothing of it left unclosed.
+#[test]
+fn a_waiting_commit_written_under_the_other_name_of_its_repository_is_found() {
+  let data = tempfile::tempdir().expect("a data root");
+  let consumer = repo("bmo-the-consumer", true, &[]);
+  let (testbed, _) = set_testbed_at(data.path(), PASSES);
+
+  let (closed, _told) = close_of(&[&consumer], data.path(), &BTreeMap::new(), &testbed);
+  closed.expect("the checkout is closed once");
+  assert_eq!(main_of(consumer.remote.path()), consumer.head);
+
+  let waiting = BTreeMap::from([("the-consumer".to_owned(), consumer.head.clone())]);
+  let (testbed, _) = set_testbed_at(data.path(), PASSES);
+  let said = Mutex::new(Vec::new());
+  let (closed, _told) =
+    said_close_of(&[&consumer], data.path(), &waiting, &testbed, &said, &Closing::hand());
+
+  let lines = closed.expect("the same checkout closed again");
+  assert!(
+    lines.iter().any(|line| line.starts_with("bmo-the-consumer: already waits on")),
+    "the commit the item names under the old name is read as this checkout's own: {lines:?}"
+  );
+  assert!(
+    !said.lock().expect("the lines").iter().any(|line| line.contains("left unclosed")),
+    "the repository is covered by the close, whatever name its record was written under",
+  );
+}

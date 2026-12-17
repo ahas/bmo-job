@@ -18,6 +18,7 @@ use serde::Deserialize;
 use crate::again::{Halt, until_answered};
 use crate::close_line::{HeldLines, NEXT_VARIABLE, hold_lines};
 use crate::close_watch::{RealTime, Running, StepEnd, StepTime, output_within, run_step_kept, spoken};
+use crate::same_repository;
 
 /// How long the check may write nothing and touch nothing before it is hung, in a checkout whose declaration
 /// sets no testbed silence: the testbed's own ten-minute default and the margin above it.
@@ -156,10 +157,12 @@ pub fn moves_of(standings: &[Stands]) -> Vec<CloseMove> {
   standings.iter().map(|(repository, standing)| move_of(repository, standing)).collect()
 }
 
-/// Where the close of `repository` stands in an item's record: its entry, or none where the item holds no close
-/// of that repository.
+/// Where the close of `repository` stands in an item's record, under either of that repository's names: its
+/// entry, or none where the item holds no close of that repository.
 pub fn entry_of<'a>(record: &'a [Close], repository: &str) -> Option<&'a Close> {
-  record.iter().find(|entry| entry.repository.as_deref() == Some(repository))
+  record
+    .iter()
+    .find(|entry| entry.repository.as_deref().is_some_and(|named| same_repository(named, repository)))
 }
 
 /// The commit the review permitted `repository` to merge: the commit its entry carries, which is the one the
@@ -878,12 +881,16 @@ pub fn close_checkouts(
 
     covered.push(repository.clone());
 
-    if said.iter().any(|(named, _)| *named == repository) {
+    if said.iter().any(|(named, _)| same_repository(named, &repository)) {
       refusals.push(format!("{repository}: two checkouts are of this repository; name one of them"));
       continue;
     }
 
-    let waiting = checkouts.waiting.get(&repository).map(String::as_str);
+    let waiting = checkouts
+      .waiting
+      .iter()
+      .find(|(named, _)| same_repository(named, &repository))
+      .map(|(_, commit)| commit.as_str());
 
     match read_checkout(root, data_root, waiting, &repository, closing) {
       Ok(Reading::Deployed) => said.push((repository, vec![ALREADY_DEPLOYED.to_owned()])),
@@ -1066,7 +1073,7 @@ fn standing_all(owes: &[(String, Prepared)], order: &[usize], standing: &Standin
 // `stands` with `repository` standing as `standing`, in the place it already holds: the set the close writes keeps
 // its order, and a repository the set does not name yet joins it at the end.
 fn set_standing(stands: &mut Vec<Stands>, repository: &str, standing: Standing) {
-  match stands.iter().position(|(named, _)| named == repository) {
+  match stands.iter().position(|(named, _)| same_repository(named, repository)) {
     Some(at) => stands[at].1 = standing,
     None => stands.push((repository.to_owned(), standing)),
   }
@@ -1078,7 +1085,7 @@ fn set_standing(stands: &mut Vec<Stands>, repository: &str, standing: Standing) 
 fn left_unclosed(waiting: &BTreeMap<String, String>, covered: &[String]) -> Option<String> {
   let left: Vec<String> = waiting
     .iter()
-    .filter(|(repository, _)| !covered.iter().any(|named| named == *repository))
+    .filter(|(repository, _)| !covered.iter().any(|named| same_repository(named, repository)))
     .map(|(repository, commit)| format!("{repository} (waiting on main at {})", short_of(commit)))
     .collect();
 

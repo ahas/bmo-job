@@ -1,6 +1,7 @@
 //! Where an item's closes stand, moved through the real server (docs/api.md, 「Where its closes stand」): the
 //! phases only walked in order, the permission given by the caller that examines the work alone, a hand close
-//! bound to no review, the record listed by phase, and the order one call leaves its repositories in.
+//! bound to no review, the record listed by phase, the order one call leaves its repositories in, and one
+//! repository's two names kept as one entry.
 
 use crate::support;
 
@@ -330,6 +331,52 @@ async fn one_call_leaves_its_repositories_in_the_order_the_change_goes_live() {
       closed("chat", ClosePhase::WaitingBatch, Some("aaa1")),
       closed("web", ClosePhase::Open, Some("bbb2"))
     ]
+  );
+}
+
+#[tokio::test]
+async fn a_repository_named_under_either_of_its_names_is_one_entry() {
+  let service = Service::start().await;
+  let job = service.client();
+  let review = service.supervisor();
+  let one = item(&service, "named both ways").await;
+
+  move_one(&review, one, asked("web", Some(ClosePhase::Open), Some("aaa1"))).await;
+
+  // The same repository permitted under its registered name: one entry, in its place, standing under that name.
+  assert_eq!(
+    move_one(&review, one, asked("bmo-web", Some(ClosePhase::Open), Some("bbb2"))).await,
+    vec![closed("bmo-web", ClosePhase::Open, Some("bbb2"))],
+    "the two names are one repository, so the record never splits into two rows"
+  );
+  assert_eq!(
+    move_one(&job, one, asked("web", Some(ClosePhase::Testing), None)).await,
+    vec![closed("web", ClosePhase::Testing, Some("bbb2"))],
+    "the entry written under the registered name is the old name's own, and keeps its commit"
+  );
+  assert_eq!(
+    move_one(&review, one, asked("bmo-web", None, None)).await,
+    vec![],
+    "taken back under either name, the one entry goes"
+  );
+
+  // One call naming the same repository under both of its names leaves it once, as the later move wrote it.
+  let both = item(&service, "both names in one call").await;
+
+  assert_eq!(
+    review
+      .move_closes(
+        both,
+        &ClosesMove {
+          closes: vec![
+            asked("web", Some(ClosePhase::Open), Some("aaa1")),
+            asked("bmo-web", Some(ClosePhase::Open), Some("bbb2")),
+          ],
+        },
+      )
+      .await
+      .expect("both names permitted"),
+    vec![closed("bmo-web", ClosePhase::Open, Some("bbb2"))]
   );
 }
 

@@ -43,6 +43,22 @@ pub use server::{App, router};
 pub use settings::{Questions, Settings, Unattended};
 pub use store::Store;
 
+/// What a repository's name may begin with and be named without.
+const NAME_PREFIX: &str = "bmo-";
+
+/// Whether two repository names name one repository: the same once their ends are trimmed and a leading
+/// `bmo-` is taken off each. A record written under either name is read under both (docs/api.md,
+/// 「Where its closes stand」).
+pub fn same_repository(declared: &str, asked: &str) -> bool {
+  bare(declared) == bare(asked)
+}
+
+// A name with its ends trimmed and a leading `bmo-` taken off.
+fn bare(name: &str) -> String {
+  let name = name.trim();
+  name.strip_prefix(NAME_PREFIX).unwrap_or(name).to_owned()
+}
+
 /// The version the job service's health and its command name: the set's version the build was made at,
 /// which the testbed hands the build as `BMO_VERSION`, else the manifest's placeholder (bmo-chat's
 /// `docs/conventions.md`, 「Versions」).

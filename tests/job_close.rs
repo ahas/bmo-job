@@ -15,7 +15,8 @@ use crate::support;
 use bmo_job::close_watch::{RealTime, Running, StepEnd, StepTime, output_within, run_step};
 use bmo_job::job_close::{
   Clocks, Closing, JobCloseArgs, SILENCE, SILENCE_MARGIN, SWEEP_UNAVAILABLE, Standing, Steps, close,
-  commits_refusal, deployed_commit_of, keep_standing, local_log, moves_of, repository_of, silence_for,
+  commits_refusal, deployed_commit_of, entry_of, keep_standing, local_log, moves_of, permission_refusal,
+  repository_of, silence_for,
 };
 
 use bmo_job_client::{Close, CloseMove, ClosePhase, ClosesMove, EventQuery, NewItem};
@@ -506,6 +507,45 @@ fn a_close_reads_the_deploy_record_and_ends_clean_on_the_commit_it_names() {
   );
   assert!(!calls.exists(), "the close runs nothing on a commit already deployed");
   assert_eq!(told, vec![Standing::Off]);
+}
+
+// A record naming a repository under one of its two names is read under either: the close of the registered
+// name carries the permission the other holds.
+#[test]
+fn a_record_s_entry_is_found_under_either_of_its_repository_s_names() {
+  let record = vec![
+    Close {
+      repository: Some("web".to_owned()),
+      phase: ClosePhase::Open,
+      commit: Some("aaa1".to_owned()),
+    },
+    Close {
+      repository: None,
+      phase: ClosePhase::Testing,
+      commit: None,
+    },
+  ];
+
+  for asked in ["web", "bmo-web", "  bmo-web  "] {
+    assert_eq!(
+      entry_of(&record, asked).map(|entry| entry.commit.as_deref()),
+      Some(Some("aaa1")),
+      "{asked}"
+    );
+  }
+  assert!(
+    entry_of(&record, "chat").is_none(),
+    "a repository the record names nothing of has no entry"
+  );
+  assert!(
+    entry_of(&record, "bmo-").is_none(),
+    "an entry naming no repository is no repository's entry"
+  );
+  assert_eq!(
+    permission_refusal(Some(7), &record, "bmo-web", "aaa1", false),
+    None,
+    "the commit permitted under the old name is permitted to the close of the registered one"
+  );
 }
 
 // The close's whole ending: the check over what changed since main, the job's commits pushed onto main, and the
