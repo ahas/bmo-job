@@ -301,6 +301,54 @@ fn command(service: &Service) -> tokio::process::Command {
   command
 }
 
+// A hold given on the owner's direct instruction carries the label with the hold's moment, and the release takes it off.
+#[tokio::test]
+async fn a_hold_marked_as_the_owner_s_carries_its_label_until_it_is_released() {
+  let service = Service::start().await;
+  let reach = reached(&service);
+  let client = service.client();
+  let item = service.open_item("todo", "put off").await;
+
+  let hold = Change {
+    state: Some("held".to_owned()),
+    reason: Some("later".to_owned()),
+    held_by_owner: Some(true),
+    ..Change::default()
+  };
+  item_changes::change(&reach, &read(&reach, item.id).await, &hold).await.expect("held");
+  let held = client.item(item.id).await.unwrap();
+  let at = held.hold.expect("a hold").at;
+  assert_eq!(held.labels.get("held-by-owner"), Some(&at.to_string()));
+
+  let release = Change {
+    state: Some("open".to_owned()),
+    ..Change::default()
+  };
+  item_changes::change(&reach, &read(&reach, item.id).await, &release)
+    .await
+    .expect("released");
+  assert!(!client.item(item.id).await.unwrap().labels.contains_key("held-by-owner"));
+
+  let output = command(&service)
+    .args([
+      "job",
+      "set",
+      &item.id.to_string(),
+      "--state",
+      "held",
+      "--reason",
+      "again",
+      "--held-by-owner",
+    ])
+    .output()
+    .await
+    .unwrap();
+  assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+  let held = client.item(item.id).await.unwrap();
+  let at = held.hold.expect("a hold").at;
+  assert_eq!(held.labels.get("held-by-owner"), Some(&at.to_string()));
+}
+
 // From a person's shell the verbs change what they name and print it; from a job's run the change is refused before
 // anything is asked, and a reading still answers.
 #[tokio::test]

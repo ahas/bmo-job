@@ -57,6 +57,8 @@ pub struct Change {
   pub reason: Option<String>,
   /// What the hold waits for, with a move to `held` or on an item standing held; empty waits on no item.
   pub waits_for: Option<Vec<Wait>>,
+  /// Whether the hold is given on the owner's direct instruction, with a move to `held` or on an item standing held.
+  pub held_by_owner: Option<bool>,
   pub merged_into: Option<i64>,
   pub title: Option<String>,
   pub brief: Option<String>,
@@ -121,6 +123,10 @@ impl Change {
         .collect();
 
       body.insert("waitsFor".to_owned(), Value::Array(waits));
+    }
+
+    if let Some(by_owner) = self.held_by_owner {
+      body.insert("heldByOwner".to_owned(), json!(by_owner));
     }
 
     if let Some(into) = self.merged_into {

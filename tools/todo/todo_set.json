@@ -92,6 +92,13 @@
       },
       "description": "What the hold waits for, with state held or on an item standing held, replacing what it waited for; [] waits on no item. Its orderer is told the moment every wait ends."
     },
+    "heldByOwner": {
+      "type": [
+        "boolean",
+        "null"
+      ],
+      "description": "true marks the hold as given on the owner's direct instruction, with state held or on an item standing held; false takes the mark off an item standing held."
+    },
     "mergedInto": {
       "type": [
         "integer",

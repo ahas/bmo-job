@@ -78,6 +78,8 @@ pub struct ItemArgs {
   #[serde(default)]
   pub waits_for: Option<Vec<Wait>>,
   #[serde(default)]
+  pub held_by_owner: Option<bool>,
+  #[serde(default)]
   pub merged_into: Option<i64>,
   #[serde(default)]
   pub title: Option<String>,
@@ -102,6 +104,7 @@ impl ItemArgs {
       state: self.state,
       reason: self.reason,
       waits_for: self.waits_for,
+      held_by_owner: self.held_by_owner,
       merged_into: self.merged_into,
       title: self.title,
       brief: self.brief,

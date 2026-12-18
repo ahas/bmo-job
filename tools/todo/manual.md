@@ -155,6 +155,8 @@ These change one item, named by `item`, where the person the session acts for ma
   nothing of its work left to go live. Name it whenever the hold waits on another item: the job service ends each
   wait in the change that brings it, and the item's orderer is told the moment every wait has ended. A moment that
   has come already is refused: go on with the work instead.
+- `heldByOwner`: `true`, with `held` or on an item standing held, marks the hold as given on the owner's direct
+  instruction; `false` takes the mark off an item standing held.
 - `mergedInto`: the item's number it is folded into; alone it moves the item to `merged`.
 - `title`, `brief`: replaced as given.
 - `place`: `top` or `bottom`, first or last among the unfinished items of its queue and priority; or `position`, a

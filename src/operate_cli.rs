@@ -112,6 +112,9 @@ pub struct ItemFlags {
   /// An item the hold waits on and the moment of it, `<item>:done` or `<item>:live`; given again for each item.
   #[arg(long = "waits-for", value_name = "item:until")]
   pub waits_for: Vec<String>,
+  /// The hold is given on the owner's direct instruction, with `--state held` or on an item standing held.
+  #[arg(long = "held-by-owner")]
+  pub held_by_owner: bool,
   /// The item it is merged into.
   #[arg(long = "merged-into", value_name = "item")]
   pub merged_into: Option<String>,
@@ -163,6 +166,7 @@ impl ItemFlags {
       state: self.state.clone(),
       reason: self.reason.clone(),
       waits_for: (!waits_for.is_empty()).then_some(waits_for),
+      held_by_owner: self.held_by_owner.then_some(true),
       merged_into,
       title: self.title.clone(),
       brief: self.brief.clone(),
