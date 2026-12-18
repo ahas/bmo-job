@@ -775,3 +775,168 @@ async fn what_was_found_is_raised_read_and_rewritten_as_the_item_s_own_words() {
 
   assert!(blank.is_err(), "a blank found is refused as a blank background is");
 }
+
+fn held_by_owner(reason: &str, given: Option<bool>) -> ItemChange {
+  ItemChange {
+    state: Some(ItemState::Held),
+    reason: Some(reason.to_owned()),
+    held_by_owner: given,
+    ..ItemChange::default()
+  }
+}
+
+fn mark_of(item: &Item) -> Option<&str> {
+  item.labels.get("held-by-owner").map(String::as_str)
+}
+
+#[tokio::test]
+async fn a_hold_given_on_a_direct_instruction_keeps_its_moment_as_a_label_until_the_item_leaves_held() {
+  use std::collections::BTreeMap;
+
+  let service = Service::start().await;
+  let client = service.client();
+  let item = service.open_item("build", "held on an instruction").await;
+  let held = client.change_item(item.id, &held_by_owner("not now", Some(true))).await.expect("held");
+  let at = held.hold.as_ref().expect("a hold").at;
+
+  assert_eq!(
+    mark_of(&held),
+    Some(at.to_string().as_str()),
+    "the label carries the moment of the hold"
+  );
+
+  // A replacement of the labels in a hold keeps the mark.
+  let replaced = client
+    .change_item(
+      item.id,
+      &ItemChange {
+        labels: Some(BTreeMap::from([("lane".to_owned(), "todo".to_owned())])),
+        ..ItemChange::default()
+      },
+    )
+    .await
+    .expect("replaced");
+
+  assert_eq!(replaced.labels.get("lane").map(String::as_str), Some("todo"));
+  assert_eq!(mark_of(&replaced), Some(at.to_string().as_str()), "the replacement leaves the mark");
+
+  // Opening the item drops the mark, even where the change sends the old value back.
+  let opened = client
+    .change_item(
+      item.id,
+      &ItemChange {
+        state: Some(ItemState::Open),
+        labels: Some(BTreeMap::from([("held-by-owner".to_owned(), at.to_string())])),
+        ..ItemChange::default()
+      },
+    )
+    .await
+    .expect("opened");
+
+  assert_eq!(mark_of(&opened), None, "the mark falls off with the hold");
+
+  // A hold that says nothing of it carries no mark.
+  let again = client.change_item(item.id, &held_by_owner("again", None)).await.expect("held again");
+
+  assert_eq!(mark_of(&again), None);
+
+  // False on a new hold carries none either.
+  client.change_item(item.id, &moved(ItemState::Open)).await.expect("opened");
+
+  let falsely = client.change_item(item.id, &held_by_owner("third", Some(false))).await.expect("held");
+
+  assert_eq!(mark_of(&falsely), None);
+}
+
+#[tokio::test]
+async fn an_item_standing_held_is_marked_and_unmarked_without_a_new_hold() {
+  let service = Service::start().await;
+  let client = service.client();
+  let item = service.open_item("build", "marked later").await;
+  let held = client.change_item(item.id, &held_by_owner("waiting", None)).await.expect("held");
+  let at = held.hold.as_ref().expect("a hold").at;
+  let marked = client
+    .change_item(
+      item.id,
+      &ItemChange {
+        held_by_owner: Some(true),
+        ..ItemChange::default()
+      },
+    )
+    .await
+    .expect("marked");
+
+  assert_eq!(
+    mark_of(&marked),
+    Some(at.to_string().as_str()),
+    "the mark takes the moment the hold has"
+  );
+  assert_eq!(marked.hold.as_ref().map(|hold| hold.at), Some(at), "the hold stays as it was");
+
+  let unmarked = client
+    .change_item(
+      item.id,
+      &ItemChange {
+        held_by_owner: Some(false),
+        ..ItemChange::default()
+      },
+    )
+    .await
+    .expect("unmarked");
+
+  assert_eq!(mark_of(&unmarked), None);
+}
+
+#[tokio::test]
+async fn a_mark_on_a_change_that_holds_nothing_is_refused() {
+  let service = Service::start().await;
+  let client = service.client();
+  let item = service.open_item("build", "not held").await;
+  let marking = ItemChange {
+    held_by_owner: Some(true),
+    ..ItemChange::default()
+  };
+  let refused = client.change_item(item.id, &marking).await.expect_err("refused");
+
+  assert_eq!(refused.code(), Some("bad-request"));
+
+  let opening = ItemChange {
+    state: Some(ItemState::Open),
+    held_by_owner: Some(true),
+    ..ItemChange::default()
+  };
+  let refused = client.change_item(item.id, &opening).await.expect_err("refused");
+
+  assert_eq!(refused.code(), Some("bad-request"));
+  assert_eq!(mark_of(&client.item(item.id).await.expect("read")), None);
+}
+
+#[tokio::test]
+async fn a_dropped_or_merged_item_carries_no_mark() {
+  let service = Service::start().await;
+  let client = service.client();
+  let dropped = service.open_item("build", "dropped while held").await;
+  let merged = service.open_item("build", "merged while held").await;
+  let into = service.open_item("build", "the one it goes into").await;
+
+  for item in [&dropped, &merged] {
+    let held = client.change_item(item.id, &held_by_owner("marked", Some(true))).await.expect("held");
+
+    assert!(mark_of(&held).is_some());
+  }
+
+  let gone = client.change_item(dropped.id, &moved(ItemState::Dropped)).await.expect("dropped");
+  let joined = client
+    .change_item(
+      merged.id,
+      &ItemChange {
+        state: Some(ItemState::Merged),
+        merged_into: Some(into.id),
+        ..ItemChange::default()
+      },
+    )
+    .await
+    .expect("merged");
+
+  assert_eq!((mark_of(&gone), mark_of(&joined)), (None, None));
+}

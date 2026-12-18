@@ -804,6 +804,11 @@ export interface components {
             assigneeName?: string | null;
             /** @description An older item's one text (docs/api.md, Items, "Its three texts"), which a change still mends. */
             brief?: string | null;
+            /**
+             * @description Marks the hold as given on a direct instruction: taken with a move to held, or on an item standing held,
+             *     where false takes the mark off. The mark falls off when the item leaves held.
+             */
+            heldByOwner?: boolean | null;
             /** @description The caller's own metadata, replaced whole. */
             labels?: {
                 [key: string]: string;

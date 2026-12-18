@@ -412,6 +412,10 @@ pub struct ItemChange {
   /// hold waited for; an empty list waits on no item.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub waits_for: Option<Vec<HoldWaitGiven>>,
+  /// Marks the hold as given on a direct instruction: taken with a move to held, or on an item standing held,
+  /// where false takes the mark off. The mark falls off when the item leaves held.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub held_by_owner: Option<bool>,
   /// Switches notices of the item off with a reason, or on again with null.
   #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
   pub notices_off: Option<Option<NoticesOffGiven>>,

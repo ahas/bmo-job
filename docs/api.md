@@ -263,6 +263,18 @@ asked for it and who is to take it, the caller's scope and labels, its approvals
   reason (Reports), its `actorName` the caller the bearer names, or `bmo-job` for the shared token, which names
   none. The report is told as `report.created` before the item's `item.changed`.
 
+### A hold given on a direct instruction
+
+- **A hold may be marked as given on a direct instruction.** A change that moves an item to `held`, or a change of
+  an item standing held that keeps its `hold`, may carry `heldByOwner`. A `heldByOwner` on any other change is
+  answered 400 `bad-request`, so is one on an item held with no reason kept.
+- **The mark is the label `held-by-owner`, its value `hold.at` in epoch milliseconds, as text.** The service alone
+  writes it: `true` on a move to held writes it, `true` on an item standing held writes it with the moment its
+  hold already has, `false` takes it off, and a move to held that says nothing or says `false` carries none. A
+  change of an item that stays held and says nothing keeps the mark it stands on, whatever labels it replaces or
+  merges. A mark carried in `labels` is overwritten by this rule.
+- **The mark falls off with the hold:** an item in any state but `held` carries none.
+
 ### What a hold waits for
 
 - **A hold may wait on other items.** A change that moves an item to `held`, or a change of an item standing held,

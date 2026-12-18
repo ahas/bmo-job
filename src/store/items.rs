@@ -237,6 +237,11 @@ fn reason_given(reason: &str) -> Result<(), Refusal> {
 /// the event that put the item in the queue keeps a code here, and a screen words the code in its own language.
 pub(crate) const WAIT_REASON_LABEL: &str = "wait-reason";
 
+/// The label a hold given on a direct instruction keeps, its value the moment of the hold, `hold.at` in epoch
+/// milliseconds (docs/api.md, "Held, and why"). Only the service writes it, in the change that holds the item or
+/// marks the hold, and it falls off with the hold.
+pub(crate) const HELD_BY_OWNER_LABEL: &str = "held-by-owner";
+
 /// The reasons the service writes itself at the moments an item comes to the queue by one of its own roads: a
 /// raise opened by its unattended label, a draft opened by an approval, a hold taken off, a lease given back,
 /// and a lease run out. The queue's other writers keep their own codes under the same label: agency writes
@@ -765,6 +770,18 @@ impl Store {
       }
       None => None,
     };
+    if change.held_by_owner.is_some() && !(holding || (stays_held && item.hold.is_some())) {
+      return Err(if stays_held {
+        Refusal::bad_request(
+          "The item is held with no reason kept, so its hold has nowhere to keep a mark.",
+        )
+        .next("Open it, then hold it again with reason and heldByOwner.")
+      } else {
+        Refusal::bad_request(
+          "A heldByOwner goes with a change that moves the item to held, or with one of an item standing held.",
+        )
+      });
+    }
     if let Some(target) = target
       && target != item.state
     {
@@ -843,6 +860,28 @@ impl Store {
       });
     } else if let (Some(waits), Some(hold)) = (waits, item.hold.as_mut()) {
       hold.waits_for = waits;
+    }
+
+    // The label of a hold given on a direct instruction is the service's alone: whatever the change carried under
+    // it is overwritten by what the hold says.
+    let held_at = match (&item.hold, item.state) {
+      (Some(hold), ItemState::Held) => Some(hold.at),
+      _ => None,
+    };
+    let marked = match (item.state, change.held_by_owner) {
+      (ItemState::Held, Some(given)) => given.then_some(held_at).flatten(),
+      (ItemState::Held, None) if !holding => {
+        before.labels.get(HELD_BY_OWNER_LABEL).cloned().map(|_| held_at).unwrap_or(None)
+      }
+      _ => None,
+    };
+    match marked {
+      Some(at) => {
+        item.labels.insert(HELD_BY_OWNER_LABEL.to_owned(), at.to_string());
+      }
+      None => {
+        item.labels.remove(HELD_BY_OWNER_LABEL);
+      }
     }
 
     item.changed_at = now;
