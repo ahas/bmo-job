@@ -12,6 +12,7 @@ use rmcp::model::{
 use rmcp::service::{NotificationContext, RequestContext};
 use rmcp::{ErrorData, RoleServer, ServerHandler};
 use schemars::Schema;
+use schemars::generate::SchemaGenerator;
 use serde_json::{Map, Value};
 
 use crate::harness::Harness;
@@ -57,13 +58,19 @@ impl JobServer {
 }
 
 fn listed(tool: &JobTool) -> Tool {
-  let mut generator = generator("/$defs");
-  let input = tool.input(&mut generator);
-  let output = tool.output(&mut generator);
-  let definitions = generator.take_definitions(true);
-  let mut listed = Tool::new(tool.name, tool.description, standing_alone(input, &definitions));
-  listed.output_schema = Some(Arc::new(standing_alone(output, &definitions)));
+  let input = generated(|generator| tool.input(generator));
+  let output = generated(|generator| tool.output(generator));
+  let mut listed = Tool::new(tool.name, tool.description, input);
+  listed.output_schema = Some(Arc::new(output));
   listed
+}
+
+/// The schema `make` writes, standing on its own with only the definitions it refers to.
+fn generated(make: impl FnOnce(&mut SchemaGenerator) -> Schema) -> JsonObject {
+  let mut generator = generator("/$defs");
+  let schema = make(&mut generator);
+  let definitions = generator.take_definitions(true);
+  standing_alone(schema, &definitions)
 }
 
 /// A schema made to stand on its own: an object at its root, with every definition it refers to beside it.
