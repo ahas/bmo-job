@@ -238,7 +238,7 @@ fn reason_given(reason: &str) -> Result<(), Refusal> {
 pub(crate) const WAIT_REASON_LABEL: &str = "wait-reason";
 
 /// The label a hold given on a direct instruction keeps, its value the moment of the hold, `hold.at` in epoch
-/// milliseconds (docs/api.md, "Held, and why"). Only the service writes it, in the change that holds the item or
+/// milliseconds (docs/api.md, "A hold given on a direct instruction"). Only the service writes it, in the change that holds the item or
 /// marks the hold, and it falls off with the hold.
 pub(crate) const HELD_BY_OWNER_LABEL: &str = "held-by-owner";
 

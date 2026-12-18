@@ -697,3 +697,35 @@ async fn a_refused_note_and_an_unnamed_account_are_said_beside_the_approval() {
     "{answered}"
   );
 }
+
+#[tokio::test]
+async fn todo_set_sends_heldbyowner_in_the_patch_body() {
+  let seen = std::sync::Arc::new(std::sync::Mutex::new(None::<Value>));
+  let kept = seen.clone();
+  let item =
+    json!({ "id": 7, "state": "held", "title": "Repair the queue", "goal": "what it is to reach" });
+  let read = item.clone();
+  let app = Router::new().route(
+    "/items/{id}",
+    get(move || async move { Json(read) }).patch(move |Json(body): Json<Value>| async move {
+      *kept.lock().unwrap() = Some(body);
+      Json(item)
+    }),
+  );
+  let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+  let url = format!("http://{}", listener.local_addr().unwrap());
+
+  tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+  let service = Service::new(url, "test-token");
+  let arguments =
+    json!({ "item": "7", "state": "held", "reason": "waiting on the owner", "heldByOwner": true });
+  let answer = todo_tool::set(&service, &handed(arguments)).await;
+  let answered = serde_json::to_value(answer).unwrap();
+  let body = seen.lock().unwrap().clone();
+
+  assert_ne!(answered["isError"], json!(true), "{answered}");
+  let body = body.expect("the service was asked to change the item");
+  assert_eq!(body["heldByOwner"], json!(true), "{body}");
+  assert_eq!(body["state"], "held", "{body}");
+}
