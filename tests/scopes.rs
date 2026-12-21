@@ -135,7 +135,16 @@ async fn a_scopes_room_is_answered_on_its_items_and_follows_a_room_move() {
     })
     .await
     .expect("raised");
-  let other = service.open_item("build", "unbound").await;
+  let other = client
+    .create_item(&NewItem {
+      title: "elsewhere".into(),
+      goal: "work under a scope bound to nothing".into(),
+      queue_name: "build".into(),
+      scope: Some("project:8".into()),
+      ..NewItem::default()
+    })
+    .await
+    .expect("raised");
   let room = |room_id| ScopeRoom { room_id };
 
   client.set_scope_room("project:7", &room(Some(-1001))).await.expect("bound");
