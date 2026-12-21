@@ -26,7 +26,8 @@ const ITEM_COLUMNS: &str = "id, title, brief, background, goal, found, conversat
   priority, assignee_name, requester_name, scope, labels, approvals, close_record, merged_into, raised_by, \
   account, lease_id, created_at, changed_at, ended_at, hold_reason, hold_caller_name, hold_at, hold_waits, \
   notices_off_reason, notices_off_caller_name, notices_off_at, \
-  (SELECT COUNT(*) FROM reviews WHERE reviews.item_id = items.id AND reviews.kind = 'rejection') AS rejections";
+  (SELECT COUNT(*) FROM reviews WHERE reviews.item_id = items.id AND reviews.kind = 'rejection') AS rejections, \
+  (SELECT room_id FROM scope_rooms WHERE scope_rooms.scope = items.scope) AS room_id";
 
 /// An approval as the store holds it. One held with no kind, such as one imported, reads as an approval of no
 /// caller (docs/api.md, "Approvals").
@@ -103,6 +104,7 @@ fn item_from(row: &SqliteRow) -> Result<Item, Refusal> {
     assignee_name: row.try_get("assignee_name")?,
     requester_name: row.try_get("requester_name")?,
     scope: row.try_get("scope")?,
+    room_id: row.try_get("room_id")?,
     labels: from_json(row.try_get::<&str, _>("labels")?)?,
     approvals: approvals_from(row.try_get::<&str, _>("approvals")?)?,
     close_record: from_json(row.try_get::<&str, _>("close_record")?)?,

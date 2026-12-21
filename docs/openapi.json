@@ -666,6 +666,15 @@
               "null"
             ]
           },
+          "roomId": {
+            "default": null,
+            "description": "The id bound to the item's scope, read and never written with the item; null where none is bound\n(docs/api.md, \"Scopes\").",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "runningWork": {
             "anyOf": [
               {
@@ -705,6 +714,7 @@
           "assigneeName",
           "requesterName",
           "scope",
+          "roomId",
           "labels",
           "approvals",
           "rejections",

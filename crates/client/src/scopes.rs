@@ -45,3 +45,11 @@ pub struct ScopeDeletion {
   #[serde(skip_serializing_if = "Option::is_none")]
   pub dry_run: Option<bool>,
 }
+
+/// The room a scope is bound to; null takes the binding off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ScopeRoom {
+  #[serde(deserialize_with = "Option::deserialize")]
+  pub room_id: Option<i64>,
+}

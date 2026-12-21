@@ -91,7 +91,7 @@ pub use reviews::{NewReview, Review, ReviewKind, ReviewQuery};
 pub use rewrites::{ConversationEntry, ConversationPiece, ItemRewrite, Rewrite};
 pub use routes::{Method, Route, routes};
 pub use running_work::RunningWork;
-pub use scopes::{ScopeCounts, ScopeDeletion, ScopeHolding};
+pub use scopes::{ScopeCounts, ScopeDeletion, ScopeHolding, ScopeRoom};
 pub use signature::{SIGNATURE_HEADER, SUBSCRIPTION_HEADER, signature, signed_by};
 pub use subscriptions::{
   NewSubscription, Subscription, SubscriptionChange, SubscriptionQuery, SubscriptionState,

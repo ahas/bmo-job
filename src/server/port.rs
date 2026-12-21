@@ -120,10 +120,7 @@ pub(super) async fn move_room(
   if asked.from_room_id == asked.to_room_id {
     return Err(Refusal::bad_request("The fromRoomId and the toRoomId are the same room.").into());
   }
-  let moved = app
-    .store
-    .move_scope(&asked.from_room_id.to_string(), &asked.to_room_id.to_string())
-    .await?;
+  let moved = app.store.move_room(asked.from_room_id, asked.to_room_id).await?;
   Ok(Json(RoomMoved { moved }).into_response())
 }
 

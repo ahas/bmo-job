@@ -789,6 +789,13 @@ export interface components {
             rejections: number;
             requesterName: string | null;
             /**
+             * Format: int64
+             * @description The id bound to the item's scope, read and never written with the item; null where none is bound
+             *     (docs/api.md, "Scopes").
+             * @default null
+             */
+            roomId: number | null;
+            /**
              * @description On a change of an item that stood leased, what the change does to the work its lease stands for:
              *     `run-to-end`, the work going on to its end and the change holding from the next lease. Absent on every
              *     other answer and read.

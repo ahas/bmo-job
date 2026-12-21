@@ -127,6 +127,7 @@ asked for it and who is to take it, the caller's scope and labels, its approvals
 | `assigneeName` | Who alone may lease it, or null for anyone |
 | `requesterName` | Who asked for it, or null |
 | `scope`, `labels` | The caller's opaque scope, or null, and its metadata |
+| `roomId` | The room its scope is bound to, or null (Scopes); read with the item and never written with it |
 | `approvals` | Each approval given, `kind`, `callerName`, `account` where it was a person's, and `at`, oldest first (below) |
 | `rejections` | How many times its work was sent back: the `rejection` entries of its review (Reviews), read and never written |
 | `closeRecord` | Where its closes stand, one entry per repository its work was closed in, in the order the change goes live (below); `[]` while nothing of it is merged or permitted |
@@ -865,6 +866,11 @@ work orders, tasks and standing leases, the questions under it with their replie
 |---|---|
 | `GET /scopes/{scope}` | `scope`, `counts` (`items`, `notes`, `reports`, `reviews`, `workOrders`, `tasks`, `leases`, `questions`, `replies`, `subscriptions`) and `state` null. Nothing held is answered 404 `not-found` |
 | `DELETE /scopes/{scope}` | Lets all of it go, each member told as its `deleted` event, and answers the counts with `state` `deleted`; with `dryRun=true` it lets nothing go and answers them with `state` `preview` |
+| `PUT /scopes/{scope}/room` | Binds the scope to the room `{"roomId": <number>}` names, or takes the binding off where it is null. Answers 204. It is a route of rooms, like the port's, and stands outside the OpenAPI document |
+
+A scope's room is answered as `roomId` on every item under the scope, items raised before or after it was bound
+alike. Binding takes no lease and tells no event. The binding is no member of the scope: it is not counted, and
+letting the scope go leaves it.
 
 ## The bmo-receiver port
 
@@ -884,7 +890,8 @@ its `scope`. Every route takes a bearer as the others do.
 | `POST /queue/moved` | Puts a `queue.moved` event into the stream, its data `detail?` where one is given. Answers 204 |
 
 - **A room moved** has the `scope` of its items, questions and subscriptions, ended ones among them, rewritten from
-  the old room's number to the new one's where it is exactly that number, all in one transaction.
+  the old room's number to the new one's where it is exactly that number, and every scope bound to the old room
+  (Scopes) bound to the new one, all in one transaction. The bindings are not among the answer's counts.
   - Nothing else is rewritten. `requesterName`, labels and free text may hold the same number as a person's, and
     an event stays narrowed by the scope it was told under.
   - `messages` says how the room's message numbers changed. The service keeps no message's number, so it reads the

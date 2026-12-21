@@ -22,7 +22,7 @@ use crate::queues::{NewHold, Queue, QueueChange, QueueQuery};
 use crate::reports::{NewReport, Report};
 use crate::reviews::{NewReview, Review, ReviewQuery};
 use crate::rewrites::{ItemRewrite, Rewrite};
-use crate::scopes::{ScopeDeletion, ScopeHolding};
+use crate::scopes::{ScopeDeletion, ScopeHolding, ScopeRoom};
 use crate::subscriptions::{NewSubscription, Subscription, SubscriptionChange, SubscriptionQuery};
 
 /// How often a quiet connection to the service is probed, so a service gone is told from one still answering.
@@ -466,6 +466,13 @@ impl JobClient {
   /// What the service holds under a scope.
   pub async fn scope(&self, scope: &str) -> Result<ScopeHolding, ClientFailure> {
     self.answer(self.get(&["scopes", scope])).await
+  }
+
+  /// Binds a scope to a room, or takes its binding off.
+  pub async fn set_scope_room(&self, scope: &str, room: &ScopeRoom) -> Result<(), ClientFailure> {
+    self
+      .nothing(self.request(reqwest::Method::PUT, &["scopes", scope, "room"]).json(room))
+      .await
   }
 
   /// Lets go of everything held under a scope, or previews it.

@@ -19,6 +19,7 @@ const item: Item = {
   assigneeName: null,
   requesterName: null,
   scope: null,
+  roomId: null,
   labels: {},
   approvals: [{ kind: "approval", callerName: "tester", account: 41, at: 1 }],
   rejections: 0,

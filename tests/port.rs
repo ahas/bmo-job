@@ -180,6 +180,7 @@ async fn a_rooms_move_rewrites_the_scope_alone_once_and_is_put_back_by_its_inver
   let item = client.item(named.id).await.expect("read");
   let expected = Item {
     scope: Some("-9".into()),
+    room_id: None,
     ..named.clone()
   };
   assert_eq!(item, expected, "the scope alone moved, its requester and times as they were");

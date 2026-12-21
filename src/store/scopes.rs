@@ -130,19 +130,41 @@ impl Store {
     })
   }
 
-  /// Moves everything under the scope `from` to the scope `to`, and answers the rows changed by table.
-  pub async fn move_scope(&self, from: &str, to: &str) -> Result<BTreeMap<&'static str, u64>, Refusal> {
+  /// Binds the scope to the room, or takes its binding off.
+  pub async fn set_scope_room(&self, scope: &str, room_id: Option<i64>) -> Result<(), Refusal> {
+    let mut tx = self.begin().await?;
+    let write = match room_id {
+      Some(room_id) => sqlx::query(
+        "INSERT INTO scope_rooms (scope, room_id) VALUES ($1, $2) \
+         ON CONFLICT (scope) DO UPDATE SET room_id = excluded.room_id",
+      )
+      .bind(scope)
+      .bind(room_id),
+      None => sqlx::query("DELETE FROM scope_rooms WHERE scope = $1").bind(scope),
+    };
+    write.execute(&mut *tx).await?;
+    self.commit(tx).await
+  }
+
+  /// Moves everything filed for the room `from` to the room `to`: the members whose scope is its number, and the
+  /// scopes bound to it. Answers the members' rows changed by table.
+  pub async fn move_room(&self, from: i64, to: i64) -> Result<BTreeMap<&'static str, u64>, Refusal> {
     let mut tx = self.begin().await?;
     let mut moved = BTreeMap::new();
     for table in SCOPED_TABLES {
       let rows = sqlx::query(&format!("UPDATE {table} SET scope = $1 WHERE scope = $2"))
-        .bind(to)
-        .bind(from)
+        .bind(to.to_string())
+        .bind(from.to_string())
         .execute(&mut *tx)
         .await?
         .rows_affected();
       moved.insert(table, rows);
     }
+    sqlx::query("UPDATE scope_rooms SET room_id = $1 WHERE room_id = $2")
+      .bind(to)
+      .bind(from)
+      .execute(&mut *tx)
+      .await?;
     self.commit(tx).await?;
     Ok(moved)
   }

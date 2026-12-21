@@ -2,7 +2,7 @@
 
 The service keeps everything it holds in one SQLite database, the one `[database] url` names (docs/settings.md).
 The schema starts at the 1.0.0 baseline, version 9, and each step since raises its version by one; the
-current version is 22. The database's own user version records the version it holds. The first time the
+current version is 23. The database's own user version records the version it holds. The first time the
 service opens a database with no tables it makes every table of the baseline and takes every step after it.
 A database at the baseline or a step past it takes the steps it lacks when the service opens it, each adding
 what it adds and keeping every row; an install from before 1.0.0 at its last release holds the baseline
@@ -24,6 +24,7 @@ before 1.0.0 brings it up first. One of a later version than the current is refu
 | 20 | An item's `found`, what was found of its work before it was raised, and the found a rewrite supersedes, kept on its `rewrites` row. An item standing then has found nothing, and every row standing then holds an empty found |
 | 21 | Every item's `priority` negated, so that a lower priority comes first and a priority may be negative, and the queue's index (`items_by_queue`) ordered by `priority` from the lowest |
 | 22 | Every item standing with no account waits in `owners_unwritten`, so the platform's owner relation is written for it |
+| 23 | The `scope_rooms` table, the room each scope is bound to, empty as it is made |
 
 ## The rules of every table
 
@@ -55,4 +56,5 @@ before 1.0.0 brings it up first. One of a later version than the current is refu
 | `subscriptions` | A subscription, standing or ended: what it matches, where it posts and its secret, its state, span, failures, and the events it starts after and has handed over |
 | `owners_unwritten` | An item that holds an account whose owner relation the service has still to write to the account service, an item raised in standalone mode among them; the row goes once the relation is written, or once its item is gone |
 | `label_values` | The values one label key may take, keyed by the key, and when the list last changed |
+| `scope_rooms` | The room a scope is bound to, keyed by the scope |
 | `events` | An event told, with the queue, scope and item it is narrowed by, kept for the window |

@@ -8,12 +8,13 @@ use axum::Router;
 use axum::extract::{DefaultBodyLimit, Extension, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use axum::routing::{delete, get, patch, post};
+use axum::routing::{delete, get, patch, post, put};
 use bmo_job_client::{
   ClosesMove, Health, ItemChange, ItemsRelabel, ItemsRelabeled, LabelValuesBody, LabelValuesQuery,
   LeaseAsk, LeaseQuery, LeaseRenewal, LeaseWait, NewEvent, NewHold, NewItem, NewNote, NewQuestion,
   NewReply, NewReport, NewReview, NewSubscription, Page, PageQuery, QuestionChange, QuestionQuery,
-  QueueChange, QueueQuery, ReviewQuery, ScopeDeletion, SubscriptionChange, SubscriptionQuery, WaitQuery,
+  QueueChange, QueueQuery, ReviewQuery, ScopeDeletion, ScopeRoom, SubscriptionChange, SubscriptionQuery,
+  WaitQuery,
 };
 use serde::Serialize;
 use tokio::time::Instant;
@@ -93,6 +94,7 @@ pub(super) fn routes() -> Router<App> {
       get(subscription).patch(change_subscription).delete(unsubscribe),
     )
     .route("/scopes/{scope}", get(scope).delete(delete_scope))
+    .route("/scopes/{scope}/room", put(set_scope_room))
 }
 
 /// Reads until the page holds something or the wait runs out, woken by each change the store commits.
@@ -591,6 +593,15 @@ async fn unsubscribe(State(app): State<App>, InPath(subscription_id): InPath<i64
 
 async fn scope(State(app): State<App>, InPath(scope): InPath<String>) -> Answer {
   ok(app.store.scope(&scope).await?)
+}
+
+async fn set_scope_room(
+  State(app): State<App>,
+  InPath(scope): InPath<String>,
+  InBody(room): InBody<ScopeRoom>,
+) -> Answer {
+  app.store.set_scope_room(&scope, room.room_id).await?;
+  none()
 }
 
 async fn delete_scope(

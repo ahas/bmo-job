@@ -4,7 +4,7 @@ use crate::support;
 
 use bmo_job_client::{
   EventQuery, LeaseAsk, LeaseWait, NewItem, NewNote, NewQuestion, NewSubscription, ScopeCounts,
-  ScopeDeletion,
+  ScopeDeletion, ScopeRoom,
 };
 
 use support::Service;
@@ -119,4 +119,39 @@ async fn a_scope_is_counted_previewed_and_let_go() {
     .map(|event| event.kind)
     .collect();
   assert_eq!(kinds, ["question.deleted", "lease.deleted", "item.deleted", "subscription.deleted"]);
+}
+
+#[tokio::test]
+async fn a_scopes_room_is_answered_on_its_items_and_follows_a_room_move() {
+  let service = Service::start().await;
+  let client = service.client();
+  let item = client
+    .create_item(&NewItem {
+      title: "scoped".into(),
+      goal: "the scoped work".into(),
+      queue_name: "build".into(),
+      scope: Some("project:7".into()),
+      ..NewItem::default()
+    })
+    .await
+    .expect("raised");
+  let other = service.open_item("build", "unbound").await;
+  let room = |room_id| ScopeRoom { room_id };
+
+  client.set_scope_room("project:7", &room(Some(-1001))).await.expect("bound");
+  assert_eq!(client.item(item.id).await.expect("read").room_id, Some(-1001));
+  assert_eq!(client.item(other.id).await.expect("read").room_id, None);
+
+  let moved = service
+    .raw(reqwest::Method::POST, "/room-moves")
+    .json(&serde_json::json!({ "fromRoomId": -1001, "toRoomId": -1002, "messages": [] }))
+    .send()
+    .await
+    .expect("the service answers");
+  let moved: serde_json::Value = moved.json().await.expect("the counts");
+  assert_eq!(moved["moved"], serde_json::json!({ "items": 0, "questions": 0, "subscriptions": 0 }));
+  assert_eq!(client.item(item.id).await.expect("read").room_id, Some(-1002));
+
+  client.set_scope_room("project:7", &room(None)).await.expect("taken off");
+  assert_eq!(client.item(item.id).await.expect("read").room_id, None);
 }

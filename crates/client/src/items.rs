@@ -241,6 +241,10 @@ pub struct Item {
   pub assignee_name: Option<String>,
   pub requester_name: Option<String>,
   pub scope: Option<String>,
+  /// The id bound to the item's scope, read and never written with the item; null where none is bound
+  /// (docs/api.md, "Scopes").
+  #[serde(default)]
+  pub room_id: Option<i64>,
   /// The caller's own metadata.
   pub labels: Labels,
   pub approvals: Vec<Approval>,
