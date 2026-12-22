@@ -5,7 +5,7 @@ use crate::support;
 
 use std::collections::BTreeMap;
 
-use bmo_job::job_close::{Standing, waiting_commit, waiting_commits, write_standing};
+use bmo_job::job_close::{Standing, waiting_commit, waiting_commits, write_standings};
 use bmo_job::todo_cli::{AddArgs, StopHereArgs, TodoArgs, add, close, stop_here};
 use bmo_job_client::{
   Close, ClosePhase, ItemChange, ItemQuery, ItemState, LeaseAsk, LeaseWait, NewItem, NewReview, PageQuery,
@@ -128,7 +128,7 @@ async fn each_repository_s_close_is_written_on_the_item_and_a_closing_names_ever
   // A hand close, made by the caller that examines the work: it permits itself, so the record moves at once.
   let hand = service.supervisor();
 
-  write_standing(&hand, item.id, "web", &Standing::Testing).await.unwrap();
+  write_standings(&hand, item.id, &[("web".to_owned(), Standing::Testing)]).await.unwrap();
 
   let testing = client.item(item.id).await.unwrap();
 
@@ -140,10 +140,10 @@ async fn each_repository_s_close_is_written_on_the_item_and_a_closing_names_ever
   );
   assert_eq!(waiting_commit(&testing), None);
 
-  write_standing(&hand, item.id, "web", &Standing::WaitingBatch("0123abcd".to_owned()))
+  write_standings(&hand, item.id, &[("web".to_owned(), Standing::WaitingBatch("0123abcd".to_owned()))])
     .await
     .unwrap();
-  write_standing(&hand, item.id, "drive", &Standing::WaitingBatch("4567ef01".to_owned()))
+  write_standings(&hand, item.id, &[("drive".to_owned(), Standing::WaitingBatch("4567ef01".to_owned()))])
     .await
     .unwrap();
 
@@ -189,8 +189,8 @@ async fn each_repository_s_close_is_written_on_the_item_and_a_closing_names_ever
   assert_eq!(kept.state, ItemState::Leased, "it is done once its commits are live");
   assert_eq!(client.reports(item.id, &PageQuery::default()).await.unwrap().items.len(), 1);
 
-  write_standing(&hand, item.id, "drive", &Standing::Off).await.unwrap();
-  write_standing(&hand, item.id, "web", &Standing::Off).await.unwrap();
+  write_standings(&hand, item.id, &[("drive".to_owned(), Standing::Off)]).await.unwrap();
+  write_standings(&hand, item.id, &[("web".to_owned(), Standing::Off)]).await.unwrap();
 
   let off = client.item(item.id).await.unwrap();
 

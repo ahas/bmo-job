@@ -114,19 +114,9 @@ impl Running {
 /// Runs `command`, `what` as the close names it, to its end in a process group of its own, its output written on
 /// as it comes. Once neither its output nor the file it is handed in `HEARD_VARIABLE` has moved for the silence
 /// limit, every process under it is ended and the step is `Hung`. Every `standing_every`, `say` is handed one
-/// line saying where it stands. A step `running` has been told to stop on is not started, and fails.
-pub fn run_step(
-  command: Command,
-  what: &str,
-  clocks: &Clocks,
-  running: &Running,
-  say: &dyn Fn(&str),
-) -> Result<(), StepEnd> {
-  run_step_kept(command, what, clocks, running, say).0
-}
-
-/// Runs a step as `run_step` does, and answers besides how it ended its last whole lines, oldest first, so a
-/// caller reads what a step that did not pass said of itself.
+/// line saying where it stands. A step `running` has been told to stop on is not started, and fails. Beside how
+/// it ended it answers its last whole lines, oldest first, so a caller reads what a step that did not pass said of
+/// itself.
 pub fn run_step_kept(
   mut command: Command,
   what: &str,

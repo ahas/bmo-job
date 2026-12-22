@@ -47,26 +47,9 @@ pub struct Session {
   pub capabilities: BTreeSet<String>,
   #[serde(default)]
   pub variables: BTreeMap<String, String>,
-  /// The resources the session may act on, as its issuer wrote them.
-  #[serde(default)]
-  pub grants: Vec<Granted>,
   /// The account the session acts for, as its issuer wrote it; none for the deployment's own callers.
   #[serde(default)]
   pub owner_account: Option<String>,
-}
-
-/// One resource a session may act on, as the record names it.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
-pub struct Granted {
-  #[serde(default)]
-  pub resource: String,
-}
-
-impl Session {
-  /// Whether the record's grants hold the resource, compared whole.
-  pub fn holds_grant(&self, resource: &str) -> bool {
-    self.grants.iter().any(|granted| granted.resource == resource)
-  }
 }
 
 /// One call handed by the host.
@@ -414,7 +397,6 @@ pub fn receiver_service(session: &Session) -> Result<Service, String> {
   let token = std::env::var("RECEIVER_TOKEN")
     .ok()
     .filter(|token| !token.is_empty())
-    .or_else(|| variable("RECEIVER_TOKEN", &file))
     .or_else(|| variable("RECEIVER_TOKEN", &file));
 
   Service::keyed(url, credential::identity_key(&root, HOST_NAMESPACE), token)
@@ -682,14 +664,4 @@ pub fn result_failed(result: &Value) -> bool {
 /// The value a tool result carries structured, where it carries one.
 pub fn result_structured(result: &Value) -> Option<Value> {
   result.get("structuredContent").cloned().filter(|value| !value.is_null())
-}
-
-/// One line's words, cut to `most` characters with an ellipsis.
-pub fn shortened(text: &str, most: usize) -> String {
-  let text = text.trim();
-
-  match text.char_indices().nth(most) {
-    Some((at, _)) => format!("{}…", &text[..at]),
-    None => text.to_owned(),
-  }
 }

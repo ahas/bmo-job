@@ -165,12 +165,6 @@ pub fn entry_of<'a>(record: &'a [Close], repository: &str) -> Option<&'a Close> 
     .find(|entry| entry.repository.as_deref().is_some_and(|named| same_repository(named, repository)))
 }
 
-/// The commit the review permitted `repository` to merge: the commit its entry carries, which is the one the
-/// examination passed and, once the close merged it after a clean rebase, the one that stands on main.
-pub fn permitted<'a>(record: &'a [Close], repository: &str) -> Option<&'a str> {
-  entry_of(record, repository).and_then(|entry| entry.commit.as_deref())
-}
-
 /// The commits an item waits on to be deployed: each repository whose close left its commit waiting on main, with
 /// that commit, by repository name.
 pub fn waiting_commits(record: &[Close]) -> BTreeMap<String, String> {
@@ -327,17 +321,6 @@ pub enum Standing {
 /// A repository with where its close stands.
 pub type Stands = (String, Standing);
 
-/// Where the close of `repository` stands written on its item, as one move of its record; nothing is written
-/// where the record already says it.
-pub async fn write_standing(
-  client: &JobClient,
-  item: i64,
-  repository: &str,
-  standing: &Standing,
-) -> Result<(), ClientFailure> {
-  write_standings(client, item, &[(repository.to_owned(), standing.clone())]).await
-}
-
 /// Where the closes of several repositories stand written on their item at once, as one move of its record: the
 /// service judges every repository's move against where it stands, and a record the moves leave as it was writes
 /// nothing. A move the service refuses is a refusal, not a wait: the record moved under the close.
@@ -353,23 +336,10 @@ pub async fn write_standings(
   client.move_closes(item, &asked).await.map(drop)
 }
 
-/// Where the close stands written on its item, written again while the service gives no answer, since a
-/// restart is no answer (docs/cli.md, 「`bmo-job job close`」), until it lands, `within` has passed or `stop`
-/// ends. A request unanswered for `ANSWER_WITHIN` is no answer. A refusal, the clock and a stop come back as the
-/// one line the close says before it goes on.
-pub async fn keep_standing(
-  client: &JobClient,
-  item: i64,
-  repository: &str,
-  standing: &Standing,
-  within: Duration,
-  stop: impl Future<Output = ()>,
-) -> Result<(), String> {
-  keep_standings(client, item, &[(repository.to_owned(), standing.clone())], within, stop).await
-}
-
-/// Where the closes of several repositories stand written on their item at once, kept as `keep_standing` keeps
-/// one.
+/// Where the closes of several repositories stand written on their item at once, written again while the service
+/// gives no answer, since a restart is no answer (docs/cli.md, 「`bmo-job job close`」), until it lands, `within`
+/// has passed or `stop` ends. A request unanswered for `ANSWER_WITHIN` is no answer. A refusal, the clock and a
+/// stop come back as the one line the close says before it goes on.
 pub async fn keep_standings(
   client: &JobClient,
   item: i64,
@@ -1492,13 +1462,11 @@ fn landing_ref(root: &Path) -> Option<String> {
   let remote = remote_branch(root);
 
   if let Some(branch) = current.as_deref() {
-    for key in ["bmo-main", "bmo-from"] {
-      if let Ok(from) = git(root, &["config", "--get", &format!("branch.{branch}.{key}")])
-        && !from.is_empty()
-        && resolves(root, &from)
-      {
-        return Some(from);
-      }
+    if let Ok(from) = git(root, &["config", "--get", &format!("branch.{branch}.bmo-main")])
+      && !from.is_empty()
+      && resolves(root, &from)
+    {
+      return Some(from);
     }
 
     if branch != "main" && branch != "master" {

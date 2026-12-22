@@ -12,10 +12,10 @@ use std::time::{Duration, Instant, SystemTime};
 
 use crate::support;
 
-use bmo_job::close_watch::{RealTime, Running, StepEnd, StepTime, output_within, run_step};
+use bmo_job::close_watch::{RealTime, Running, StepEnd, StepTime, output_within, run_step_kept};
 use bmo_job::job_close::{
   Clocks, Closing, JobCloseArgs, SILENCE, SILENCE_MARGIN, SWEEP_UNAVAILABLE, Standing, Steps, close,
-  commits_refusal, deployed_commit_of, entry_of, keep_standing, local_log, moves_of, permission_refusal,
+  commits_refusal, deployed_commit_of, entry_of, keep_standings, local_log, moves_of, permission_refusal,
   repository_of, silence_for,
 };
 
@@ -1453,7 +1453,7 @@ fn a_stop_ends_the_step_running_with_everything_under_it() {
   let mut command = Command::new(&testbed);
   command.arg("check");
 
-  let step = std::thread::spawn(move || run_step(command, "the static check", &quick(), &held, &|_| {}));
+  let step = std::thread::spawn(move || run_step_kept(command, "the static check", &quick(), &held, &|_| {}).0);
 
   assert!(soon(|| started.pids().len() == 3), "the stand-in started what it starts");
 
@@ -1480,7 +1480,7 @@ fn a_stop_before_a_step_starts_keeps_it_from_starting() {
 
   assert_eq!(running.take_down(&quick()), Vec::<String>::new(), "no step was running");
   assert_eq!(
-    run_step(command, "the static check", &quick(), &running, &|_| {}),
+    run_step_kept(command, "the static check", &quick(), &running, &|_| {}).0,
     Err(StepEnd::Failed(
       "the static check could not be started: the close was told to stop".to_owned()
     ))
@@ -1511,11 +1511,10 @@ async fn a_standing_the_service_never_answers_is_given_up_once_its_clock_has_pas
   });
   let client = bmo_job_client::JobClient::new(&format!("http://{address}"), "token").expect("a client");
 
-  let written = keep_standing(
+  let written = keep_standings(
     &client,
     7,
-    "web",
-    &Standing::Testing,
+    &[("web".to_owned(), Standing::Testing)],
     Duration::from_millis(300),
     std::future::pending(),
   )
