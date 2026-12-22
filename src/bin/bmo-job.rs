@@ -64,49 +64,6 @@ enum Verb {
     #[arg(long, value_name = "tools", env = "BMO_JOB_MCP_WITHOUT", value_delimiter = ',')]
     without: Vec<String>,
   },
-  /// The item's verbs before they were the job's: each form is refused, naming the `job` verb that takes it.
-  #[command(args_conflicts_with_subcommands = true, hide = true)]
-  Todo {
-    #[command(subcommand)]
-    verb: Option<Box<TodoVerb>>,
-    /// The item the run finished, by its number, with or without a leading `#`.
-    #[arg(long, value_name = "item", conflicts_with_all = ["stop_here", "add"])]
-    done: Option<String>,
-    /// The item the run stops short on: its account left on it.
-    #[arg(long = "stop-here", value_name = "item", conflicts_with_all = ["add"])]
-    stop_here: Option<String>,
-    /// Raises a new row out of the run's own work.
-    #[arg(long)]
-    add: bool,
-    /// The account of the work: on a closing the final report, on a stop the held one.
-    #[arg(long, value_name = "text", allow_hyphen_values = true)]
-    report: Option<String>,
-    /// What the job's hands could not reach, kept as a held report.
-    #[arg(long, value_name = "text", allow_hyphen_values = true)]
-    unfinished: Option<String>,
-    /// The new row's title.
-    #[arg(long, value_name = "words", allow_hyphen_values = true)]
-    title: Option<String>,
-    /// What the new row is to reach: its own goal. `--judgement` is the same field.
-    #[arg(long, alias = "judgement", value_name = "words", allow_hyphen_values = true)]
-    goal: Option<String>,
-    /// What stands around the new row's work: its background, where the goal alone does not carry it.
-    #[arg(long, value_name = "words", allow_hyphen_values = true)]
-    background: Option<String>,
-    /// The strands of notes the new row takes up, as `<id>:<strand>[,<id>:<strand>]`.
-    #[arg(long = "from-todo", value_name = "strands")]
-    from_todo: Option<String>,
-    /// The item the new row was raised from.
-    #[arg(long = "raised-by", value_name = "item")]
-    raised_by: Option<String>,
-    /// A repository the new row's work is in, given again or joined with commas for each; the first is its
-    /// assignee, and two or more its label `repositories`. The raising item's where left out.
-    #[arg(long = "repository", value_name = "name", value_delimiter = ',')]
-    repositories: Vec<String>,
-    /// Who writes it; the run's agent where left out.
-    #[arg(long, value_name = "name")]
-    by: Option<String>,
-  },
   /// The queues and their holds read, a queue paused or opened, and one hold added or released.
   Queue {
     #[command(subcommand)]
@@ -131,33 +88,6 @@ enum Verb {
     /// The file holding the account service's token; `env/web.token` under the data root where left out.
     #[arg(long, value_name = "file")]
     token_file: Option<PathBuf>,
-  },
-}
-
-#[derive(Subcommand)]
-enum TodoVerb {
-  /// Sets and takes off labels on items, a merge: the items by their numbers, or every waiting one carrying a label.
-  Set {
-    /// The items, by their numbers, with or without a leading `#`.
-    #[arg(value_name = "item", conflicts_with = "waiting")]
-    items: Vec<String>,
-    /// Every waiting item (draft, open or held) carrying this label, `key` or `key=value`.
-    #[arg(long, value_name = "label")]
-    waiting: Option<String>,
-    /// A label set, `<key>=<value>`; may be given several times.
-    #[arg(long = "label", value_name = "key=value", allow_hyphen_values = true)]
-    labels: Vec<String>,
-    /// A label key taken off; may be given several times.
-    #[arg(long = "unset", value_name = "key")]
-    unset: Vec<String>,
-    /// One item's state, place, words or notices, the operator's change.
-    #[command(flatten)]
-    change: Box<bmo_job::operate_cli::ItemFlags>,
-  },
-  /// One note of an item.
-  Note {
-    #[command(subcommand)]
-    verb: bmo_job::operate_cli::NoteVerb,
   },
 }
 
@@ -309,11 +239,6 @@ enum JobVerb {
     #[arg(long, value_name = "question", num_args = 0..=1)]
     show: Option<Option<String>>,
   },
-}
-
-// What a todo form is answered with: the `job` verb that takes it, with the same words after it.
-fn moved(form: &str, verb: &str) -> String {
-  format!("todo takes no {form}: an item's verbs are bmo job's, so run {verb} with the same words")
 }
 
 // A number as a shell names it, with or without a leading `#`.
@@ -1014,7 +939,6 @@ async fn main() -> ExitCode {
     Verb::Nouns => {
       println!("job");
       println!("job ask\thome");
-      println!("todo");
       println!("queue");
       println!("lease");
 
@@ -1150,39 +1074,8 @@ async fn main() -> ExitCode {
         job_ask(item, question, options, recommend, why, talking).await
       }
     },
-    Verb::Todo {
-      verb: Some(verb), ..
-    } => ended(Err(match *verb {
-      TodoVerb::Set { .. } => moved("set", "bmo job set"),
-      TodoVerb::Note { .. } => moved("note", "bmo job note"),
-    })),
     Verb::Queue { verb } => bmo_job::operate_cli::queue(verb, writer).await,
     Verb::Lease { verb } => bmo_job::operate_cli::lease(verb).await,
-    Verb::Todo {
-      verb: None,
-      done,
-      stop_here,
-      add,
-      ..
-    } => ended(Err(if add {
-      moved("--add", "bmo job add")
-    } else if let Some(said) = stop_here {
-      moved("--stop-here", &format!("bmo job stop-here {said}"))
-    } else if let Some(said) = done {
-      if todo_cli::in_job() {
-        format!(
-          "a job does not close item {said} with todo --done: run bmo job done in this job's shell once nothing of \
-           its work is left but the close, the deployment and checks on the live system, and say what is \
-           unfinished in your report, which your supervisor reads"
-        )
-      } else {
-        moved("--done", &format!("bmo job account {said}"))
-      }
-    } else {
-      "todo takes nothing: an item's verbs are bmo job's — job add, job set, job note, job account, job \
-       stop-here, and in a job's shell job done"
-        .to_owned()
-    })),
     Verb::Serve => ended(match Settings::load(&Settings::place()) {
       Ok(settings) => match data_root() {
         Ok(data_root) => bmo_job::serve(settings, PlatformMode::read(&data_root), &data_root).await,

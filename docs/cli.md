@@ -4,7 +4,7 @@ The binary `bmo-job` carries these commands.
 
 | Command | Does |
 |---|---|
-| `bmo-job nouns` | Every noun this unit carries (`job`, `job ask`, `todo`, `queue` and `lease`), one a line, `job ask` marked `home` after a tab, which `bmo` reads to find the commands it hands this unit |
+| `bmo-job nouns` | Every noun this unit carries (`job`, `job ask`, `queue` and `lease`), one a line, `job ask` marked `home` after a tab, which `bmo` reads to find the commands it hands this unit |
 | `bmo-job serve` | Serves the API by the settings file (docs/settings.md), judging as the platform mode the data root's `env/platform-mode` names (docs/api.md, "Access"), until it is told to stop by an interrupt or a termination signal; every open event stream ends then, so the stop is not held. Once it listens it prints one line, `bmo-job: listening on <address>:<port>`, naming the port it took |
 | `bmo-job mcp --service <url>` | Serves the harness plugin's MCP server on standard input and output, reaching the service at the address (docs/api.md, "The harness plugin") |
 | `bmo-job job close` | Checks what the job changed, merges its commits onto the remote's main and leaves the item waiting for its repository's batch deployment (「`bmo-job job close`」) |
@@ -15,7 +15,6 @@ The binary `bmo-job` carries these commands.
 | `bmo-job job add` | Raises a new row out of a run's own work (「The item's verbs」) |
 | `bmo-job job set` | Sets labels on one item or many; and, from a person's shell, changes one item's state, place, words or notices (「The item's verbs」, 「Operating the queue」) |
 | `bmo-job job note` | From a person's shell: takes a note of an item back (「Operating the queue」) |
-| `bmo-job todo` | Refused in every form, naming the `job` verb that takes it (「The item's verbs」) |
 | `bmo-job queue` | Reads the queues and their holds; from a person's shell, pauses or opens a queue and adds or releases one hold (「Operating the queue」) |
 | `bmo-job lease` | Reads the leases standing; from a person's shell, breaks one (「Operating the queue」) |
 | `bmo-job openapi` | Prints the OpenAPI document, the one committed as `docs/openapi.json` |
@@ -540,9 +539,6 @@ service's own routes. The worker's run already names the job service in `BMO_JOB
 - **Each answer is printed as JSON,** one a line. The verb reads no database of its own.
 - **A run never moves its own item's state.** Whether the item is done, held or open again is decided by whoever
   ordered the work, through the service's routes; the verb leaves the run's words on the item and nothing else.
-- **`bmo-job todo` is refused in every form,** before anything is written, naming the `job` verb that takes it with
-  the same words: `--done` the `job account`, or from a job's run `bmo job done`; `--add` the `job add`; `set` the
-  `job set`; `note` the `job note`; and `--stop-here` the `job stop-here`.
 
 ## Operating the queue
 

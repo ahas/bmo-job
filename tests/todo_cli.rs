@@ -1,4 +1,4 @@
-//! `bmo-job todo` from a shell (docs/cli.md): a run leaves its account and what it could not reach on its item,
+//! The item's verbs from a shell (docs/cli.md): a run leaves its account and what it could not reach on its item,
 //! and a step for a later stage of it, through the service's own routes; it moves none of its item's state.
 
 use crate::support;
@@ -223,7 +223,7 @@ fn the_unit_declares_every_noun_bmo_finds_it_by() {
   let output = std::process::Command::new(env!("CARGO_BIN_EXE_bmo-job")).arg("nouns").output().unwrap();
 
   assert!(output.status.success());
-  assert_eq!(String::from_utf8_lossy(&output.stdout), "job\njob ask\thome\ntodo\nqueue\nlease\n");
+  assert_eq!(String::from_utf8_lossy(&output.stdout), "job\njob ask\thome\nqueue\nlease\n");
 }
 
 #[tokio::test]
@@ -340,8 +340,8 @@ async fn run(service: &Service, in_job: bool, args: &[&str]) -> std::process::Ou
 }
 
 // A run stopping short leaves its account with `job stop-here`, a person's shell leaves a finished item's account
-// with `job account`, and a job closing its item is pointed at `bmo job done`; every form of `todo` answers with the
-// `job` verb that takes it and writes nothing (docs/cli.md, 「`bmo-job job stop-here`」, 「The item's verbs」).
+// with `job account`, and a job closing its item is pointed at `bmo job done` (docs/cli.md,
+// 「`bmo-job job stop-here`」, 「The item's verbs」).
 #[tokio::test]
 async fn the_verbs_a_run_ends_with_answer_where_they_stand() {
   let service = Service::start_unattended(&["lane=todo"]).await;
@@ -353,35 +353,10 @@ async fn the_verbs_a_run_ends_with_answer_where_they_stand() {
 
   assert!(stopped.status.success(), "{}", String::from_utf8_lossy(&stopped.stderr));
 
-  let refused = run(&service, true, &["todo", "--stop-here", &id, "--report", "Half is done."]).await;
+  let refused = run(&service, true, &["job", "account", &id, "--report", "All done."]).await;
   let said = String::from_utf8_lossy(&refused.stderr);
 
-  assert!(!refused.status.success() && said.contains("bmo job stop-here"), "{said}");
-
-  for args in [
-    vec!["todo", "--done", &id, "--report", "All done."],
-    vec!["job", "account", &id, "--report", "All done."],
-  ] {
-    let refused = run(&service, true, &args).await;
-    let said = String::from_utf8_lossy(&refused.stderr);
-
-    assert!(!refused.status.success() && said.contains("bmo job done"), "{args:?}: {said}");
-  }
-
-  for (args, verb) in [
-    (vec!["todo", "--done", &id, "--report", "All done."], "bmo job account"),
-    (vec!["todo", "set", &id, "--label", "lane=x"], "bmo job set"),
-    (vec!["todo", "note", "remove", &id, "1"], "bmo job note"),
-    (
-      vec!["todo", "--add", "--title", "More", "--goal", "More", "--raised-by", &id],
-      "bmo job add",
-    ),
-  ] {
-    let refused = run(&service, false, &args).await;
-    let said = String::from_utf8_lossy(&refused.stderr);
-
-    assert!(!refused.status.success() && said.contains(verb), "{args:?}: {said}");
-  }
+  assert!(!refused.status.success() && said.contains("bmo job done"), "{said}");
 
   let reports = client.reports(item, &PageQuery::default()).await.unwrap();
 

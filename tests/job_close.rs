@@ -1453,7 +1453,8 @@ fn a_stop_ends_the_step_running_with_everything_under_it() {
   let mut command = Command::new(&testbed);
   command.arg("check");
 
-  let step = std::thread::spawn(move || run_step_kept(command, "the static check", &quick(), &held, &|_| {}).0);
+  let step =
+    std::thread::spawn(move || run_step_kept(command, "the static check", &quick(), &held, &|_| {}).0);
 
   assert!(soon(|| started.pids().len() == 3), "the stand-in started what it starts");
 
