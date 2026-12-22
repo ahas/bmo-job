@@ -14,9 +14,8 @@ instead, the section says so.
   language belong to whoever shows them.
 - **What the ledger is for:** the Korean the code itself reads, and the test input that reaches it, stay. They
   are written as Korean, never behind an escape, and the ledger names the file and how many such lines it
-  holds: the status words of the export the importer reads, and a test's sample of them; the words and the
-  commit messages a close refuses for holding Hangul; a report kept exactly as written in the requester's
-  language; the letters of another script a title's script gate is tried with. A line is added to the ledger
+  holds: the words and the commit messages a close refuses for holding Hangul; a report kept exactly as written
+  in the requester's language; the letters of another script a title's script gate is tried with. A line is added to the ledger
   only with that reason, and a line taken out of the code lowers it.
 
 ## No personal data

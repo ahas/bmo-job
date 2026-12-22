@@ -132,18 +132,6 @@ enum Verb {
     #[arg(long, value_name = "file")]
     token_file: Option<PathBuf>,
   },
-  /// Moves the old archive's exported rows into this store (docs/schema.md, TODO #1923).
-  Import {
-    /// The export directory the item's export hand wrote.
-    #[arg(long, value_name = "dir")]
-    export: PathBuf,
-    /// The SQLite database written.
-    #[arg(long, value_name = "url")]
-    database: String,
-    /// Reads, checks and counts everything, and writes nothing.
-    #[arg(long)]
-    dry_run: bool,
-  },
 }
 
 #[derive(Subcommand)]
@@ -1009,33 +997,6 @@ async fn job_ask_show(todo: Option<String>, question: Option<String>, asked: boo
   }
 }
 
-/// The import's report, one table a line.
-fn imported(report: &bmo_job::import::Report) -> Result<(), String> {
-  for moved in &report.tables {
-    println!(
-      "{}: {} exported, {} written ({})",
-      moved.source, moved.exported, moved.written, moved.note
-    );
-  }
-  println!(
-    "{} at snapshot {} read {}: {} rows sampled, {} failures",
-    if report.dry_run { "dry run" } else { "import" },
-    report.snapshot,
-    report.read_at,
-    report.sample.checked,
-    report.sample.failures.len()
-  );
-  if report.sample.failures.is_empty() {
-    Ok(())
-  } else {
-    for failure in &report.sample.failures {
-      eprintln!("  {failure}");
-    }
-
-    Err("the count-and-sample compare failed".to_owned())
-  }
-}
-
 fn ended(result: Result<(), String>) -> ExitCode {
   match result {
     Ok(()) => ExitCode::SUCCESS,
@@ -1292,15 +1253,6 @@ async fn main() -> ExitCode {
         }
       }))
     }
-    Verb::Import {
-      export,
-      database,
-      dry_run,
-    } => ended(
-      bmo_job::import::run(&database, &export, dry_run)
-        .await
-        .and_then(|report| imported(&report)),
-    ),
   }
 }
 

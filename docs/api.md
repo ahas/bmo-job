@@ -160,8 +160,7 @@ asked for it and who is to take it, the caller's scope and labels, its approvals
   platform's.
 - **Only an approval of the kind `approval` opens a draft.** A recommendation is recorded beside the others
   and moves nothing: the item stays a draft until a person's approval reaches it.
-- **An approval the store holds with no kind,** such as one imported, reads as `approval` with `callerName`
-  null.
+- **An approval the store holds with no kind** reads as `approval` with `callerName` null.
 - **An approval is withdrawn by a change carrying `state: "draft"`** on an item `open` or `held`: the item goes
   back to `draft`, every approval of the kind `approval` is taken off `approvals`, the recommendations stay, and a
   hold it stood under is cleared. It waits for a person's approval again, as any draft does, whatever labels
@@ -259,7 +258,7 @@ asked for it and who is to take it, the caller's scope and labels, its approvals
 - **The item keeps it as `hold`:** `reason` as it was given, `callerName`, the caller the request's bearer names
   (Access), null for the shared token, and `at`, the time of the change. Any move out of `held` clears it, and
   `hold` is null on every item that is not held. An item held with no reason kept, such as one held before the
-  service kept reasons or one imported with none, reads `hold` null while it stays held.
+  service kept reasons, reads `hold` null while it stays held.
 - **The same change writes the held report.** The move writes a report of the kind `held` whose `body` is the
   reason (Reports), its `actorName` the caller the bearer names, or `bmo-job` for the shared token, which names
   none. The report is told as `report.created` before the item's `item.changed`.

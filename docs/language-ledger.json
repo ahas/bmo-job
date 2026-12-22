@@ -1,7 +1,5 @@
 {
-  "src/import.rs": 2,
   "src/job_close.rs": 1,
-  "tests/import.rs": 11,
   "tests/job_close.rs": 5,
   "tests/job_close_checkouts.rs": 1,
   "tests/notes.rs": 1,
