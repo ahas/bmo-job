@@ -29,8 +29,8 @@ const ITEM_COLUMNS: &str = "id, title, brief, background, goal, found, conversat
   (SELECT COUNT(*) FROM reviews WHERE reviews.item_id = items.id AND reviews.kind = 'rejection') AS rejections, \
   (SELECT room_id FROM scope_rooms WHERE scope_rooms.scope = items.scope) AS room_id";
 
-/// An approval as the store holds it. One held with no kind, such as one imported, reads as an approval of no
-/// caller (docs/api.md, "Approvals").
+/// An approval as the store holds it. One held with no kind reads as an approval of no caller (docs/api.md,
+/// "Approvals").
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct HeldApproval {
