@@ -10,12 +10,13 @@ use axum::routing::get;
 use axum::{Json, Router};
 use chrono::FixedOffset;
 use serde_json::{Value, json};
-use todo_tool::titles::AsWritten;
-use todo_tool::{
-  Asked, ENTRIES, ListArgs, Reader, Reading, SHOWN_CHARS, SHOWN_NOTE_CHARS, ShowArgs, answered, approve,
-  characters, cut, folded_line, is_final, item_line, note_line, reading_lines, reading_text, show, stamp,
-  states, texts_lines,
+use todo_tool::changing::approve;
+use todo_tool::reading::{
+  Asked, Reading, SHOWN_CHARS, SHOWN_NOTE_CHARS, answered, characters, cut, folded_line, is_final,
+  note_line, reading_lines, reading_text, show, stamp, texts_lines,
 };
+use todo_tool::titles::AsWritten;
+use todo_tool::{ENTRIES, ListArgs, Reader, ShowArgs, item_line, states};
 use tool_call::acting::RunAccount;
 use tool_call::{Handed, Service, Session};
 
@@ -720,7 +721,7 @@ async fn todo_set_sends_heldbyowner_in_the_patch_body() {
   let service = Service::new(url, "test-token");
   let arguments =
     json!({ "item": "7", "state": "held", "reason": "waiting on the owner", "heldByOwner": true });
-  let answer = todo_tool::set(&service, &handed(arguments)).await;
+  let answer = todo_tool::changing::set(&service, &handed(arguments)).await;
   let answered = serde_json::to_value(answer).unwrap();
   let body = seen.lock().unwrap().clone();
 

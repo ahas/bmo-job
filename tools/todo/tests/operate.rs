@@ -49,18 +49,21 @@ async fn every_change_is_asked_of_the_service_whatever_the_session_holds() {
 #[tokio::test]
 async fn todo_set_judges_the_shape_of_a_change_and_asks_the_service_the_rest() {
   let change = json!({ "item": "1", "state": "held", "reason": "why" });
-  let asked = todo_tool::set(&nowhere(), &handed("todo_set", change)).await;
+  let asked = todo_tool::changing::set(&nowhere(), &handed("todo_set", change)).await;
   assert!(said(&asked).contains("could not be reached"), "the change is asked: {}", said(&asked));
 
-  let labels =
-    todo_tool::set(&nowhere(), &handed("todo_set", json!({ "item": "1", "labels": { "a": "b" } }))).await;
+  let labels = todo_tool::changing::set(
+    &nowhere(),
+    &handed("todo_set", json!({ "item": "1", "labels": { "a": "b" } })),
+  )
+  .await;
   assert!(said(&labels).contains("could not be reached"), "labels are asked: {}", said(&labels));
 
   let several = json!({ "items": [1, 2], "state": "dropped" });
-  let one = todo_tool::set(&nowhere(), &handed("todo_set", several)).await;
+  let one = todo_tool::changing::set(&nowhere(), &handed("todo_set", several)).await;
   assert!(said(&one).contains("names one item"), "{}", said(&one));
 
-  let nothing = todo_tool::set(&nowhere(), &handed("todo_set", json!({ "item": "1" }))).await;
+  let nothing = todo_tool::changing::set(&nowhere(), &handed("todo_set", json!({ "item": "1" }))).await;
   assert!(said(&nothing).contains("names nothing to change"), "{}", said(&nothing));
 }
 
@@ -77,7 +80,7 @@ fn todo_set_carries_heldbyowner_into_the_change() {
 #[tokio::test]
 async fn a_withdrawal_of_an_approval_is_asked_of_the_service() {
   let arguments = json!({ "item": "1", "unapprove": true });
-  let answer = todo_tool::approve(&nowhere(), Default::default(), &arguments).await;
+  let answer = todo_tool::changing::approve(&nowhere(), Default::default(), &arguments).await;
   assert!(
     said(&answer).contains("could not be reached"),
     "the withdrawal is asked: {}",
@@ -89,29 +92,29 @@ async fn a_withdrawal_of_an_approval_is_asked_of_the_service() {
 async fn a_wait_carries_its_reason() {
   // A blank reason is refused before the job service is reached: a wait cannot be set without one.
   let blank = handed("todo_wait", json!({ "item": "1", "why": "   " }));
-  let answer = todo_tool::wait(&nowhere(), &blank.arguments, &blank).await;
+  let answer = todo_tool::changing::wait(&nowhere(), &blank.arguments, &blank).await;
 
   assert!(answer.is_error, "a blank reason is refused");
   assert!(said(&answer).contains("a wait carries its reason"), "{}", said(&answer));
 
   // A call naming no reason is refused too.
   let none = handed("todo_wait", json!({ "item": "1" }));
-  let answer = todo_tool::wait(&nowhere(), &none.arguments, &none).await;
+  let answer = todo_tool::changing::wait(&nowhere(), &none.arguments, &none).await;
 
   assert!(answer.is_error, "a call naming no reason is refused: {}", said(&answer));
 
   // A reason that names something passes the check and reaches the job service.
   let kept = handed("todo_wait", json!({ "item": "1", "why": "Waits for the database move." }));
-  let answer = todo_tool::wait(&nowhere(), &kept.arguments, &kept).await;
+  let answer = todo_tool::changing::wait(&nowhere(), &kept.arguments, &kept).await;
 
   assert!(said(&answer).contains("could not be reached"), "{}", said(&answer));
 }
 
 #[test]
 fn a_row_filed_for_an_account_carries_it_as_its_account_label() {
-  let labels = todo_tool::filed_labels(Some("opus".to_owned()), Some(65));
+  let labels = todo_tool::changing::filed_labels(Some("opus".to_owned()), Some(65));
 
   assert_eq!(labels.get("account"), Some(&json!("65")));
   assert_eq!(labels.get("model"), Some(&json!("opus")));
-  assert!(!todo_tool::filed_labels(None, None).contains_key("account"));
+  assert!(!todo_tool::changing::filed_labels(None, None).contains_key("account"));
 }
