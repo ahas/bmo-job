@@ -224,11 +224,15 @@ pub(crate) fn filled(field: &str, value: &str) -> Result<(), Refusal> {
   Ok(())
 }
 
+/// Whether a name is 1 to 64 letters, digits, dots, underscores and hyphens.
+pub(crate) fn well_named(name: &str) -> bool {
+  (1..=64).contains(&name.len())
+    && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+}
+
 /// A queue's name: 1 to 64 letters, digits, dots, underscores and hyphens.
 pub(crate) fn queue_name(name: &str) -> Result<(), Refusal> {
-  let fits = (1..=64).contains(&name.len())
-    && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'));
-  if !fits {
+  if !well_named(name) {
     return Err(Refusal::bad_request(format!(
       "The queue name {name:?} is not 1 to 64 letters, digits, dots, underscores and hyphens."
     )));

@@ -7,7 +7,7 @@ use bmo_job_client::Labels;
 use serde::Deserialize;
 
 use crate::access::{Access, Caller};
-use crate::store::{LEAST_WAIT_MS, LONGEST_WAIT_MS, QUESTION_WAIT_MS};
+use crate::store::{LEAST_WAIT_MS, LONGEST_WAIT_MS, QUESTION_WAIT_MS, well_named};
 
 /// The variable naming the settings file.
 pub const SETTINGS_VARIABLE: &str = "BMO_JOB_SETTINGS";
@@ -138,9 +138,7 @@ impl Settings {
       return Err(format!("{}: the database url is not a SQLite address", path.display()));
     }
     for name in settings.callers.keys() {
-      let fits = (1..=64).contains(&name.len())
-        && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'));
-      if !fits {
+      if !well_named(name) {
         return Err(format!(
           "{}: the caller name {name:?} is not 1 to 64 letters, digits, dots, underscores and hyphens",
           path.display()

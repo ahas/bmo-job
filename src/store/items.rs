@@ -1,9 +1,9 @@
 //! Items: raised, read in queue order, and changed by the moves docs/api.md lists (docs/api.md, "Items").
 
 use bmo_job_client::{
-  Approval, ApprovalKind, ClosePhase, Code, EventKind, Item, ItemChange, ItemEvent, ItemHold, ItemQuery,
-  ItemState, ItemsRelabel, ItemsRelabeled, Labels, NewItem, NewReport, NoticesOff, Page, ReportKind,
-  RunningWork,
+  Approval, ApprovalKind, ClosePhase, Code, EventKind, HoldWait, HoldWaitGiven, Item, ItemChange,
+  ItemEvent, ItemHold, ItemQuery, ItemState, ItemsRelabel, ItemsRelabeled, Labels, NewItem, NewReport,
+  NoticesOff, Page, ReportKind, RunningWork,
 };
 use serde::Deserialize;
 use sqlx::sqlite::SqliteRow;
@@ -657,50 +657,20 @@ impl Store {
       refuse_withdrawal(&mut tx, &item, change.approval.is_some()).await?;
     }
 
-    if let Some(title) = change.title {
-      filled("title", &title)?;
-      item.title = title;
-    }
-    if let Some(brief) = change.brief {
-      item.brief = brief;
-    }
-    if let Some(queue) = change.queue_name
-      && queue != item.queue_name
-    {
-      queue_name(&queue)?;
-      if item.state == ItemState::Leased {
-        return Err(Refusal::conflict("A leased item stays in its queue until its lease ends."));
-      }
-      ensure_queue(&mut tx, &queue, now).await?;
-      item.queue_name = queue;
-    }
-    if let Some(priority) = change.priority {
-      item.priority = priority;
-    }
-    if let Some(position) = change.position {
-      item.position = position;
-    }
-    if let Some(assignee) = change.assignee_name {
-      item.assignee_name = assignee;
-    }
-    if let Some(requester) = change.requester_name {
-      item.requester_name = requester;
-    }
-    if let Some(scope) = change.scope {
-      item.scope = scope;
-    }
     // Whether the change carries a waiting reason of its own, read before its labels are applied.
     let carried_reason = change.labels.as_ref().is_some_and(|labels| reason_in(labels).is_some());
-    if let Some(labels) = change.labels {
-      // The waiting reason of an item standing in the queue survives a replacement of its labels: a
-      // replacement naming no reason of its own keeps the reason the item stands on (docs/api.md, "Its waiting
-      // reason").
-      let kept = reason_in(&item.labels).map(|said| (WAIT_REASON_LABEL.to_owned(), said.to_owned()));
-      item.labels = labels;
-      if let Some((key, value)) = kept.filter(|_| reason_in(&item.labels).is_none()) {
-        item.labels.insert(key, value);
-      }
-    }
+    let words = Words {
+      title: change.title,
+      brief: change.brief,
+      queue_name: change.queue_name,
+      priority: change.priority,
+      position: change.position,
+      assignee_name: change.assignee_name,
+      requester_name: change.requester_name,
+      scope: change.scope,
+      labels: change.labels,
+    };
+    apply_words(&mut tx, &mut item, words, now).await?;
     refuse_frozen_change(&mut tx, &before, &item).await?;
     refuse_unknown_label_values(&mut tx, Some(&before.labels), &item.labels).await?;
     match change.notices_off {
@@ -735,116 +705,15 @@ impl Store {
     if change.merged_into.is_some() && target != Some(ItemState::Merged) {
       return Err(Refusal::bad_request("A mergedInto goes with the state merged."));
     }
-    let holding = target == Some(ItemState::Held) && item.state != ItemState::Held;
-    let hold_reason = match (holding, change.reason) {
-      (true, Some(reason)) => {
-        reason_given(&reason)?;
-        Some(reason)
-      }
-      (true, None) => return Err(reason_required("A hold carries its reason, as reason.")),
-      (false, Some(_)) => {
-        return Err(Refusal::new(
-          Code::ReasonWithoutHold,
-          "A reason goes with a change that moves the item to held.",
-        ));
-      }
-      (false, None) => None,
-    };
-    // What the hold waits for goes with the move to held, or replaces what an item standing held waits for
-    // (docs/api.md, Items, "What a hold waits for").
-    let stays_held = item.state == ItemState::Held && target.is_none_or(|target| target == ItemState::Held);
-    let waits = match change.waits_for {
-      Some(given) if holding || (stays_held && item.hold.is_some()) => {
-        Some(waits_given(&mut tx, item.id, given).await?)
-      }
-      Some(_) if stays_held => {
-        return Err(
-          Refusal::bad_request(
-            "The item is held with no reason kept, so its hold has nowhere to keep a wait.",
-          )
-          .next("Open it, then hold it again with reason and waitsFor."),
-        );
-      }
-      Some(_) => {
-        return Err(Refusal::bad_request(
-          "A waitsFor goes with a change that moves the item to held, or with one of an item standing held.",
-        ));
-      }
-      None => None,
-    };
-    if change.held_by_owner.is_some() && !(holding || (stays_held && item.hold.is_some())) {
-      return Err(if stays_held {
-        Refusal::bad_request(
-          "The item is held with no reason kept, so its hold has nowhere to keep a mark.",
-        )
-        .next("Open it, then hold it again with reason and heldByOwner.")
-      } else {
-        Refusal::bad_request(
-          "A heldByOwner goes with a change that moves the item to held, or with one of an item standing held.",
-        )
-      });
-    }
+    let HoldGiven {
+      holding,
+      reason: hold_reason,
+      waits,
+    } = judged_hold(&mut tx, &item, target, change.reason, change.waits_for, change.held_by_owner).await?;
     if let Some(target) = target
       && target != item.state
     {
-      if !may_move(item.state, target) {
-        return Err(Refusal::conflict(format!("An item {} cannot move to {}.", item.state, target)));
-      }
-      if target == ItemState::Done {
-        let finals: i64 =
-          sqlx::query_scalar(r#"SELECT COUNT(*) FROM "reports" WHERE "item_id" = $1 AND "kind" = 'final'"#)
-            .bind(item.id)
-            .fetch_one(&mut *tx)
-            .await?;
-        if finals == 0 {
-          return Err(Refusal::conflict(
-            "An item closes with a final report; write one before it is moved to done.",
-          ));
-        }
-      }
-      if item.state == ItemState::Draft
-        && target == ItemState::Open
-        && !item.approvals.iter().any(|approval| approval.kind == ApprovalKind::Approval)
-      {
-        return Err(
-          Refusal::conflict("A draft opens with the approval of a person who holds editor on it.")
-            .who_may("A person holding editor on the item in the account service: its owner, and whoever governs that owner.")
-            .next("Give the approval in a call acting for such a person, with the Acting-Account header."),
-        );
-      }
-      if target == ItemState::Merged {
-        let Some(into) = change.merged_into else {
-          return Err(Refusal::bad_request("A merge names the item it goes into, as mergedInto."));
-        };
-        if into == item.id {
-          return Err(Refusal::conflict("An item cannot be merged into itself."));
-        }
-        let Some(other) = find_item(&mut tx, into).await? else {
-          return Err(Refusal::new(Code::UnknownItem, format!("There is no item {into} to merge into.")));
-        };
-        if matches!(other.state, ItemState::Dropped | ItemState::Merged) {
-          return Err(Refusal::conflict(format!("The item {into} is {} and takes no merge.", other.state)));
-        }
-        item.merged_into = Some(into);
-      }
-      if matches!(target, ItemState::Held | ItemState::Done | ItemState::Dropped | ItemState::Merged) {
-        end_standing_lease(&mut tx, &mut item, now).await?;
-      }
-      if target.is_final() {
-        item.ended_at = Some(now);
-      }
-      if target == ItemState::Draft {
-        item.approvals.retain(|approval| approval.kind != ApprovalKind::Approval);
-      }
-      // The event that puts an item in the queue keeps its waiting reason on it: an approval that opened a
-      // draft, or a hold taken off, names `approved` or `hold-released` over whatever reason an earlier
-      // event left, where the change carries no reason of its own (docs/api.md, "Its waiting reason").
-      if target == ItemState::Open && !carried_reason {
-        let code = if previous == ItemState::Draft { REASON_APPROVED } else { REASON_HOLD_RELEASED };
-        item.labels.insert(WAIT_REASON_LABEL.to_owned(), code.to_owned());
-      }
-      item.hold = None;
-      item.state = target;
+      move_state(&mut tx, &mut item, target, change.merged_into, carried_reason, now).await?;
     }
     if let Some(reason) = hold_reason {
       let held = NewReport {
@@ -864,27 +733,7 @@ impl Store {
       hold.waits_for = waits;
     }
 
-    // The label of a hold given on a direct instruction is the service's alone: whatever the change carried under
-    // it is overwritten by what the hold says.
-    let held_at = match (&item.hold, item.state) {
-      (Some(hold), ItemState::Held) => Some(hold.at),
-      _ => None,
-    };
-    let marked = match (item.state, change.held_by_owner) {
-      (ItemState::Held, Some(given)) => given.then_some(held_at).flatten(),
-      (ItemState::Held, None) if !holding => {
-        before.labels.get(HELD_BY_OWNER_LABEL).cloned().map(|_| held_at).unwrap_or(None)
-      }
-      _ => None,
-    };
-    match marked {
-      Some(at) => {
-        item.labels.insert(HELD_BY_OWNER_LABEL.to_owned(), at.to_string());
-      }
-      None => {
-        item.labels.remove(HELD_BY_OWNER_LABEL);
-      }
-    }
+    mark_held_by_owner(&mut item, &before.labels, change.held_by_owner, holding);
 
     item.changed_at = now;
     save_item(&mut tx, &item).await?;
@@ -899,6 +748,232 @@ impl Store {
     }
 
     Ok(item)
+  }
+}
+
+// The words, place and labels a change names, each applied where it is named.
+struct Words {
+  title: Option<String>,
+  brief: Option<String>,
+  queue_name: Option<String>,
+  priority: Option<i64>,
+  position: Option<i64>,
+  assignee_name: Option<Option<String>>,
+  requester_name: Option<Option<String>>,
+  scope: Option<Option<String>>,
+  labels: Option<Labels>,
+}
+
+async fn apply_words(tx: &mut Tx, item: &mut Item, words: Words, now: i64) -> Result<(), Refusal> {
+  if let Some(title) = words.title {
+    filled("title", &title)?;
+    item.title = title;
+  }
+  if let Some(brief) = words.brief {
+    item.brief = brief;
+  }
+  if let Some(queue) = words.queue_name
+    && queue != item.queue_name
+  {
+    queue_name(&queue)?;
+    if item.state == ItemState::Leased {
+      return Err(Refusal::conflict("A leased item stays in its queue until its lease ends."));
+    }
+    ensure_queue(tx, &queue, now).await?;
+    item.queue_name = queue;
+  }
+  if let Some(priority) = words.priority {
+    item.priority = priority;
+  }
+  if let Some(position) = words.position {
+    item.position = position;
+  }
+  if let Some(assignee) = words.assignee_name {
+    item.assignee_name = assignee;
+  }
+  if let Some(requester) = words.requester_name {
+    item.requester_name = requester;
+  }
+  if let Some(scope) = words.scope {
+    item.scope = scope;
+  }
+  if let Some(labels) = words.labels {
+    // The waiting reason of an item standing in the queue survives a replacement of its labels: a
+    // replacement naming no reason of its own keeps the reason the item stands on (docs/api.md, "Its waiting
+    // reason").
+    let kept = reason_in(&item.labels).map(|said| (WAIT_REASON_LABEL.to_owned(), said.to_owned()));
+    item.labels = labels;
+    if let Some((key, value)) = kept.filter(|_| reason_in(&item.labels).is_none()) {
+      item.labels.insert(key, value);
+    }
+  }
+  Ok(())
+}
+
+// What a change asks of the item's hold: whether it moves the item to held, the reason it gives for that, and what
+// the hold is to wait for.
+struct HoldGiven {
+  holding: bool,
+  reason: Option<String>,
+  waits: Option<Vec<HoldWait>>,
+}
+
+// Judges the hold of a change moving `item` to `target`, refusing a reason, a wait or a mark it has no place for.
+async fn judged_hold(
+  tx: &mut Tx,
+  item: &Item,
+  target: Option<ItemState>,
+  reason: Option<String>,
+  waits_for: Option<Vec<HoldWaitGiven>>,
+  held_by_owner: Option<bool>,
+) -> Result<HoldGiven, Refusal> {
+  let holding = target == Some(ItemState::Held) && item.state != ItemState::Held;
+  let reason = match (holding, reason) {
+    (true, Some(reason)) => {
+      reason_given(&reason)?;
+      Some(reason)
+    }
+    (true, None) => return Err(reason_required("A hold carries its reason, as reason.")),
+    (false, Some(_)) => {
+      return Err(Refusal::new(
+        Code::ReasonWithoutHold,
+        "A reason goes with a change that moves the item to held.",
+      ));
+    }
+    (false, None) => None,
+  };
+  // What the hold waits for goes with the move to held, or replaces what an item standing held waits for
+  // (docs/api.md, Items, "What a hold waits for").
+  let stays_held = item.state == ItemState::Held && target.is_none_or(|target| target == ItemState::Held);
+  let waits = match waits_for {
+    Some(given) if holding || (stays_held && item.hold.is_some()) => {
+      Some(waits_given(tx, item.id, given).await?)
+    }
+    Some(_) if stays_held => {
+      return Err(
+        Refusal::bad_request(
+          "The item is held with no reason kept, so its hold has nowhere to keep a wait.",
+        )
+        .next("Open it, then hold it again with reason and waitsFor."),
+      );
+    }
+    Some(_) => {
+      return Err(Refusal::bad_request(
+        "A waitsFor goes with a change that moves the item to held, or with one of an item standing held.",
+      ));
+    }
+    None => None,
+  };
+  if held_by_owner.is_some() && !(holding || (stays_held && item.hold.is_some())) {
+    return Err(if stays_held {
+      Refusal::bad_request("The item is held with no reason kept, so its hold has nowhere to keep a mark.")
+        .next("Open it, then hold it again with reason and heldByOwner.")
+    } else {
+      Refusal::bad_request(
+        "A heldByOwner goes with a change that moves the item to held, or with one of an item standing held.",
+      )
+    });
+  }
+  Ok(HoldGiven {
+    holding,
+    reason,
+    waits,
+  })
+}
+
+// Moves `item` to `target`, another state than it stands in, with all that the move takes with it.
+async fn move_state(
+  tx: &mut Tx,
+  item: &mut Item,
+  target: ItemState,
+  merged_into: Option<i64>,
+  carried_reason: bool,
+  now: i64,
+) -> Result<(), Refusal> {
+  if !may_move(item.state, target) {
+    return Err(Refusal::conflict(format!("An item {} cannot move to {}.", item.state, target)));
+  }
+  if target == ItemState::Done {
+    let finals: i64 =
+      sqlx::query_scalar(r#"SELECT COUNT(*) FROM "reports" WHERE "item_id" = $1 AND "kind" = 'final'"#)
+        .bind(item.id)
+        .fetch_one(&mut **tx)
+        .await?;
+    if finals == 0 {
+      return Err(Refusal::conflict(
+        "An item closes with a final report; write one before it is moved to done.",
+      ));
+    }
+  }
+  if item.state == ItemState::Draft
+    && target == ItemState::Open
+    && !item.approvals.iter().any(|approval| approval.kind == ApprovalKind::Approval)
+  {
+    return Err(
+      Refusal::conflict("A draft opens with the approval of a person who holds editor on it.")
+        .who_may(
+          "A person holding editor on the item in the account service: its owner, and whoever governs that owner.",
+        )
+        .next("Give the approval in a call acting for such a person, with the Acting-Account header."),
+    );
+  }
+  if target == ItemState::Merged {
+    let Some(into) = merged_into else {
+      return Err(Refusal::bad_request("A merge names the item it goes into, as mergedInto."));
+    };
+    if into == item.id {
+      return Err(Refusal::conflict("An item cannot be merged into itself."));
+    }
+    let Some(other) = find_item(tx, into).await? else {
+      return Err(Refusal::new(Code::UnknownItem, format!("There is no item {into} to merge into.")));
+    };
+    if matches!(other.state, ItemState::Dropped | ItemState::Merged) {
+      return Err(Refusal::conflict(format!("The item {into} is {} and takes no merge.", other.state)));
+    }
+    item.merged_into = Some(into);
+  }
+  if matches!(target, ItemState::Held | ItemState::Done | ItemState::Dropped | ItemState::Merged) {
+    end_standing_lease(tx, item, now).await?;
+  }
+  if target.is_final() {
+    item.ended_at = Some(now);
+  }
+  if target == ItemState::Draft {
+    item.approvals.retain(|approval| approval.kind != ApprovalKind::Approval);
+  }
+  // The event that puts an item in the queue keeps its waiting reason on it: an approval that opened a
+  // draft, or a hold taken off, names `approved` or `hold-released` over whatever reason an earlier
+  // event left, where the change carries no reason of its own (docs/api.md, "Its waiting reason").
+  if target == ItemState::Open && !carried_reason {
+    let code = if item.state == ItemState::Draft { REASON_APPROVED } else { REASON_HOLD_RELEASED };
+    item.labels.insert(WAIT_REASON_LABEL.to_owned(), code.to_owned());
+  }
+  item.hold = None;
+  item.state = target;
+  Ok(())
+}
+
+fn mark_held_by_owner(item: &mut Item, labels_before: &Labels, held_by_owner: Option<bool>, holding: bool) {
+  // The label of a hold given on a direct instruction is the service's alone: whatever the change carried under
+  // it is overwritten by what the hold says.
+  let held_at = match (&item.hold, item.state) {
+    (Some(hold), ItemState::Held) => Some(hold.at),
+    _ => None,
+  };
+  let marked = match (item.state, held_by_owner) {
+    (ItemState::Held, Some(given)) => given.then_some(held_at).flatten(),
+    (ItemState::Held, None) if !holding => {
+      labels_before.get(HELD_BY_OWNER_LABEL).cloned().map(|_| held_at).unwrap_or(None)
+    }
+    _ => None,
+  };
+  match marked {
+    Some(at) => {
+      item.labels.insert(HELD_BY_OWNER_LABEL.to_owned(), at.to_string());
+    }
+    None => {
+      item.labels.remove(HELD_BY_OWNER_LABEL);
+    }
   }
 }
 

@@ -31,7 +31,7 @@ pub(super) async fn opened_unattended(
     "This item opened by itself, with no approval: its label {label} is one the service's settings name \
      unattended ([unattended] labels)."
   );
-  opened_note(tx, now, item, text, "unattended").await
+  write_note(tx, now, item, opened(text, "unattended")).await
 }
 
 /// The note on an item raised open by the person of `account` it is for, whose raise is their approval
@@ -46,28 +46,36 @@ pub(super) async fn opened_on_owners_word(
     "This item opened at once: it was raised for the person of account {account}, who owns it, so the raise is \
      their approval."
   );
-  opened_note(tx, now, item, text, "owner").await
+  write_note(tx, now, item, opened(text, "owner")).await
 }
 
-/// A note saying why a raised item opened, labelled `opened` with `why`.
-async fn opened_note(tx: &mut Tx, now: i64, item: &Item, text: String, why: &str) -> Result<Note, Refusal> {
-  let labels = Labels::from([("opened".to_owned(), why.to_owned())]);
+/// A note of the service's saying why a raised item opened, labelled `opened` with `why`.
+fn opened(text: String, why: &str) -> NewNote {
+  NewNote {
+    text,
+    actor_name: OWN_NAME.to_owned(),
+    labels: Labels::from([("opened".to_owned(), why.to_owned())]),
+  }
+}
+
+/// Writes a note on `item` at `now` and tells it.
+async fn write_note(tx: &mut Tx, now: i64, item: &Item, new: NewNote) -> Result<Note, Refusal> {
   let id: i64 = sqlx::query_scalar(
     "INSERT INTO notes (item_id, text, actor_name, labels, created_at) VALUES ($1, $2, $3, $4, $5) RETURNING id",
   )
   .bind(item.id)
-  .bind(&text)
-  .bind(OWN_NAME)
-  .bind(to_json(&labels))
+  .bind(&new.text)
+  .bind(&new.actor_name)
+  .bind(to_json(&new.labels))
   .bind(now)
   .fetch_one(&mut **tx)
   .await?;
   let note = Note {
     id,
     item_id: item.id,
-    text,
-    actor_name: OWN_NAME.to_owned(),
-    labels,
+    text: new.text,
+    actor_name: new.actor_name,
+    labels: new.labels,
     created_at: now,
   };
   emit(tx, now, EventKind::NoteCreated.as_str(), &note, &item_keys(item)).await?;
@@ -106,25 +114,7 @@ impl Store {
     let now = self.now();
     let mut tx = self.begin().await?;
     let item = item_at(&mut tx, item_id).await?;
-    let id: i64 = sqlx::query_scalar(
-      "INSERT INTO notes (item_id, text, actor_name, labels, created_at) VALUES ($1, $2, $3, $4, $5) RETURNING id",
-    )
-    .bind(item_id)
-    .bind(&new.text)
-    .bind(&new.actor_name)
-    .bind(to_json(&new.labels))
-    .bind(now)
-    .fetch_one(&mut *tx)
-    .await?;
-    let note = Note {
-      id,
-      item_id,
-      text: new.text,
-      actor_name: new.actor_name,
-      labels: new.labels,
-      created_at: now,
-    };
-    emit(&mut tx, now, EventKind::NoteCreated.as_str(), &note, &item_keys(&item)).await?;
+    let note = write_note(&mut tx, now, &item, new).await?;
     self.commit(tx).await?;
     Ok(note)
   }
