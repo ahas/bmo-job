@@ -23,7 +23,6 @@ const WEB_KEY: &str = "web-key";
 const TESTBED_KEY: &str = "testbed-key";
 const PROJECT_KEY: &str = "project-key";
 const NOBODY_KEY: &str = "nobody-key";
-// How long a test lets a write take before it fails; a guard, never a wait.
 const PERSON: i64 = 7;
 
 /// The service judging as the deployment does, under a key of its own, with the keys of five units known to the
