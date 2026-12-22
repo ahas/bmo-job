@@ -47,7 +47,7 @@ pub struct Accounts {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Questions {
-  /// The question wait: how long the supervisor holds a question before it is put to a person, and the longest a
+  /// The question wait: how long from each due time the supervisor is given on a question, and the longest a
   /// person is given before its recommendation settles it.
   #[serde(default = "Questions::default_wait_ms")]
   pub wait_ms: i64,
@@ -105,7 +105,7 @@ pub struct CallerSettings {
   /// The file holding the caller's bearer token.
   pub token_file: PathBuf,
   /// Whether the caller supervises the work: it settles a question put to the supervisor or puts one to a
-  /// person, permits a merge, and changes a leased item's plan ahead of the work.
+  /// person, and permits a merge.
   #[serde(default)]
   pub supervises: bool,
 }

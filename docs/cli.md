@@ -116,9 +116,9 @@ flowchart TD
   another commit: the refusal names the permitted commit and the head, and says that what was written after the
   examination is not examined yet. A repository the record holds nothing for is refused the same way. A clean
   rebase onto a main that moved on while the close waited changes nothing of this: the comparison is of what needs
-  pushing, made once the remote's main is read, and the record's entry moves to the commit that actually landed,
-  keeping the permitted one beside it. A close that names no `--item` leaves no record of what it merged and is
-  refused; only a hand close (below) may be made that way.
+  pushing, made once the remote's main is read, and the record's entry moves to the commit that actually landed. A close
+  that names no `--item` leaves no record of what it merged and is refused; only a hand close (below) may be made
+  that way.
 - **Whose hand closes decides whether a review binds the close.** A job's own run reaches the service as the
   deployment's shared caller, which its settings leave unmarked, and such a close merges only a permitted commit.
   Outside a job the CLI goes as the caller the settings mark as supervising where the deployment names one — a
@@ -128,14 +128,14 @@ flowchart TD
 - **Where the close stands is written on the item `--item` names,** as its record of closes: the repository's
   entry stands `testing` from the moment the close starts its checking, the preparation and the check together,
   and `waiting-batch` at its commit once that commit stands on main. Nothing is written where the close ends
-  before it begins, and the entry is taken back where the close gives up before it merged anything. What a reader
+  before it begins, and a close that gives up before it merged anything moves the entry back (below). What a reader
   of the queue tells from the record is one fact per repository and no more parsing: a close checking, a commit
   waiting on main for its repository's batch deployment, or nothing standing.
 - **Only a repository with a deploy tree waits.** A repository has one where its `testbed.toml` names a
   `[deploy] root`, the tree the testbed's deployment puts its commits live in; the declaration is the whole
   test, and no list of repositories stands beside it. A repository whose declaration names no `[deploy]`, names
   one with no `root`, or that has no `testbed.toml` at all (a base library released and never put live, an
-  index of other repositories) is live at the merge: its close writes no `waiting-batch` pair, so an item whose
+  index of other repositories) is live at the merge: its close leaves no `waiting-batch` entry, so an item whose
   every merged repository is such waits on nothing once its review passes. A `testbed.toml` that stands but does
   not read refuses the close before anything is checked, naming the file, since whether its repository deploys
   cannot be told until it is mended.
@@ -144,23 +144,17 @@ flowchart TD
   without `.git`, and else by its directory's name. The item's record is read against that name with or without a
   leading `bmo-`: the two are one repository, so a permission, a waiting commit and a close line written under
   either are this checkout's own.
-- **An item whose work spans repositories carries a pair for each.** A close in one repository writes and takes
-  off that repository's pair alone, so the commit another repository's close left waiting stays on the item.
-  The item's work is live once every commit its pairs name as waiting is live. Telling that, taking a pair off
-  once its commit is live, and the batch deployment itself are the deployer's.
-- **`close-phase` and `close-commit`, with no repository, sum the pairs up** for a reader that reads one commit:
-  `close-phase` is `testing` while any repository's close checks, else `waiting-batch` while any repository's
-  commit waits, and is absent otherwise; `close-commit` stands beside `waiting-batch` alone and names one waiting
-  commit, the one the close writing it has just left, else the one it already named while that still waits,
-  else the waiting commit of the repository first in name order. Each close writes them again from the pairs
-  the item then carries.
-- **A repository's pair is taken off** where its close is refused, where its check does not pass, where its push
-  is refused, where the close is told to stop, where the commit is already what is deployed, and where the
-  repository has no deploy tree, so an item carries it only while that repository's check runs or its commit
-  waits.
+- **An item whose work spans repositories holds an entry for each.** A close in one repository moves that
+  repository's entry alone, so the commit another repository's close left waiting stays on the item. The item's
+  work is live once every commit its entries wait at is live. Telling that, taking an entry back once its commit
+  is live, and the batch deployment itself are the deployer's.
+- **Where the close merges nothing, its entry goes back.** Where the close is refused, its check does not pass,
+  its push is refused or it is told to stop, a job's close moves the entry back to `open`, the permission it came
+  from, and a hand close takes it back. Where the commit is already what is deployed, or the repository has no
+  deploy tree, the entry is taken back.
 - **The item is reached as the item's verbs reach it** (「The item's verbs」), and a restart is no answer. While
   the service does not answer, nothing at its address, a connection cut, a 5xx or a request left unanswered for
-  ten seconds, its labels are written again, after a quarter of a second at first and every five seconds at
+  ten seconds, the record is written again, after a quarter of a second at first and every five seconds at
   most. The close goes on once they are written, once two minutes have passed with no answer, or once the run
   is told to stop; the last two are said in one line. An item the service refuses, one it does not hold or a
   change it will not take, stops no close: the close says so in one line and goes on.
@@ -185,8 +179,8 @@ flowchart TD
   check, whose output moves, from a wedged one, whose does not. Whatever ends the close, its last line on
   standard output is `job-close: ended, exit <code>`, so a caller reading its log needs no process listing to
   know it has ended.
-- **Every wait inside a close has a clock the code names.** Each request writing the item's labels waits ten
-  seconds and the writing as a whole two minutes; each local `git` call one minute, the rebase among them, and
+- **Every wait inside a close has a clock the code names.** Each request writing the item's close record waits
+  ten seconds and the writing as a whole two minutes; each local `git` call one minute, the rebase among them, and
   the fetch and the push five minutes each, after which it is ended and read as failed; the check's silence
   fifteen minutes, or five more than the checkout's declared testbed silence, and the pause before the KILL ten
   seconds; the running check is looked at every tenth of a second. The wait for the close line alone has none
@@ -211,7 +205,7 @@ flowchart TD
 ### Several checkouts in one close
 
 A job whose work spans repositories closes every checkout it changed in one close, each named by a `--checkout`.
-Each checkout is closed by the rules above, its main, its range, its record, its repository's name and its pair
+Each checkout is closed by the rules above, its main, its range, its record, its repository's name and its entry
 its own, except where this section says otherwise: their close lines are held together, one check runs for them
 all, and their pushes follow an order.
 
@@ -230,7 +224,7 @@ flowchart TD
   C -- failed --> Y[Refused, nothing pushed]
   C --> D[Pushed one by one, base libraries first]
   D -- a push refused --> Z[Stops there, the pushed ones stay]
-  D --> E[Each repository's pair written after its push]
+  D --> E[Each repository's entry written after its push]
   Z --> G[Every close line let go]
   E --> G
 ```
@@ -243,8 +237,8 @@ flowchart TD
   The push order is read then too (below). Every refusal of every checkout is said at once, each line opening
   with its repository and naming the command that mends it, and nothing is checked, pushed or written on the item.
 - **A checkout already closed is not checked again.** Where a checkout's `HEAD` already stands on its main and the
-  item `--item` names carries that repository's pair as `waiting-batch` with that very commit, an earlier close
-  checked it and pushed it: it is neither checked nor pushed again, and its pair stays. Any other checkout whose
+  item `--item` names holds that repository's entry at `waiting-batch` with that very commit, an earlier close
+  checked it and pushed it: it is neither checked nor pushed again, and its entry stays. Any other checkout whose
   `HEAD` stands on main, one the job pushed itself or one closed with no item, is checked over the range its
   record gives, as the close of one checkout checks it. Neither takes a close line, having nothing to push.
 - **Every close line is held before any is used.** Each checkout with commits to push stands in its repository's
@@ -309,8 +303,9 @@ flowchart TD
   checkout the first run pushed is already closed (above), so only the rest are rebased, checked and pushed.
 - **Every close line is let go once the close ends,** however it ends: after its last push, at a refusal, or told
   to stop.
-- **Told to stop,** the close ends its check as above, lets go of its close lines, takes off every pair it wrote
-  `testing`, and writes once every other pair whose writing the stop cut short.
+- **Told to stop,** the close ends its check as above, lets go of its close lines, moves every entry it wrote
+  `testing` back as the close of one checkout does, and writes once every other entry whose writing the stop cut
+  short.
 - **What it says** is the account of each checkout, every line opening with its repository and `: `: `merged:`
   with its commits, `checked:` with the check and its base, or `check skipped:` with the commit, the base and
   how many checkouts the pass it stands for saw, and what it waits on, the lines the close of one
@@ -446,8 +441,8 @@ and their language; neither the service nor the verb ever puts it there as the j
   there, so a rerun job watches it, and counts its wakes, as the first run did. The job's answer to a talk on a
   question the supervisor holds is a notice of its own, `question-talk`, kept the same way, and the rules above
   hold for the turn it wakes.
-- **Once it is the owner's,** put to them by the supervisor or by the service, the verb says so on the standard
-  error once, naming which, and waits on their answer: the due time the service counts from that moment, the
+- **Once it is the owner's,** put to them by the supervisor, the verb says so on the standard error once and
+  waits on their answer: the due time the service counts from that moment, the
   question wait or a shorter one the supervisor's move named, settles the question on its recommendation where
   nobody has answered by then
   (docs/api.md, 「The due time」 and 「When the due time passes」). The job's talk on it goes to the room's
@@ -529,7 +524,7 @@ service's own routes. The worker's run already names the job service in `BMO_JOB
 
 | Form | What it does |
 |---|---|
-| `job account <item> [--report <text>] [--unfinished <text>]` | Leaves the account of the finished work on the item: `--report` kept as a `final` report and `--unfinished` as a `held` one through `POST /items/{itemId}/reports`, the `held` one with the label `account` at `unfinished`, which tells the unfinished note from a hold's reason and a `job stop-here` account, both `held` reports with no labels. It moves no state: the item is done once whoever ordered the work takes it — its review, or, for an item whose commit waits on main for its repository's batch deployment (a label `close-phase:<repository>` reading `waiting-batch`, 「`bmo-job job close`」), whoever puts every such commit live. The verb prints one line saying what the item waits on: `deployment` with `commit`, the commit its label `close-commit` names, and `commits`, each waiting repository with its commit, `review`, or `orderer`. From a job's run, one carrying the job runner's mark `BMO_TASK_LOCKED`, it is refused before anything is written, naming `bmo job done`, the agency's word that a turn's work is done, which the job's review reads |
+| `job account <item> [--report <text>] [--unfinished <text>]` | Leaves the account of the finished work on the item: `--report` kept as a `final` report and `--unfinished` as a `held` one through `POST /items/{itemId}/reports`, the `held` one with the label `account` at `unfinished`, which tells the unfinished note from a hold's reason and a `job stop-here` account, both `held` reports with no labels. It moves no state: the item is done once whoever ordered the work takes it — its review, or, for an item whose commit waits on main for its repository's batch deployment (an entry of its `closeRecord` at `waiting-batch`, 「`bmo-job job close`」), whoever puts every such commit live. The verb prints one line saying what the item waits on: `deployment` with `commit`, the first waiting entry's in the record's order, and `commits`, each waiting repository with its commit, `review`, or `orderer`. From a job's run, one carrying the job runner's mark `BMO_TASK_LOCKED`, it is refused before anything is written, naming `bmo job done`, the agency's word that a turn's work is done, which the job's review reads |
 | `job set <item>… [--label <key>=<value>]… [--unset <key>]…` or `job set --waiting <key>[=<value>] …` | Sets and takes off labels through `PATCH /items`, a merge: each `--label` set, each `--unset` taken off, every other label standing, `repositories` among them. It changes the items named by their numbers, or with `--waiting` every `draft`, `open` or `held` item carrying that label; a label more than 200 such items carry is refused whole with their count, nothing changed. It prints each item changed as JSON, then each refused as `itemId`, `code`, `error` and `next`, the step that mends it, and ends 1 where any was refused. An item a running job's lease holds fixed is refused: moving its work is `bmo-job job reassign`. One item's state, place, words and notices are the same verb's flags from a person's shell (「Operating the queue」) |
 | `job add --title <words> --goal <words> [--background <words>] --raised-by <item> [--repository <name>[,<name>]]… [--from-item <id>:<strand>[,<id>:<strand>]]` | Raises a draft in the queue and scope of the item it was raised from, the `--goal` as its own goal (what the row is to reach) and the `--background`, where given, as its background, the first `--repository` as its assignee (the repository its work is in), else the assignee of the item it was raised from, `--from-item` as its label `from-todo`, and that item's `ordered-by` as its own where it names one, and prints it. `--judgement` is the older spelling of `--goal`, and `--from-todo` of `--from-item`, and each is taken for it. The verb files no brief and joins no parts into one text, and a row with an empty `--goal` is refused before anything is filed. Where its work spans two repositories or more, named by `--repository` given again or by names joined with commas, the whole list, in the order given and each name once, is its label `repositories`, joined with commas |
 

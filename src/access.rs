@@ -12,8 +12,7 @@ pub struct Caller {
   /// The caller's name in the settings, or none for the shared token.
   pub name: Option<String>,
   /// Whether the caller speaks as the supervisor of the work: it alone settles a question put to the supervisor
-  /// or puts one to a person, permits a merge and makes a close of its own, and changes a leased item's plan
-  /// ahead of the work. It is the protocol's voice, which grants no person anything.
+  /// or puts one to a person, and permits a merge and makes a close of its own. It is the protocol's voice, which grants no person anything.
   pub supervises: bool,
   /// The account of the person the call acts for, as its `Acting-Account` header names it; none where the call is
   /// the caller's own. Every call acting for a person has passed the account service's check before a route

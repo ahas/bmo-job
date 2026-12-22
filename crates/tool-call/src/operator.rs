@@ -1,5 +1,5 @@
-//! Who may operate the queue from a shell: change an item's state, place, words or notices, take a note back, move
-//! a work order or a task, pause a queue or hold it, and break a lease (bmo-job's `docs/tools.md`, 「Who may
+//! Who may operate the queue from a shell: change an item's state, place, words or notices, take a note back,
+//! pause a queue or hold it, and break a lease (bmo-job's `docs/tools.md`, 「Who may
 //! operate the queue」). Whether a person may is the account service's word, judged by the job service on the
 //! person a call acts for; a shell that names nobody it could judge is refused here first.
 

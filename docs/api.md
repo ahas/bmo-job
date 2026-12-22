@@ -229,12 +229,11 @@ asked for it and who is to take it, the caller's scope and labels, its approvals
   - where a background, a goal or a found stood and this rewrite writes other words, those words, as they stood,
     become one row of the item's rewrites with `actorName` and the time. A rewrite that adds conversation pieces alone,
     or writes the same words again, supersedes nothing and writes no row.
-  - a request naming none of `background`, `goal`, `found` and `conversation` is answered 400 `bad-request`, its `next`
-    saying that the plan's own routes are where steps are written when no text moves with them.
+  - a request naming none of `background`, `goal`, `found` and `conversation` is answered 400 `bad-request`.
   - a rewrite of a `done`, `dropped` or `merged` item is answered 409 `conflict`: an ended item says what it says.
 - **A rewrite stops nothing and says so.** Its answer carries `runningWork: run-to-end` where the item stood
-  leased before it, as a change of the item does (While leased): the words reach the item and the plan ahead of
-  the work, and the stage under way runs to its end. The stop's own road is where that stage is taken down, which
+  leased before it, as a change of the item does (While leased): the words reach the item, and the stage under
+  way runs to its end. The stop's own road is where that stage is taken down, which
   is what the words make necessary when they make the stage under way wrong and not before.
 - **The rewrites answer on their own route and nowhere else.** `GET /items/{itemId}/rewrites` answers them, oldest
   first, each `id`, `itemId`, `background`, `goal`, `found`, `actorName` and `at`. No read a job is launched from answers
@@ -423,7 +422,7 @@ to an item past `draft` is recorded beside the others and moves nothing.
   replaces the item's labels and names no `wait-reason` keeps the reason the item stands on. A merge of
   several items' labels that takes the reason off an item standing in the queue, given null or given blank,
   is answered 400 `reason_required` for that item, as its `refused` entry. `queued` is the reason the
-  service's migration to schema version 16 put on every item standing in the queue without one when the
+  service's migration to schema version 18 put on every item standing in the queue without one when the
   service moved to this version.
 
 ### Routes
@@ -435,8 +434,8 @@ to an item past `draft` is recorded beside the others and moves nothing.
 | `GET /items/{itemId}` | One item, its three texts whole and its rewrites nowhere |
 | `PATCH /items` | Changes the labels of several items at once, `ids` (1 to 200 item numbers) and `labels`, a merge of label keys: a key given a value is set to it, a key given null is taken off, and every other key stands. Each item changes as `PATCH /items/{itemId}` changing its labels alone would, a leased one as "While leased" says, and one refused does not hold back the rest. Answers 200 with `changed`, the items as they now stand, and `refused`, each `itemId`, `code`, `error` and, where it has them, `whoMay` and `next`, as that item's own change would have been refused |
 | `PATCH /items/{itemId}` | Changes an item as a merge patch: `state` (`draft` withdraws its approval, above), `approval` (`at`, which is the time of the change where left out; the caller is the token's), `mergedInto`, `title`, `brief` (an old row's text, above), `queueName`, `priority`, `position`, `assigneeName`, `requesterName`, `scope`, `labels`, `reason` (with a move to `held`, above), `noticesOff` (above). A nullable field set to null is cleared. A change naming `background`, `goal` or `conversation` is answered 400 `bad-request`, `next` saying to rewrite the item (Its three texts, above). A label value new or changed off its key's list is answered 422 `label_value_unknown` (Label values). A leased item changes as "While leased" (above) says |
-| `POST /items/{itemId}/rewrites` | Rewrites the item's own words in one act (Its three texts, above): `actorName` required, `background`, `goal`, `conversation` (the pieces added), `steps`, `open` and `liveStage` each optional, and at least one of the three texts required. The words it supersedes become one rewrite row, never answered again on the item. Answers 200 and the item as it now stands |
-| `GET /items/{itemId}/rewrites` | The item's rewrites, oldest first: each `id`, `itemId`, `background`, `goal`, `actorName` and `at`. `waitMs` waits for one |
+| `POST /items/{itemId}/rewrites` | Rewrites the item's own words in one act (Its three texts, above): `actorName` required, `background`, `goal`, `found` and `conversation` (the pieces added) each optional, and at least one of those four required. The words it supersedes become one rewrite row, never answered again on the item. Answers 200 and the item as it now stands |
+| `GET /items/{itemId}/rewrites` | The item's rewrites, oldest first: each `id`, `itemId`, `background`, `goal`, `found`, `actorName` and `at`. `waitMs` waits for one |
 
 A queue comes to stand with the first item raised or moved into it. A queue name is 1 to 64 letters, digits,
 dots, underscores and hyphens.
@@ -484,10 +483,9 @@ A note is words added to an item after it was raised: `id`, `itemId`, `text`, `a
 `createdAt`.
 
 - **A note is words beside the item, not a text of it.** Adding one writes a note row and tells `note.created`
-  and nothing else: no state of the item moves, no text of the item, its three among them, changes, and no step of
-  its plan is written, widened or moved. Whose step the words belong to is whoever ordered the work to judge, and
-  the item's own plan is where a step is written: a note reaching a running job is read as what its orderer added,
-  never as a step of the plan the job runs in.
+  and nothing else: no state of the item moves and no text of the item, its three among them, changes. Whose step
+  the words belong to is whoever ordered the work to judge: a note reaching a running job is read as what its
+  orderer added.
 - **Words that change what the item is go into the item, not into a note.** An instruction that takes a running
   stage's work back is a rewrite of the item (Items, 「Its three texts」), whose words stand in its conversation
   and whose goal reaches the stages that follow; where the stage under way is wrong because of it, it is stopped
@@ -638,17 +636,17 @@ recommendation's reason. The source is the voice a reply is heard in, whatever `
   is one that never reached anybody, because putting it to them failed. Neither waits for an answer, and neither
   is ever answered.
 - **The due time.** Every open question has a due time, `dueAt`, whoever holds it, and the deployment's question
-  wait (docs/settings.md, `[questions]`), a minute where the settings name none, is the longest any holder has: no
-  caller lengthens it.
+  wait (docs/settings.md, `[questions]`), a minute where the settings name none, is the furthest any due time is
+  set ahead: no caller lengthens it.
   - **held by the supervisor,** its `dueAt` is the question wait from the moment the supervisor was given it: when
     it was asked, or when the supervisor took it back from a person. The wait is always the question wait: an
     ask's `waitMs` is a person's wait and does not count here. Where it passes with the supervisor having neither
-    settled the question nor put it to a person, the service puts it to a person itself (「When the due time
-    passes」 below). A word the supervisor says on it settles nothing and stops no clock.
+    settled the question nor put it to a person, the supervisor is told it fell due and has the wait once more
+    (「When the due time passes」 below). A word the supervisor says on it settles nothing and stops no clock.
   - **asked of a person,** its `dueAt` is the ask's `waitMs` from when it was asked;
-  - **put to a person,** by the supervisor or by the service, its `dueAt` is counted from the moment it is put to
-    him: the supervisor's move's own `waitMs` (「The addressee」 below), and the question wait where the move names
-    none or the service put it there. The supervisor's wait is not carried over.
+  - **put to a person** by the supervisor, its `dueAt` is counted from the moment it is put to him: the
+    supervisor's move's own `waitMs` (「The addressee」 below), and the question wait where the move names none.
+    The supervisor's wait is not carried over.
 
   `waitMs`, where an ask or a move names it, is from 1 000 to 86 400 000 milliseconds, and one longer than the
   question wait is held to it, so `dueAt` never stands further than that wait from the moment a question reaches
@@ -731,9 +729,9 @@ recommendation's reason. The source is the voice a reply is heard in, whatever `
     supervisor with its due time the question wait from the moment, its `readdressedBy` and `readdressedAt` null, and it is told as
     `question.changed`. A settled question is put nowhere, and a change naming the addressee the question
     already has is answered 409 `conflict`;
-  - **its clock:** a question the supervisor holds has the question wait, and once it passes the service puts it
-    to a person; one put to a person has his wait, counted from the moment it is put to him, and settles on its
-    recommendation once it passes (「The due time」 and 「When the due time passes」 above);
+  - **its clock:** a question the supervisor holds has the question wait, and once it has passed twice the
+    recommendation settles it; one put to a person has his wait, counted from the moment it is put to him,
+    and settles on its recommendation once it passes (「The due time」 and 「When the due time passes」 above);
   - **the list's filter,** `addressee`, one or several comma-separated;
   - **the bmo-receiver port,** which reads only the questions put to a person (「The bmo-receiver port」).
 - **The account that answers.** An ask may name `addresseeAccount`, the account whose person answers the question
@@ -799,7 +797,7 @@ with the events still to come; a page asked with none starts at the oldest the w
 | `review.created` | An entry appended to an item's review |
 | `queue.changed` | A queue paused, opened or its holds changed, by a change or by a hold running out |
 | `lease.created`, `lease.expired`, `lease.deleted` | A lease taken, run out, or given back or ended by its item's move |
-| `question.created`, `question.changed`, `question.due`, `question.deleted` | A question asked, moved, past its due time while open with no recommendation, or let go with its scope |
+| `question.created`, `question.changed`, `question.due`, `question.deleted` | A question asked, moved, past a due time that settles nothing, or let go with its scope |
 | `reply.created` | A reply given |
 | `subscription.created`, `subscription.changed`, `subscription.deleted` | A subscription made, changed, moved to `failing` or back to `active`, or deleted or run out |
 

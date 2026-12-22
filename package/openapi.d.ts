@@ -746,7 +746,7 @@ export interface components {
             found: string | null;
             /**
              * @description What the work is to reach; null only on an item raised before the three were fields, whose text is its
-             *     `brief`. The work to do stands in the item's plan, never here.
+             *     `brief`.
              * @default null
              */
             goal: string | null;
@@ -1157,7 +1157,7 @@ export interface components {
             round?: number | null;
             /**
              * Format: int64
-             * @description The stage of the item's work order, from 1; left out for the work whole.
+             * @description The stage of the item's work, from 1; left out for the work whole.
              */
             stage?: number | null;
         };
@@ -1255,8 +1255,9 @@ export interface components {
             createdAt: number;
             /**
              * Format: int64
-             * @description Epoch milliseconds its holder's time runs out: while the supervisor holds it, when the service puts it to a
-             *     person; while a person holds it, when its recommendation settles it. Null while paused or once settled.
+             * @description Epoch milliseconds its holder's time runs out: while the supervisor holds it, when the supervisor is told it
+             *     fell due and, the time after, when its recommendation settles it; while a person holds it, when its
+             *     recommendation settles it. Null while paused or once settled.
              */
             dueAt: number | null;
             /**
@@ -1275,8 +1276,8 @@ export interface components {
              */
             readdressedAt: number | null;
             /**
-             * @description The caller that put it to a person in the supervisor's place, or `due time` where the service did once the
-             *     supervisor's time ran out; null where nobody did.
+             * @description The caller that put it to a person in the supervisor's place, `due time` on a stored question no caller put
+             *     there; null where nobody did.
              * @default null
              */
             readdressedBy: string | null;
@@ -1505,7 +1506,7 @@ export interface components {
             round: number;
             /**
              * Format: int64
-             * @description The stage of the item's work order the entry is about, from 1, or null for the work whole.
+             * @description The stage of the item's work the entry is about, from 1, or null for the work whole.
              */
             stage: number | null;
         };

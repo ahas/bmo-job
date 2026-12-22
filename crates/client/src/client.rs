@@ -294,7 +294,7 @@ impl JobClient {
     self.answer(self.get(&["items", &item_id.to_string(), "rewrites"]).query(query)).await
   }
 
-  /// Rewrites an item's own words, its plan ahead of the work written with them. Answers the item as it stands.
+  /// Rewrites an item's own words. Answers the item as it stands.
   pub async fn rewrite_item(&self, item_id: i64, rewrite: &ItemRewrite) -> Result<Item, ClientFailure> {
     self.answer(self.post(&["items", &item_id.to_string(), "rewrites"]).json(rewrite)).await
   }

@@ -1,4 +1,4 @@
-//! `bmo-job queue`, `bmo-job lease`, `bmo-job work-order` and the operator's forms of `bmo-job job set` and
+//! `bmo-job queue`, `bmo-job lease` and the operator's forms of `bmo-job job set` and
 //! `job note` from a shell (docs/cli.md, 「Operating the queue」): the queues, their holds and the leases
 //! read, and the queue operated, through the same operations the queue tool's entries make. A reading is
 //! anyone's; a change is a person's shell's alone, since a harness's or a job's shell names nobody the verb

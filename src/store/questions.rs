@@ -19,9 +19,9 @@ const QUESTION_COLUMNS: &str = "id, item_id, asker_name, scope, addressee, addre
   due_at, remaining_ms, due_told, told_by_asker, heard_through, wait_ms, readdressed_by, readdressed_at, told_as, \
   supervisor_only, created_at";
 
-/// The question wait where the deployment names none: how long the supervisor holds a question before the service
-/// puts it to a person, the wait a person is given where the ask or the move names none, and the longest he is
-/// given where one names more (docs/settings.md, `[questions]`).
+/// The question wait where the deployment names none: how long from each due time the supervisor is given on a
+/// question, the wait a person is given where the ask or the move names none, and the longest he is given where
+/// one names more (docs/settings.md, `[questions]`).
 pub const QUESTION_WAIT_MS: i64 = 60_000;
 /// The least and longest wait an ask, a move or the deployment may name.
 pub const LEAST_WAIT_MS: i64 = 1_000;
@@ -242,10 +242,10 @@ pub(crate) async fn delete_question(tx: &mut Tx, id: i64, now: i64) -> Result<()
 /// The actor a reply the due time settled carries; its source says the recommendation gave it.
 const DUE_TIME_ACTOR: &str = "due time";
 
-/// Puts each open question the supervisor holds whose due time has passed by `now` to a person, his due time
-/// `wait` from now; settles each open question put to a person whose due time has passed with its recommendation,
-/// one told of as due before it was given one among them, and tells once of each such question that has none,
-/// which stays open for a person (docs/api.md, 「When the due time passes」).
+/// Brings each question the supervisor holds that has fallen due by `now` forward, its next due time `wait` from
+/// now; settles each open question put to a person whose due time has passed with its recommendation, one told of
+/// as due before it was given one among them, and tells once of each such question that has none, which stays open
+/// for a person (docs/api.md, 「When the due time passes」).
 pub(crate) async fn tell_due_questions(tx: &mut Tx, now: i64, wait: i64) -> Result<usize, Refusal> {
   let handed = hand_over_due_questions(tx, now, wait).await?;
   let rows = sqlx::query(&format!(

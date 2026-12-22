@@ -43,7 +43,7 @@ pub fn document(generator: &mut SchemaGenerator) -> Map<String, Value> {
     json!({
       "title": "bmo-job",
       "version": env!("CARGO_PKG_VERSION"),
-      "description": "A todo kept as middleware: items, notes, reports, work orders and their tasks, queues, leases \
+      "description": "A todo kept as middleware: items, notes, reports, queues, leases \
         on items, questions and their replies, and subscriptions, stored and served through this API and nothing \
         else. The service never executes: it launches no run; the calls it makes are deliveries to the addresses \
         its subscribers registered and, where one is named, what it asks of and writes in the account service. Work reaches whoever does it two ways, side by \

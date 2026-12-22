@@ -40,8 +40,8 @@ No caller is marked as an approver. An approval opens a draft where the call is 
 A deployment marks as supervising the caller whose token the supervisors of its work carry, and no other. Every
 caller it leaves unmarked, and the shared token, answers for a person: the console a person answers from among
 them. A deployment that marks none has no caller that settles a question put to the supervisor or asks a person, so
-every question waits with the supervisor until it is withdrawn, and no caller but a hand one permits a merge, so
-nothing any job wrote can reach a main branch. The caller a job's own run carries is never a marked one: the
+every question stays with the supervisor until it is withdrawn or its recommendation settles it, and no caller but
+a hand one permits a merge, so nothing any job wrote can reach a main branch. The caller a job's own run carries is never a marked one: the
 shared token is what a run is handed, and a worker's close is bound by it to what its review examined.
 
 ### `[accounts]`
@@ -80,7 +80,7 @@ How long a question waits on whoever holds it (docs/api.md, 「Questions and rep
 
 | Key | What it holds |
 |---|---|
-| `wait_ms` | The question wait, 1 000 to 86 400 000 milliseconds; left out, 60 000, a minute. A question the supervisor holds waits on it this long, and is then put to a person by the service; a question put to a person waits on him this long where its ask or the supervisor's move names no shorter wait, and its recommendation then settles it. A value outside the range is refused at start |
+| `wait_ms` | The question wait, 1 000 to 86 400 000 milliseconds; left out, 60 000, a minute. On a question the supervisor holds, the supervisor is told it fell due once this long has passed and has as long again, after which its recommendation settles it; a question put to a person waits on him this long where its ask or the supervisor's move names no shorter wait, and its recommendation then settles it. A value outside the range is refused at start |
 
 It binds every caller alike: an ask or a move naming a longer wait is held to it, and a question the supervisor
 holds is never paused, so no caller keeps a question waiting longer than the deployment says.

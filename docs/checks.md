@@ -48,7 +48,7 @@ instead, the section says so.
 
 - **`docs/openapi.json`** is compared with what the code generates; a difference fails, and `bmo-job openapi`
   writes it again.
-- **The tools** are exactly the draft's twenty-two, in its order, each calling a route the document states.
+- **The tools** are exactly the draft's twenty, in its order, each calling a route the document states.
 - **Every stated route is served:** a request on each answers with anything but `no-route`.
 - **The TypeScript types** in `package/` are compared with what openapi-typescript generates from the committed
   document, by the package's own test; `bun run generate` in `package/` writes them again.
@@ -75,5 +75,5 @@ instead, the section says so.
   resolves outside the root fails. A dependency taken from the workspace is checked where the workspace's
   shared table names it.
 - **No other unit's crate.** A dependency named `bmo-` something fails unless it is one of the base libraries
-  `bmo-chat`, `bmo-chat-client`, `bmo-app-service` and `bmo-ui`, or a crate of this repository reached by a
+  `bmo-app-transport`, `bmo-chat`, `bmo-chat-client`, `bmo-app-service` and `bmo-ui`, or a crate of this repository reached by a
   path inside it. The name read is the package's own where a dependency renames it.

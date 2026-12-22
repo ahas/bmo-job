@@ -580,7 +580,7 @@
           },
           "goal": {
             "default": null,
-            "description": "What the work is to reach; null only on an item raised before the three were fields, whose text is its\n`brief`. The work to do stands in the item's plan, never here.",
+            "description": "What the work is to reach; null only on an item raised before the three were fields, whose text is its\n`brief`.",
             "type": [
               "string",
               "null"
@@ -1642,7 +1642,7 @@
             ]
           },
           "stage": {
-            "description": "The stage of the item's work order, from 1; left out for the work whole.",
+            "description": "The stage of the item's work, from 1; left out for the work whole.",
             "format": "int64",
             "type": [
               "integer",
@@ -1862,7 +1862,7 @@
             "type": "integer"
           },
           "dueAt": {
-            "description": "Epoch milliseconds its holder's time runs out: while the supervisor holds it, when the service puts it to a\nperson; while a person holds it, when its recommendation settles it. Null while paused or once settled.",
+            "description": "Epoch milliseconds its holder's time runs out: while the supervisor holds it, when the supervisor is told it\nfell due and, the time after, when its recommendation settles it; while a person holds it, when its\nrecommendation settles it. Null while paused or once settled.",
             "format": "int64",
             "type": [
               "integer",
@@ -1899,7 +1899,7 @@
           },
           "readdressedBy": {
             "default": null,
-            "description": "The caller that put it to a person in the supervisor's place, or `due time` where the service did once the\nsupervisor's time ran out; null where nobody did.",
+            "description": "The caller that put it to a person in the supervisor's place, `due time` on a stored question no caller put\nthere; null where nobody did.",
             "type": [
               "string",
               "null"
@@ -2450,7 +2450,7 @@
             "type": "integer"
           },
           "stage": {
-            "description": "The stage of the item's work order the entry is about, from 1, or null for the work whole.",
+            "description": "The stage of the item's work the entry is about, from 1, or null for the work whole.",
             "format": "int64",
             "type": [
               "integer",
@@ -2881,7 +2881,7 @@
     }
   },
   "info": {
-    "description": "A todo kept as middleware: items, notes, reports, work orders and their tasks, queues, leases on items, questions and their replies, and subscriptions, stored and served through this API and nothing else. The service never executes: it launches no run; the calls it makes are deliveries to the addresses its subscribers registered and, where one is named, what it asks of and writes in the account service. Work reaches whoever does it two ways, side by side: pushed, as the events of a subscription it registered, and pulled, by a lease. Who a member belongs to is opaque to the service: scope and the <role>Name fields are the caller's strings, and labels the caller's metadata.",
+    "description": "A todo kept as middleware: items, notes, reports, queues, leases on items, questions and their replies, and subscriptions, stored and served through this API and nothing else. The service never executes: it launches no run; the calls it makes are deliveries to the addresses its subscribers registered and, where one is named, what it asks of and writes in the account service. Work reaches whoever does it two ways, side by side: pushed, as the events of a subscription it registered, and pulled, by a lease. Who a member belongs to is opaque to the service: scope and the <role>Name fields are the caller's strings, and labels the caller's metadata.",
     "title": "bmo-job",
     "version": "0.0.0"
   },

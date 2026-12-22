@@ -1,6 +1,6 @@
 //! The queue operated through the operations the queue tool's entries and the command line share, against the real
 //! server, and the command line's judgement of whose shell it runs in (docs/tools.md, 「Who may operate the queue」,
-//! 「Items, work orders and tasks」 and 「The queue, its holds and its leases」; docs/cli.md, 「Operating the queue」).
+//! 「Items」 and 「The queue, its holds and its leases」; docs/cli.md, 「Operating the queue」).
 
 use crate::support;
 

@@ -67,8 +67,9 @@ pub struct Question {
   /// The answer the asker would take by itself, and why; null where it would not decide alone.
   pub recommendation: Option<QuestionRecommendation>,
   pub state: QuestionState,
-  /// Epoch milliseconds its holder's time runs out: while the supervisor holds it, when the service puts it to a
-  /// person; while a person holds it, when its recommendation settles it. Null while paused or once settled.
+  /// Epoch milliseconds its holder's time runs out: while the supervisor holds it, when the supervisor is told it
+  /// fell due and, the time after, when its recommendation settles it; while a person holds it, when its
+  /// recommendation settles it. Null while paused or once settled.
   pub due_at: Option<i64>,
   /// Whether the asker puts it before whoever answers it itself, so no consumer of the events tells of it.
   pub told_by_asker: bool,
@@ -78,8 +79,8 @@ pub struct Question {
   pub told_as: Option<String>,
   /// The last reply its asker has been handed; null where it has been handed none.
   pub heard_through: Option<i64>,
-  /// The caller that put it to a person in the supervisor's place, or `due time` where the service did once the
-  /// supervisor's time ran out; null where nobody did.
+  /// The caller that put it to a person in the supervisor's place, `due time` on a stored question no caller put
+  /// there; null where nobody did.
   #[serde(default)]
   pub readdressed_by: Option<String>,
   /// Epoch milliseconds it was put to a person in the supervisor's place; null where it was not.

@@ -144,8 +144,8 @@ impl Store {
     })
   }
 
-  /// The store whose questions wait `wait_ms` on whoever holds them: the supervisor before the service puts one to
-  /// a person, and a person at the most before its recommendation settles it; a minute where this is not called.
+  /// The store whose questions wait `wait_ms`: the supervisor from each due time it is given, and a person at the
+  /// most before its recommendation settles it; a minute where this is not called.
   #[must_use]
   pub fn with_question_wait(mut self, wait_ms: i64) -> Self {
     self.question_wait_ms = wait_ms;

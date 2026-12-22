@@ -26,8 +26,8 @@ token_file = "/srv/job/accounts.token"
 [unattended]
 labels = ["lane=pr-review"]
 
-# How long a question waits on the supervisor before it is put to a person, and on a person before its
-# recommendation settles it; no caller waits longer.
+# How long before the supervisor is told a question fell due, as long again before its recommendation settles
+# it, and on a person before the recommendation does; no caller waits longer.
 [questions]
 wait_ms = 60000
 

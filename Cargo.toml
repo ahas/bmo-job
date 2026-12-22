@@ -13,9 +13,9 @@ publish = false
 
 [workspace.dependencies]
 axum = { version = "0.8.9", features = ["macros", "multipart", "ws"] }
-# The application SDK's service skeleton, a base library: the refusal every answer refuses in.
 # The road between units of one machine: the socket beside a port.
 bmo-app-transport = { path = "../../base/app-sdk/crates/transport" }
+# The application SDK's service skeleton, a base library: the refusal every answer refuses in.
 bmo-app-service = { path = "../../base/app-sdk/crates/service" }
 bmo-job-client = { path = "crates/client" }
 bmo-job-plugin = { path = "crates/plugin" }
@@ -46,7 +46,7 @@ url = "2.5.8"
 
 [package]
 name = "bmo-job"
-description = "A todo kept as middleware: items, notes, reports, work orders, queues, leases, questions and subscriptions, stored and served through one API."
+description = "A todo kept as middleware: items, notes, reports, queues, leases, questions and subscriptions, stored and served through one API."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

@@ -30,7 +30,7 @@ pub struct Review {
   pub item_id: i64,
   /// The caller's reference of the run whose work is examined, or null.
   pub r#ref: Option<String>,
-  /// The stage of the item's work order the entry is about, from 1, or null for the work whole.
+  /// The stage of the item's work the entry is about, from 1, or null for the work whole.
   pub stage: Option<i64>,
   /// The turn of the examination the entry belongs to, from 1.
   pub round: i64,
@@ -53,7 +53,7 @@ pub struct NewReview {
   /// The caller's reference of the run whose work is examined.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub r#ref: Option<String>,
-  /// The stage of the item's work order, from 1; left out for the work whole.
+  /// The stage of the item's work, from 1; left out for the work whole.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub stage: Option<i64>,
   /// The turn of the examination, from 1; 1 where left out.

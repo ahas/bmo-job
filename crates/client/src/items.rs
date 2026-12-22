@@ -222,7 +222,7 @@ pub struct Item {
   #[serde(default)]
   pub background: Option<String>,
   /// What the work is to reach; null only on an item raised before the three were fields, whose text is its
-  /// `brief`. The work to do stands in the item's plan, never here.
+  /// `brief`.
   #[serde(default)]
   pub goal: Option<String>,
   /// What was found of the work before the item was raised, as far as whoever raised it looked: a fault's cause,

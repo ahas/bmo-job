@@ -91,8 +91,8 @@ async fn supersede(
 }
 
 impl Store {
-  /// Rewrites the item's own words in one act: the texts, the conversation and the plan ahead of the work go in
-  /// one transaction, and the background and goal this takes out of the item become one rewrite row. The answer
+  /// Rewrites the item's own words in one act: the texts and the conversation go in one
+  /// transaction, and the background and goal this takes out of the item become one rewrite row. The answer
   /// says what the change does to the work a lease stands for, which is that it runs on to its end.
   pub async fn rewrite_item(
     &self,

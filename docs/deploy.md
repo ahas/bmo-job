@@ -65,14 +65,14 @@ bmo-testbed's. This document states what the declaration says of this service.
 - **A close ends at the merge.** `bmo job close` checks what the job changed, pushes its commits onto the
   remote's main and leaves the item waiting for this repository's batch deployment (docs/cli.md, 「`bmo-job job
   close`」). It runs no suite and waits for no deployment. A job whose work spans repositories closes every
-  checkout it changed in one close, each repository's commits pushed onto its own main and its pair written
-  on the item (docs/cli.md, 「Several checkouts in one close」).
+  checkout it changed in one close, each repository's commits pushed onto its own main and its entry written
+  on the item's record of closes (docs/cli.md, 「Several checkouts in one close」).
 - **The batch deployment.** Every commit a close leaves on main in a repository with a deploy tree, its
-  `testbed.toml` naming a `[deploy] root`, waits there, its item labelled
-  `close-phase:<repository>` `waiting-batch` with the commit in `close-commit:<repository>` (docs/cli.md,
-  「`bmo-job job close`」), until one deployment of that repository puts main live, the waiting commits all at
-  once. An item whose work spans repositories waits until each of its repositories' commits is live. When that deployment is made, and who makes it, is the deployer's; the service
-  keeps no backlog and reads none, and the labels on the items are the whole record of what waits. A repository
+  `testbed.toml` naming a `[deploy] root`, waits there, the repository's entry in its item's `closeRecord` standing
+  at `waiting-batch` with the commit (docs/cli.md, 「`bmo-job job close`」), until one deployment of that repository
+  puts main live, the waiting commits all at once. An item whose work spans repositories waits until each of its
+  repositories' commits is live. When that deployment is made, and who makes it, is the deployer's; the service
+  keeps no backlog and reads none, and the items' close records are the whole record of what waits. A repository
   with no deploy tree is live at the merge and leaves nothing waiting (docs/cli.md, 「`bmo-job job close`」).
 - **The deployment record.** Each deployment writes `deployed.json` under the deploy root `[deploy] root` names
   (`~/.local/share/bmo-job`), holding the commit it put live, and appends a line to `deployed.log` beside it,
@@ -96,5 +96,6 @@ bmo-testbed's. This document states what the declaration says of this service.
   does for every repository: the suite is the deployment's business and no close runs it, so a batch carrying
   many commits runs it once over all of them. The suite is the Cargo workspace's tests and the TypeScript
   package's `check` script (`[test] languages`, its dependencies installed by `[test] setup`), and the quick
-  checks are the layout and the dependencies (`[check]`), beside this repository's own checks in `tests/`
+  checks are layout, dependencies, cargo profile, shared versions, personal data and language (`[check]`), beside
+  this repository's own checks in `tests/`
   (docs/checks.md).

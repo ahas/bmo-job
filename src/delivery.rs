@@ -1,7 +1,6 @@
 //! Webhook delivery: each active subscription with a url has its matching events posted there in event order,
 //! at least once, signed where it has a secret, and moved to failing after a run of failures; a failing one is
 //! still tried at a slow pace, and moved back to active by the first post taken (docs/api.md, "Subscriptions").
-//! It is the one call the service makes.
 
 use std::collections::HashMap;
 use std::fmt::Debug;

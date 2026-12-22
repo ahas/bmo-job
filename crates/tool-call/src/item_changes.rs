@@ -1,5 +1,5 @@
 //! One item changed as the queue tool's `bmo/todo_set` and `bmo-job job set` change it beyond its labels, through
-//! the job service's `PATCH /items/{itemId}` (bmo-job's `docs/tools.md`, 「Items, work orders and tasks」): its state,
+//! the job service's `PATCH /items/{itemId}` (bmo-job's `docs/tools.md`, 「Items」): its state,
 //! its place in its queue, its title and brief, and its notices, each where named and nothing else; and a note taken
 //! back. Who may make these changes is the operator's (`operator`).
 
