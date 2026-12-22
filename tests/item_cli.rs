@@ -5,8 +5,8 @@ use crate::support;
 
 use std::collections::BTreeMap;
 
+use bmo_job::item_cli::{AccountArgs, AddArgs, StopHereArgs, add, close, stop_here};
 use bmo_job::job_close::{Standing, waiting_commit, waiting_commits, write_standings};
-use bmo_job::todo_cli::{AddArgs, StopHereArgs, TodoArgs, add, close, stop_here};
 use bmo_job_client::{
   Close, ClosePhase, ItemChange, ItemQuery, ItemState, LeaseAsk, LeaseWait, NewItem, NewReview, PageQuery,
   ReportKind, ReviewKind,
@@ -60,7 +60,7 @@ async fn a_closing_leaves_its_reports_and_moves_no_state() {
 
   let lines = close(
     &client,
-    &TodoArgs {
+    &AccountArgs {
       done: item.id,
       report: Some("The work is done.".to_owned()),
       unfinished: Some("No hardware to reach.".to_owned()),
@@ -161,7 +161,7 @@ async fn each_repository_s_close_is_written_on_the_item_and_a_closing_names_ever
 
   let lines = close(
     &client,
-    &TodoArgs {
+    &AccountArgs {
       done: item.id,
       report: Some("The work is done.".to_owned()),
       unfinished: None,
@@ -205,7 +205,7 @@ async fn each_repository_s_close_is_written_on_the_item_and_a_closing_names_ever
 
   close(
     &client,
-    &TodoArgs {
+    &AccountArgs {
       done: item.id,
       report: None,
       unfinished: None,
@@ -434,7 +434,7 @@ async fn a_closing_carrying_a_page_hosted_elsewhere_is_refused() {
 
   close(
     &client,
-    &TodoArgs {
+    &AccountArgs {
       done: item,
       report: Some("See https://gist.github.com/someone/abc.".to_owned()),
       unfinished: None,
@@ -655,7 +655,7 @@ async fn a_closing_names_an_open_review_and_leaves_the_item_to_its_orderer() {
     round: None,
     labels: Default::default(),
   };
-  let closing = TodoArgs {
+  let closing = AccountArgs {
     done: item,
     report: Some("The work is done.".to_owned()),
     unfinished: None,

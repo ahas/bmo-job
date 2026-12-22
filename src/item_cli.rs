@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 
 use bmo_job_client::{JobClient, NewItem, NewReport, Report, ReportKind, ReviewKind, ReviewQuery};
 
@@ -14,11 +15,12 @@ use tool_call::labels::{self, Named};
 use crate::Settings;
 use crate::job_close::{waiting_commit, waiting_commits};
 use crate::outside::outside_refusal;
+use crate::shell::numbered;
 
 /// What a closing hands the service: the item, its report and what it could not reach, and the actor the
 /// reports are kept under.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct TodoArgs {
+pub struct AccountArgs {
   pub done: i64,
   pub report: Option<String>,
   pub unfinished: Option<String>,
@@ -160,7 +162,7 @@ pub const UNFINISHED_ACCOUNT_LABEL: (&str, &str) = ("account", "unfinished");
 /// so and its account as a final report. The item's state stays as it stands: it is done once whoever ordered the
 /// work takes it — its review, or whoever puts a waiting commit live —, and the last line says which it waits on.
 /// Each answer is printed as its JSON on a line.
-pub async fn close(client: &JobClient, args: &TodoArgs) -> Result<Vec<String>, String> {
+pub async fn close(client: &JobClient, args: &AccountArgs) -> Result<Vec<String>, String> {
   if args.done <= 0 {
     return Err("job account names the item by a positive number".to_owned());
   }
@@ -432,4 +434,199 @@ pub async fn set(service: &Service, args: &SetArgs) -> Result<(Vec<String>, bool
   }
 
   Ok((lines, refused.is_empty()))
+}
+
+// `job account`: the account of an item's finished work left on it from a shell outside a job, each report kept
+// printed as JSON and then what the item waits on.
+pub async fn job_account(
+  item: String,
+  report: Option<String>,
+  unfinished: Option<String>,
+  by: String,
+) -> Result<(), String> {
+  if in_job() {
+    return Err(format!(
+      "a job does not leave item {item}'s account with job account: run bmo job done in this job's shell once \
+       nothing of its work is left but the close, the deployment and checks on the live system"
+    ));
+  }
+
+  let done = numbered(&item).ok_or_else(|| format!("account {item:?} is not an item number"))?;
+  let client = client()?;
+  let args = AccountArgs {
+    done,
+    report,
+    unfinished,
+    by,
+  };
+
+  for line in close(&client, &args).await? {
+    println!("{line}");
+  }
+
+  Ok(())
+}
+
+// `job add`: a row raised out of the run's own work, printed as it was filed.
+pub async fn job_add(mut args: AddArgs, raised_by: Option<String>) -> Result<(), String> {
+  args.raised_by = match raised_by.as_deref() {
+    Some(said) => {
+      Some(numbered(said).ok_or_else(|| format!("--raised-by {said:?} is not an item number"))?)
+    }
+    None => None,
+  };
+
+  let client = client()?;
+
+  println!("{}", add(&client, &args).await?);
+
+  Ok(())
+}
+
+// `job set`: the labels merged onto the items named, each changed or refused printed on a line of its own; it ends
+// 1 where any item was refused.
+pub async fn job_set(
+  items: Vec<String>,
+  waiting: Option<String>,
+  labels: Vec<String>,
+  unset: Vec<String>,
+  flags: crate::operate_cli::ItemFlags,
+) -> ExitCode {
+  let change = match flags.change() {
+    Ok(change) => change,
+    Err(why) => {
+      eprintln!("job set: refused — {why}");
+      return ExitCode::FAILURE;
+    }
+  };
+
+  // One item's state, place, words or notices are the operator's change, made first; its labels, where named too,
+  // are then merged as any other's.
+  if change.names_anything() {
+    let [item] = items.as_slice() else {
+      eprintln!(
+        "job set: refused — a change of an item's state, place, title, brief or notices names one item by its \
+         number, and no --waiting; nothing was changed"
+      );
+      return ExitCode::FAILURE;
+    };
+
+    if waiting.is_some() {
+      eprintln!("job set: refused — --waiting names labels alone; nothing was changed");
+      return ExitCode::FAILURE;
+    }
+
+    if crate::operate_cli::ended("job set", crate::operate_cli::item_set(item, &change).await)
+      != ExitCode::SUCCESS
+    {
+      return ExitCode::FAILURE;
+    }
+
+    if labels.is_empty() && unset.is_empty() {
+      return ExitCode::SUCCESS;
+    }
+  }
+
+  let mut numbers = Vec::with_capacity(items.len());
+
+  for said in &items {
+    match numbered(said) {
+      Some(number) => numbers.push(number),
+      None => {
+        eprintln!("job set: {said:?} is not an item number");
+        return ExitCode::FAILURE;
+      }
+    }
+  }
+
+  let args = SetArgs {
+    items: numbers,
+    waiting,
+    set: labels,
+    unset,
+  };
+  let answered = match service() {
+    Ok(service) => set(&service, &args).await,
+    Err(why) => Err(why),
+  };
+
+  match answered {
+    Ok((lines, every)) => {
+      for line in lines {
+        println!("{line}");
+      }
+
+      if every { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+    }
+    Err(why) => {
+      eprintln!("job set: {why}");
+      ExitCode::FAILURE
+    }
+  }
+}
+
+// `job reassign`: the move made for the run's agent, a line a step, or the refusal saying why, who may act and the
+// next step.
+pub async fn job_reassign(item: String, moved: tool_call::reassign::Move) -> ExitCode {
+  let refused = |why: &str| {
+    eprintln!("reassign: refused — {why}");
+    ExitCode::FAILURE
+  };
+  // A harness's shell, and a job's run within it, may set any variable it likes, the agent's name among them: the
+  // verb is a person's shell's alone, and a supervisor moves work through its hosted entry, whose agent is the
+  // record's holder.
+  if let Some(variable) = ["CLAUDE_PID", "BMO_RUN_NAME"]
+    .into_iter()
+    .find(|name| std::env::var(name).is_ok_and(|value| !value.trim().is_empty()))
+  {
+    return refused(&format!(
+      "this shell is a harness's or a job's ({variable} is set), and its variables can name any agent: a supervisor \
+       moves work with its hosted bmo/job_reassign; nothing was stopped or changed"
+    ));
+  }
+
+  let Some(number) = numbered(&item) else {
+    return refused(&format!("{item:?} is not an item number"));
+  };
+
+  if let Err(why) = moved.labels() {
+    return refused(&why);
+  }
+
+  let agent = std::env::var("BMO_TURN_AGENT").unwrap_or_default();
+
+  if agent.trim().is_empty() {
+    return refused(
+      "this shell names no BMO_TURN_AGENT, and a job is stopped only for an agent named in the shell; set \
+       BMO_TURN_AGENT and run it again",
+    );
+  }
+  let reached = service().and_then(|job| {
+    let agency = tool_call::agency_service_of_job(&tool_call::Session::default())?;
+    Ok((job, agency))
+  });
+  let (job, agency) = match reached {
+    Ok(reached) => reached,
+    Err(why) => return refused(&format!("{why}: nothing was stopped or changed")),
+  };
+  let read = match tool_call::get(&job, &format!("/items/{number}"), &[]).await {
+    Ok(read) => read,
+    Err(why) => return refused(&format!("item {number} could not be read: {why}")),
+  };
+  let reach = tool_call::reassign::Reach {
+    job: &job,
+    agency: &agency,
+    agent: &agent,
+  };
+
+  match tool_call::reassign::reassign(reach, &read, &moved).await {
+    Ok(lines) => {
+      for line in lines {
+        println!("{line}");
+      }
+
+      ExitCode::SUCCESS
+    }
+    Err(why) => refused(&why),
+  }
 }

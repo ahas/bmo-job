@@ -6,12 +6,15 @@
 
 pub mod access;
 pub mod again;
+pub mod ask_cli;
 pub mod ask_words;
 pub mod clock;
+pub mod close_cli;
 pub mod close_line;
 pub mod close_watch;
 pub mod declared;
 pub mod delivery;
+pub mod item_cli;
 pub mod job_ask;
 pub mod job_close;
 pub mod operate_cli;
@@ -23,8 +26,8 @@ pub mod relations;
 pub mod server;
 pub mod settings;
 pub mod settle_settings;
+pub mod shell;
 pub mod store;
-pub mod todo_cli;
 
 use std::path::Path;
 use std::time::Duration;

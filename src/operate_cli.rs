@@ -11,7 +11,7 @@ use serde_json::Value;
 use tool_call::item_changes::{self, Change, Place, Wait};
 use tool_call::{Refused, Service, leases, operator, queues};
 
-use crate::todo_cli;
+use crate::item_cli;
 
 /// `bmo-job queue`.
 #[derive(Debug, Subcommand)]
@@ -201,7 +201,7 @@ fn item_number(said: &str) -> Result<i64, Refused> {
 }
 
 fn service() -> Result<Service, Refused> {
-  todo_cli::service().map_err(Refused::unanswered)
+  item_cli::service().map_err(Refused::unanswered)
 }
 
 /// A verb's lines printed, or its refusal said on standard error under the verb's name.

@@ -12,7 +12,7 @@ use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use bmo_job::todo_cli::{SetArgs, set};
+use bmo_job::item_cli::{SetArgs, set};
 use bmo_job_client::{
   Frozen, ItemChange, ItemState, JobClient, LeaseAsk, LeaseWait, NewReport, NewReview, ReportKind,
   ReviewKind, WaitQuery,

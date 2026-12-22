@@ -6,7 +6,7 @@ use bmo_job_client::{Item, JobClient, Question};
 
 use super::receiver::{Receiver, ReceiverFailure};
 use crate::again::{Halt, until_answered};
-use crate::todo_cli::ORDERED_BY;
+use crate::item_cli::ORDERED_BY;
 
 // The most items the search for a question's room reads, the item asked about and those it was raised from.
 const MOST_RAISERS: usize = 16;
