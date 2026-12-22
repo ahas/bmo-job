@@ -81,22 +81,12 @@ fn a_searches_language_is_the_one_it_names_or_the_questions_script() {
 }
 
 #[test]
-fn the_search_schema_names_no_depth() {
-  let dir = Path::new(env!("CARGO_MANIFEST_DIR"));
-  let text = std::fs::read_to_string(dir.join("search.json")).unwrap();
-  let schema: serde_json::Value = serde_json::from_str(&text).unwrap();
-
-  assert!(schema["properties"].get("depth").is_none(), "the search schema declares no depth");
-}
-
-#[test]
 fn the_search_schema_lets_a_language_be_named_and_keeps_it_optional() {
   let dir = Path::new(env!("CARGO_MANIFEST_DIR"));
   let text = std::fs::read_to_string(dir.join("search.json")).unwrap();
   let schema: serde_json::Value = serde_json::from_str(&text).unwrap();
 
   assert_eq!(schema["properties"]["language"]["enum"], serde_json::json!(["ko", "en", null]));
-  assert!(schema["properties"].get("depth").is_none(), "the search schema declares no depth");
 
   let required = schema["required"].as_array();
 

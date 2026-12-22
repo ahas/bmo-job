@@ -3,31 +3,14 @@
 //! "Its three texts").
 
 use crate::support;
+use crate::support::{AT_ONCE, moved, raised};
 
 use bmo_job_client::{
   ApprovalGiven, EventQuery, Item, ItemChange, ItemEvent, ItemQuery, ItemRewrite, ItemState, ItemsRelabel,
-  JobClient, LeaseAsk, LeaseWait, NewItem, NewReport, ReportKind, RunningWork, WaitQuery,
+  JobClient, LeaseAsk, NewItem, NewReport, ReportKind, RunningWork, WaitQuery,
 };
 
 use support::{APPROVER, CALLER, CALLER_TOKEN, START, Service};
-
-const AT_ONCE: LeaseWait = LeaseWait { wait_ms: None };
-
-fn raised(queue: &str, title: &str) -> NewItem {
-  NewItem {
-    title: title.to_owned(),
-    goal: format!("the goal of {title}"),
-    queue_name: queue.to_owned(),
-    ..NewItem::default()
-  }
-}
-
-fn moved(state: ItemState) -> ItemChange {
-  ItemChange {
-    state: Some(state),
-    ..ItemChange::default()
-  }
-}
 
 fn approval() -> ItemChange {
   ItemChange {
@@ -528,32 +511,6 @@ async fn no_lease_holds_an_item_s_own_words_fixed() {
 // The waiting reason an item carries from the event that put it in the queue (docs/api.md, "Its waiting
 // reason"): every road that opens an item keeps a reason on it in the same change, and a change of labels
 // that would leave an item standing in the queue without one is refused.
-
-#[tokio::test]
-async fn a_raise_that_opens_by_its_unattended_label_keeps_raised_as_its_waiting_reason() {
-  use std::collections::BTreeMap;
-
-  let service = Service::start_unattended(&["asked-by=owner"]).await;
-  let mut filed = raised("build", "filed by the owner");
-  filed.labels = BTreeMap::from([("asked-by".to_owned(), "owner".to_owned())]);
-  let opened = service.client().create_item(&filed).await.expect("raised");
-
-  assert_eq!(opened.state, ItemState::Open);
-  assert_eq!(opened.labels.get("wait-reason").map(String::as_str), Some("raised"));
-
-  let mut told = raised("build", "told its own reason");
-  told.labels = BTreeMap::from([
-    ("asked-by".to_owned(), "owner".to_owned()),
-    ("wait-reason".to_owned(), "filed".to_owned()),
-  ]);
-  let opened = service.client().create_item(&told).await.expect("raised");
-
-  assert_eq!(
-    opened.labels.get("wait-reason").map(String::as_str),
-    Some("filed"),
-    "a raise keeps the reason it carries"
-  );
-}
 
 #[tokio::test]
 async fn an_approval_that_opens_a_draft_writes_approved_as_its_waiting_reason() {

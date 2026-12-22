@@ -4,6 +4,7 @@
 //! ends; a wait that could never be met refused.
 
 use crate::support;
+use crate::support::moved;
 
 use bmo_job_client::{
   ClientFailure, CloseMove, ClosePhase, ClosesMove, EventQuery, HoldUntil, HoldWait, HoldWaitGiven, Item,
@@ -25,13 +26,6 @@ fn held_until(reason: &str, waits: &[(i64, HoldUntil)]) -> ItemChange {
         })
         .collect(),
     ),
-    ..ItemChange::default()
-  }
-}
-
-fn moved(state: ItemState) -> ItemChange {
-  ItemChange {
-    state: Some(state),
     ..ItemChange::default()
   }
 }

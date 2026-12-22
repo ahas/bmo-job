@@ -1,20 +1,11 @@
 //! Notes and reports on an item through the real server (docs/api.md, "Notes" and "Reports").
 
 use crate::support;
+use crate::support::raised;
 
 use bmo_job_client::{EventQuery, NewItem, NewNote, NewReport, PageQuery, ReportKind, WaitQuery};
 
 use support::Service;
-
-/// An item raised with the one text every item must carry.
-fn raised(queue: &str, title: &str) -> NewItem {
-  NewItem {
-    title: title.to_owned(),
-    goal: format!("the goal of {title}"),
-    queue_name: queue.to_owned(),
-    ..NewItem::default()
-  }
-}
 
 fn note(text: &str) -> NewNote {
   NewNote {

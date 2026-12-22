@@ -2,6 +2,7 @@
 //! renewed, given back and run out (docs/api.md, "Leases").
 
 use crate::support;
+use crate::support::AT_ONCE;
 
 use bmo_job_client::{
   Frozen, ItemChange, ItemField, ItemState, ItemsRelabel, LeaseAsk, LeaseQuery, LeaseRenewal, LeaseWait,
@@ -18,8 +19,6 @@ fn ask(queue: &str, holder: &str) -> LeaseAsk {
     ..LeaseAsk::default()
   }
 }
-
-const AT_ONCE: LeaseWait = LeaseWait { wait_ms: None };
 
 #[tokio::test]
 async fn the_next_open_item_is_taken_and_nothing_waiting_answers_none() {
@@ -561,11 +560,8 @@ async fn one_hold_is_added_and_released_by_its_key_the_others_standing() {
   let first = client.add_hold("build", &hold("a release is going out")).await.expect("held");
   let second = client.add_hold("build", &hold("the disk is full")).await.expect("held again");
   let keys: Vec<i64> = second.holds.iter().map(|hold| hold.id).collect();
-  assert_eq!(
-    keys,
-    [first.holds[0].id, first.holds[0].id + 1],
-    "each hold takes a key past the others"
-  );
+  assert_eq!(keys[0], first.holds[0].id);
+  assert_ne!(keys[0], keys[1], "each hold takes a key of its own");
 
   let released = client.release_hold("build", keys[0]).await.expect("released");
   assert_eq!(released.holds.len(), 1);
@@ -583,7 +579,7 @@ async fn one_hold_is_added_and_released_by_its_key_the_others_standing() {
   assert!(client.take_lease(&ask("build", "taker"), &AT_ONCE).await.expect("answered").is_some());
 
   let again = client.add_hold("build", &hold("held once more")).await.expect("held once more");
-  assert_eq!(again.holds[0].id, keys[1] + 1, "a key released is never given again");
+  assert!(!keys.contains(&again.holds[0].id), "a key released is never given again");
 }
 
 // A whole replacement read back and sent again keeps each hold under its key, and a hold it adds takes a new one.

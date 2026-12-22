@@ -3,6 +3,7 @@
 //! 「Items」 and 「The queue, its holds and its leases」; docs/cli.md, 「Operating the queue」).
 
 use crate::support;
+use crate::support::reached;
 
 use bmo_job_client::{ItemState, LeaseAsk, LeaseWait, NewNote, NoticesOff, QueueState, WaitQuery};
 use serde_json::Value;
@@ -10,10 +11,6 @@ use tool_call::item_changes::{self, Change, Place};
 use tool_call::{Service as Reached, leases, operator, queues};
 
 use support::{START, Service, TOKEN};
-
-fn reached(service: &Service) -> Reached {
-  Reached::new(service.url.clone(), TOKEN)
-}
 
 async fn read(service: &Reached, id: i64) -> Value {
   tool_call::get(service, &format!("/items/{id}"), &[]).await.expect("read")

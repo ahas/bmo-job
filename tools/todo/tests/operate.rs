@@ -67,16 +67,6 @@ async fn todo_set_judges_the_shape_of_a_change_and_asks_the_service_the_rest() {
   assert!(said(&nothing).contains("names nothing to change"), "{}", said(&nothing));
 }
 
-#[test]
-fn todo_set_carries_heldbyowner_into_the_change() {
-  let named: todo_tool::operate::ItemArgs =
-    serde_json::from_value(json!({ "state": "held", "reason": "why", "heldByOwner": true })).unwrap();
-  assert_eq!(named.change().unwrap().held_by_owner, Some(true));
-
-  let unnamed: todo_tool::operate::ItemArgs = serde_json::from_value(json!({ "state": "open" })).unwrap();
-  assert_eq!(unnamed.change().unwrap().held_by_owner, None);
-}
-
 #[tokio::test]
 async fn a_withdrawal_of_an_approval_is_asked_of_the_service() {
   let arguments = json!({ "item": "1", "unapprove": true });

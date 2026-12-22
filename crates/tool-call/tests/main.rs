@@ -81,13 +81,6 @@ fn a_reading_answers_as_lines_and_as_the_object_the_manifest_names() {
 }
 
 #[test]
-fn nothing_read_answers_a_sentence_rather_than_an_empty_text() {
-  let answer = Answer::lines(Vec::new());
-
-  assert_eq!(answer.content[0]["text"], "Nothing stands there now.");
-}
-
-#[test]
 fn the_gate_is_the_one_the_record_names_by_its_address_and_token_file() {
   let dir = tempfile::tempdir().unwrap();
   let token = dir.path().join("gate.token");

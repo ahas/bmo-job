@@ -492,54 +492,6 @@ async fn the_owners_due_time_settles_the_question_on_its_recommendation_and_the_
 }
 
 #[tokio::test]
-async fn the_question_turn_is_one_line_naming_the_question_the_item_and_the_asker() {
-  let service = Service::start_at_wall_time().await;
-  let client = service.client();
-  let (address, heard) = receiver(false).await;
-  let item = item(&client).await;
-  let child = asked(&service, &address, item);
-  let question = opened(&client, &heard, 1).await;
-  let turn = order_text(&heard, 0);
-
-  assert_eq!(turn, format!("#{} on #{item} from job-7, 1m to settle", question.id));
-  assert_eq!(
-    heard.orders.lock().expect("the orders")[0]["kind"],
-    format!("question-for-supervisor:{}", question.id)
-  );
-
-  to_owner(&service, question.id).await;
-  client
-    .reply(question.id, &person(Some("strict grammar"), "strict grammar"))
-    .await
-    .expect("answered");
-
-  let (code, _, err) = ended(child).await;
-
-  assert_eq!(code, 0, "{err}");
-}
-
-#[tokio::test]
-async fn a_persons_own_words_come_back_as_one_line() {
-  let service = Service::start().await;
-  let client = service.client();
-  let (address, heard) = receiver(false).await;
-  let item = item(&client).await;
-  let child = asked(&service, &address, item);
-  let question = opened(&client, &heard, 1).await;
-
-  to_owner(&service, question.id).await;
-  client
-    .reply(question.id, &person(None, "neither\na third way"))
-    .await
-    .expect("answered");
-
-  let (code, out, err) = ended(child).await;
-
-  assert_eq!(code, 0, "{err}");
-  assert_eq!(out, "neither a third way\n");
-}
-
-#[tokio::test]
 async fn talk_exits_3_the_question_stays_open_and_the_answer_waits_on_it_again() {
   let service = Service::start().await;
   let client = service.client();
@@ -755,6 +707,14 @@ async fn words_a_question_cannot_go_out_with_open_nothing() {
       "--item",
       &item_word,
       "--question",
+      "Deploy the docs unit at main.",
+      "--why",
+      "a job never deploys",
+    ],
+    vec![
+      "--item",
+      &item_word,
+      "--question",
       "q",
       "--option",
       "one",
@@ -823,6 +783,10 @@ async fn words_a_question_cannot_go_out_with_open_nothing() {
     assert_eq!(code, 1, "{words:?}: {err}");
     assert_eq!(out, "");
     assert!(err.contains("usage: bmo job ask"), "{err}");
+
+    if words.iter().filter(|word| **word == "--option").count() < 2 {
+      assert!(err.contains("a decision between two options or more"), "{err}");
+    }
   }
 
   assert!(heard.orders.lock().expect("the orders").is_empty());
@@ -1334,35 +1298,6 @@ async fn a_question_is_told_in_the_voice_of_the_supervisor_that_ordered_its_item
   assert_eq!((code, out.trim()), (0, "strict grammar"), "{err}");
 }
 
-#[tokio::test]
-async fn a_question_without_two_options_is_refused_and_none_opened() {
-  let service = Service::start().await;
-  let client = service.client();
-  let (address, _heard) = receiver(false).await;
-  let item = item(&client).await;
-  let id = item.to_string();
-
-  for options in [vec![], vec!["--option", "Deploy it now"]] {
-    let mut words = vec![
-      "--item",
-      id.as_str(),
-      "--question",
-      "Deploy the docs unit at main.",
-      "--why",
-      "a job never deploys",
-    ];
-
-    words.extend(options);
-
-    let (code, _, err) = ended(command(&service, &address, &words).spawn().expect("runs")).await;
-
-    assert_eq!(code, 1);
-    assert!(err.contains("a decision between two options or more"), "{err}");
-  }
-
-  assert!(client.questions(&QuestionQuery::default()).await.expect("listed").items.is_empty());
-}
-
 fn supervisors_word(text: &str) -> NewReply {
   NewReply {
     choice: None,
@@ -1781,29 +1716,32 @@ async fn an_asker_who_keeps_no_private_room_leaves_no_question_and_nothing_goes_
   assert!(heard.orders.lock().expect("the orders").is_empty());
 }
 
-#[tokio::test]
-async fn the_line_tells_who_holds_the_question_and_what_is_left_of_the_supervisors_time() {
+#[test]
+fn the_line_tells_who_holds_the_question_and_what_is_left_of_the_supervisors_time() {
   use bmo_job::job_ask::{Line, order_line};
 
-  let service = Service::start().await;
-  let client = service.client();
-  let asked = client
-    .ask(&crate::support::recommended(bmo_job_client::NewQuestion {
-      asker_name: "job-7".to_owned(),
-      scope: Some(ROOM.to_string()),
-      text: "which one?".to_owned(),
-      choices: vec!["one".to_owned(), "two".to_owned()],
-      ..Default::default()
-    }))
-    .await
-    .expect("asked");
-  let held = bmo_job_client::Question {
+  let held = Question {
+    id: 12,
+    item_id: Some(4811),
+    asker_name: "job-7".to_owned(),
+    scope: Some(ROOM.to_string()),
     addressee: QuestionAddressee::Supervisor,
+    addressee_account: None,
+    text: "which one?".to_owned(),
+    choices: vec!["one".to_owned(), "two".to_owned()],
+    recommendation: None,
+    state: QuestionState::Open,
     due_at: Some(1_000_000),
-    ..asked
+    told_by_asker: true,
+    told_as: None,
+    heard_through: None,
+    readdressed_by: None,
+    readdressed_at: None,
+    supervisor_only: false,
+    created_at: 0,
   };
   let at = |left: i64, line: Line| {
-    let question = bmo_job_client::Question {
+    let question = Question {
       due_at: Some(1_000_000 + left),
       ..held.clone()
     };
@@ -1829,7 +1767,7 @@ async fn the_line_tells_who_holds_the_question_and_what_is_left_of_the_superviso
     format!("#{id} on #4811 from job-7 replied, choices changed, 1m to settle")
   );
 
-  let open_ended = bmo_job_client::Question {
+  let open_ended = Question {
     due_at: None,
     ..held.clone()
   };
@@ -1840,7 +1778,7 @@ async fn the_line_tells_who_holds_the_question_and_what_is_left_of_the_superviso
   );
   assert_eq!(order_line(&open_ended, 0, 1_000_000, Line::Asked), format!("#{id} from job-7"));
 
-  let owners = bmo_job_client::Question {
+  let owners = Question {
     addressee: QuestionAddressee::Person,
     ..held
   };

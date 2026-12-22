@@ -3,10 +3,10 @@
 //! person it acts for, and stops on a termination signal even with a stream open (docs/settings.md, docs/cli.md).
 
 use crate::support;
+use crate::support::PATIENCE;
 
 use std::path::Path;
 use std::process::Stdio;
-use std::time::Duration;
 
 use bmo_job::Settings;
 use bmo_job_client::{ApprovalGiven, ApprovalKind, ItemChange, ItemState, JobClient, NewItem};
@@ -14,9 +14,6 @@ use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
 
 use support::{ACCOUNTS_TOKEN, APPROVER_ACCOUNT, Accounts, ROOT};
-
-/// How long a test lets the service take to come up or go down before it fails; a guard, never a wait.
-const PATIENCE: Duration = Duration::from_secs(30);
 
 fn written(dir: &Path, name: &str, text: &str) -> std::path::PathBuf {
   let path = dir.join(name);

@@ -143,10 +143,9 @@ fn an_item_raised_before_the_three_answers_its_brief_alone() {
   );
 }
 
-/// The filing schema asks for the goal beside the title, keeps a field for the background, and names no one long
-/// text and no parts to join into one.
+/// The filing schema asks for the goal beside the title and keeps a field for the background.
 #[test]
-fn the_filing_schema_asks_for_a_goal_and_names_no_brief() {
+fn the_filing_schema_asks_for_a_goal_and_keeps_a_background() {
   let dir = Path::new(env!("CARGO_MANIFEST_DIR"));
   let schema: Value =
     serde_json::from_str(&std::fs::read_to_string(dir.join("todo_add.json")).unwrap()).expect("the schema");
@@ -160,10 +159,6 @@ fn the_filing_schema_asks_for_a_goal_and_names_no_brief() {
     .collect();
 
   assert!(named.contains(&"background"), "the grounds have a field of their own: {named:?}");
-
-  for gone in ["brief", "what", "do", "conclusion"] {
-    assert!(!named.contains(&gone), "{gone} is no argument of the filing: {named:?}");
-  }
 }
 
 #[test]

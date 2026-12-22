@@ -5,12 +5,12 @@
 //! The command runs as its own process, spoken to over its pipes, and is taken down before each test ends.
 
 use crate::support;
+use crate::support::{PATIENCE, platform_draft};
 
 use std::collections::HashMap;
 use std::path::Path;
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use axum::body::Bytes;
 use axum::http::{HeaderMap, StatusCode};
@@ -24,9 +24,6 @@ use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 use tokio::sync::mpsc;
 
 use support::{APPROVER, APPROVER_TOKEN, CALLER, CALLER_TOKEN, Service, TOKEN};
-
-/// How long a test lets the server take to answer before it fails; a guard, never a wait.
-const PATIENCE: Duration = Duration::from_secs(30);
 
 /// The command, started with these arguments, spoken to line by line.
 struct Server {
@@ -471,21 +468,6 @@ async fn the_update_tool_sends_no_name_of_who_approves() {
   assert_eq!(sent, json!({ "approval": { "at": 5 } }));
   server.end().await;
   task.abort();
-}
-
-/// A draft of `account`, filed as the platform's.
-async fn platform_draft(service: &Service, title: &str, account: i64) -> Item {
-  service
-    .client()
-    .create_item(&bmo_job_client::NewItem {
-      title: title.to_owned(),
-      goal: format!("the goal of {title}"),
-      queue_name: "build".to_owned(),
-      account: Some(account),
-      ..bmo_job_client::NewItem::default()
-    })
-    .await
-    .expect("raised")
 }
 
 #[tokio::test]

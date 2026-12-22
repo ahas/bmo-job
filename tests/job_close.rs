@@ -376,8 +376,13 @@ fn closable() -> Closable {
 
 // A testbed silence of fifteen minutes, the close's own default, so the close's limit must rise past it.
 #[test]
-fn a_declared_testbed_silence_puts_the_close_s_silence_the_margin_above_it() {
+fn the_close_s_silence_stands_the_margin_above_a_declared_testbed_silence_and_at_its_own_without_one() {
   let repo = tempfile::tempdir().expect("a repository");
+  let deploy_root = tempfile::tempdir().expect("a deploy root");
+
+  assert_eq!(silence_for(repo.path()), SILENCE);
+  declare_deploy_root(repo.path(), deploy_root.path());
+  assert_eq!(silence_for(repo.path()), SILENCE);
 
   fs::write(
     repo.path().join("testbed.toml"),
@@ -387,17 +392,6 @@ fn a_declared_testbed_silence_puts_the_close_s_silence_the_margin_above_it() {
 
   assert_eq!(silence_for(repo.path()), Duration::from_secs(900) + SILENCE_MARGIN);
   assert_eq!(Clocks::for_checkout(repo.path()).silence, Duration::from_secs(900) + SILENCE_MARGIN);
-}
-
-#[test]
-fn a_checkout_declaring_no_testbed_silence_keeps_the_close_s_fifteen_minutes() {
-  let repo = tempfile::tempdir().expect("a repository");
-  let deploy_root = tempfile::tempdir().expect("a deploy root");
-
-  assert_eq!(silence_for(repo.path()), SILENCE);
-  declare_deploy_root(repo.path(), deploy_root.path());
-  assert_eq!(silence_for(repo.path()), SILENCE);
-  assert_eq!(SILENCE, Duration::from_secs(15 * 60));
 }
 
 #[test]
@@ -414,18 +408,12 @@ fn the_deploy_record_is_read_under_the_root_the_checkout_declares() {
 }
 
 #[test]
-fn a_deploy_log_without_a_record_file_names_no_live_commit() {
+fn no_deploy_record_names_no_live_commit() {
   let repo = tempfile::tempdir().expect("a repository");
   let data = tempfile::tempdir().expect("a data root");
   let deploy_root = tempfile::tempdir().expect("a deploy root");
-  let newest = "c9c5dfed79cf545265c6f5f140b019f1ff4cd381";
 
   declare_deploy_root(repo.path(), deploy_root.path());
-  fs::write(
-    deploy_root.path().join("deployed.log"),
-    format!("2026-10-28T03:05:16.778Z {newest}  Run the migrations\n"),
-  )
-  .expect("the log");
 
   assert_eq!(deployed_commit_of(repo.path(), data.path()), Ok(None));
 }

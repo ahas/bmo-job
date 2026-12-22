@@ -4,6 +4,7 @@
 //! under its key, and each owner it writes, the platform's among them, is written under it too.
 
 use crate::support;
+use crate::support::{PATIENCE, STRANGER, build_item};
 
 use std::time::Duration;
 
@@ -23,9 +24,7 @@ const TESTBED_KEY: &str = "testbed-key";
 const PROJECT_KEY: &str = "project-key";
 const NOBODY_KEY: &str = "nobody-key";
 // How long a test lets a write take before it fails; a guard, never a wait.
-const PATIENCE: Duration = Duration::from_secs(30);
 const PERSON: i64 = 7;
-const STRANGER: i64 = 8;
 
 /// The service judging as the deployment does, under a key of its own, with the keys of five units known to the
 /// account service and the relations the service's design declares standing as tuples.
@@ -47,15 +46,6 @@ async fn keyed() -> Service {
     service.accounts.give(&line.subject, &line.relation, &line.object);
   }
   service
-}
-
-fn raised(title: &str) -> NewItem {
-  NewItem {
-    title: title.to_owned(),
-    goal: format!("the goal of {title}"),
-    queue_name: "build".to_owned(),
-    ..NewItem::default()
-  }
 }
 
 fn asked(text: &str) -> NewQuestion {
@@ -86,7 +76,7 @@ async fn a_key_the_account_service_does_not_know_is_refused_and_no_bearer_at_all
 #[tokio::test]
 async fn a_key_that_holds_nothing_is_refused_on_every_class_of_route() {
   let service = keyed().await;
-  let item = service.client().create_item(&raised("sweep the yard")).await.expect("raised");
+  let item = service.client().create_item(&build_item("sweep the yard")).await.expect("raised");
   let nobody = service.client_with(NOBODY_KEY);
 
   let health = nobody.health().await.expect_err("health");
@@ -95,7 +85,10 @@ async fn a_key_that_holds_nothing_is_refused_on_every_class_of_route() {
   assert_eq!(nobody.item(item.id).await.expect_err("one item").status(), Some(403));
   assert_eq!(nobody.queues(&QueueQuery::default()).await.expect_err("the queues").status(), Some(403));
   assert_eq!(nobody.queue("build").await.expect_err("one queue").status(), Some(403));
-  assert_eq!(nobody.create_item(&raised("take it")).await.expect_err("a raise").status(), Some(403));
+  assert_eq!(
+    nobody.create_item(&build_item("take it")).await.expect_err("a raise").status(),
+    Some(403)
+  );
   assert_eq!(nobody.ask(&asked("Which way?")).await.expect_err("an ask").status(), Some(403));
 }
 
@@ -110,7 +103,7 @@ async fn a_unit_reaches_what_its_declared_relations_cover_and_no_more() {
     .expect("the testbed reads the readiness");
   let refused = service
     .client_with(TESTBED_KEY)
-    .create_item(&raised("not for the testbed"))
+    .create_item(&build_item("not for the testbed"))
     .await
     .expect_err("it holds viewer on the health alone");
   assert_eq!((refused.status(), refused.code()), (Some(403), Some("forbidden")));
@@ -123,7 +116,7 @@ async fn a_unit_reaches_what_its_declared_relations_cover_and_no_more() {
   );
 
   let agency = service.client_with(AGENCY_KEY);
-  let item = agency.create_item(&raised("tidy the shelf")).await.expect("the agency raises");
+  let item = agency.create_item(&build_item("tidy the shelf")).await.expect("the agency raises");
   assert_eq!(item.state, ItemState::Draft, "a unit's own raise is a draft, as the platform's was");
   agency.item(item.id).await.expect("and reads it");
   let listed = agency.items(&ItemQuery::default()).await.expect("and lists");
@@ -139,7 +132,7 @@ async fn the_project_unit_works_its_items_and_queues_and_nothing_of_the_whole_se
   let service = keyed().await;
   let project = service.client_with(PROJECT_KEY);
 
-  let item = project.create_item(&raised("plan the goal")).await.expect("files");
+  let item = project.create_item(&build_item("plan the goal")).await.expect("files");
   project.items(&ItemQuery::default()).await.expect("lists");
   project.item(item.id).await.expect("reads");
   let paused = QueueChange {
@@ -159,7 +152,7 @@ async fn a_unit_acts_for_a_person_only_where_it_acts_for_them_and_they_hold_the_
     .client_with(AGENCY_KEY)
     .create_item(&NewItem {
       account: Some(PERSON),
-      ..raised("mend the gate")
+      ..build_item("mend the gate")
     })
     .await
     .expect("raised for the person");
@@ -218,7 +211,7 @@ async fn a_platform_raise_makes_the_platform_its_owner_under_the_service_s_key()
   let service = keyed().await;
   let item = service
     .client_with(AGENCY_KEY)
-    .create_item(&raised("sort the mail"))
+    .create_item(&build_item("sort the mail"))
     .await
     .expect("raised");
 
@@ -234,11 +227,11 @@ async fn a_platform_raise_makes_the_platform_its_owner_under_the_service_s_key()
 #[tokio::test]
 async fn a_platform_raise_is_kept_while_the_account_service_is_down_and_its_owner_is_written_later() {
   let service = keyed().await;
-  let item = service.client().create_item(&raised("feed the cat")).await.expect("raised");
+  let item = service.client().create_item(&build_item("feed the cat")).await.expect("raised");
   service.accounts.set_down(true);
   let second = service
     .client()
-    .create_item(&raised("water the plants"))
+    .create_item(&build_item("water the plants"))
     .await
     .expect("kept all the same");
   service.accounts.set_down(false);
@@ -313,7 +306,7 @@ async fn an_owner_missed_while_the_service_runs_is_written_without_a_restart() {
   let relations = Relations::at(&service.accounts.url, ACCOUNTS_TOKEN).keyed(Some(OWN_KEY.to_owned()));
   let missed = async |title: &str| {
     service.accounts.set_down(true);
-    let item = service.client().create_item(&raised(title)).await.expect("kept all the same");
+    let item = service.client().create_item(&build_item(title)).await.expect("kept all the same");
     service.accounts.set_down(false);
     format!("job/item:{}", item.id)
   };

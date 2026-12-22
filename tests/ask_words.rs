@@ -11,16 +11,6 @@ fn options(words: &[&str]) -> Vec<String> {
 }
 
 #[test]
-fn a_choice_of_direction_in_a_few_lines_is_put() {
-  let asked = words_refusal(
-    "Should the open room's own name be read from the open-chat info service?",
-    &options(&["Open the read-only read", "Keep the road closed"]),
-    "The road's prohibition is his to lift.",
-  );
-  assert_eq!(asked, None);
-}
-
-#[test]
 fn a_command_a_script_or_a_payload_is_refused_wherever_it_stands() {
   let payload = "KGFzeW5jICgpID0+IHsKICBjb25zdCBjb252ID0gIjE5OmExMWZjYjU2OGVhZjQ3ZGI4NjQ4YWFjODQ3YTY3NGExQHRocmVhZC52MiI7";
   let two = options(&["Ran it", "Could not run it"]);

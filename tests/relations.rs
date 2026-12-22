@@ -3,6 +3,7 @@
 //! what the person views, and a refusal where the account service cannot be asked.
 
 use crate::support;
+use crate::support::{OWNER, STRANGER, build_item};
 
 use std::collections::BTreeMap;
 
@@ -13,22 +14,10 @@ use bmo_job_client::{
 
 use support::Service;
 
-const OWNER: i64 = 7;
-const STRANGER: i64 = 8;
-
-fn raised(title: &str) -> NewItem {
-  NewItem {
-    title: title.to_owned(),
-    goal: format!("the goal of {title}"),
-    queue_name: "build".to_owned(),
-    ..NewItem::default()
-  }
-}
-
 fn owned_by(title: &str, account: i64) -> NewItem {
   NewItem {
     account: Some(account),
-    ..raised(title)
+    ..build_item(title)
   }
 }
 
@@ -42,7 +31,7 @@ fn approval() -> ItemChange {
 #[tokio::test]
 async fn a_person_s_own_raise_opens_on_their_word_and_makes_them_its_owner() {
   let service = Service::start().await;
-  let item = service.person(OWNER).create_item(&raised("tidy the shelf")).await.expect("raised");
+  let item = service.person(OWNER).create_item(&build_item("tidy the shelf")).await.expect("raised");
 
   assert_eq!((item.state, item.account), (ItemState::Open, Some(OWNER)));
   assert_eq!(item.approvals.len(), 1);
@@ -84,7 +73,7 @@ async fn a_platform_raise_for_an_owner_waits_on_a_person_who_holds_editor() {
 #[tokio::test]
 async fn a_person_reads_and_changes_only_what_they_are_related_to() {
   let service = Service::start().await;
-  let mine = service.person(OWNER).create_item(&raised("sort the mail")).await.expect("raised");
+  let mine = service.person(OWNER).create_item(&build_item("sort the mail")).await.expect("raised");
 
   let read = service.person(STRANGER).item(mine.id).await.expect_err("not theirs to read");
   assert_eq!((read.status(), read.code()), (Some(403), Some("forbidden")));
@@ -110,8 +99,12 @@ async fn a_person_reads_and_changes_only_what_they_are_related_to() {
 #[tokio::test]
 async fn the_lists_hold_what_the_person_views() {
   let service = Service::start().await;
-  let mine = service.person(OWNER).create_item(&raised("water the plants")).await.expect("raised");
-  let theirs = service.person(STRANGER).create_item(&raised("feed the cat")).await.expect("raised");
+  let mine = service
+    .person(OWNER)
+    .create_item(&build_item("water the plants"))
+    .await
+    .expect("raised");
+  let theirs = service.person(STRANGER).create_item(&build_item("feed the cat")).await.expect("raised");
   for item in [mine.id, theirs.id] {
     let question = NewQuestion {
       item_id: Some(item),
@@ -142,7 +135,7 @@ async fn the_queue_list_holds_the_queues_the_person_views() {
   for queue in ["build", "ship"] {
     let item = NewItem {
       queue_name: queue.to_owned(),
-      ..raised(&format!("an item of {queue}"))
+      ..build_item(&format!("an item of {queue}"))
     };
     service.client().create_item(&item).await.expect("raised");
   }
@@ -160,8 +153,8 @@ async fn the_queue_list_holds_the_queues_the_person_views() {
 #[tokio::test]
 async fn a_relabel_refuses_each_item_the_person_may_not_change() {
   let service = Service::start().await;
-  let mine = service.person(OWNER).create_item(&raised("paint the door")).await.expect("raised");
-  let theirs = service.person(STRANGER).create_item(&raised("fix the tap")).await.expect("raised");
+  let mine = service.person(OWNER).create_item(&build_item("paint the door")).await.expect("raised");
+  let theirs = service.person(STRANGER).create_item(&build_item("fix the tap")).await.expect("raised");
 
   let relabel = ItemsRelabel {
     ids: vec![mine.id, theirs.id],

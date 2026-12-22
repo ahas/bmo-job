@@ -3,6 +3,7 @@
 //! as held.
 
 use crate::support;
+use crate::support::{OWNER, STRANGER, build_item};
 
 use bmo_job::PlatformMode;
 use bmo_job::owners::write_owners;
@@ -10,18 +11,6 @@ use bmo_job::relations::Relations;
 use bmo_job_client::{ItemQuery, NewItem, QueueQuery};
 
 use support::{ACCOUNTS_TOKEN, Service};
-
-const OWNER: i64 = 7;
-const STRANGER: i64 = 8;
-
-fn raised(title: &str) -> NewItem {
-  NewItem {
-    title: title.to_owned(),
-    goal: format!("the goal of {title}"),
-    queue_name: "build".to_owned(),
-    ..NewItem::default()
-  }
-}
 
 #[test]
 fn the_mode_file_reads_standalone_or_console_and_anything_else_as_console() {
@@ -47,11 +36,11 @@ async fn standalone_judges_nothing_asks_nobody_and_leaves_each_owner_to_a_consol
     Relations::of(PlatformMode::Standalone, Some((&accounts.url, ACCOUNTS_TOKEN)))
   })
   .await;
-  let mine = service.person(OWNER).create_item(&raised("sort the mail")).await.expect("raised");
+  let mine = service.person(OWNER).create_item(&build_item("sort the mail")).await.expect("raised");
   let theirs = NewItem {
     account: Some(STRANGER),
     queue_name: "ship".to_owned(),
-    ..raised("call the plumber")
+    ..build_item("call the plumber")
   };
   let theirs = service.person(OWNER).create_item(&theirs).await.expect("filed for another");
 
@@ -79,7 +68,7 @@ async fn console_refuses_a_person_s_call_while_no_account_service_is_named() {
     ("a blank token", |accounts| Relations::at(&accounts.url, " ")),
   ] {
     let service = Service::start_judging(unnamed).await;
-    let item = service.client().create_item(&raised("sweep the yard")).await.expect("raised");
+    let item = service.client().create_item(&build_item("sweep the yard")).await.expect("raised");
 
     let refused = service.person(OWNER).item(item.id).await.expect_err("nothing judges it");
     assert_eq!((refused.status(), refused.code()), (Some(503), Some("access-unchecked")), "{case}");
@@ -94,7 +83,7 @@ async fn console_refuses_a_person_s_call_the_account_service_does_not_answer() {
   let address = format!("http://{}", closed.local_addr().expect("the port's address"));
   drop(closed);
   let service = Service::start_judging(|_| Relations::at(&address, ACCOUNTS_TOKEN)).await;
-  let item = service.client().create_item(&raised("mend the gate")).await.expect("raised");
+  let item = service.client().create_item(&build_item("mend the gate")).await.expect("raised");
 
   let refused = service.person(OWNER).item(item.id).await.expect_err("nobody answers");
   assert_eq!((refused.status(), refused.code()), (Some(503), Some("access-unchecked")));

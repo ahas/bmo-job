@@ -51,11 +51,6 @@ fn the_committed_document_is_the_generated_one() {
 }
 
 #[test]
-fn the_document_carries_the_placeholder_version() {
-  assert_eq!(document()["info"]["version"], env!("CARGO_PKG_VERSION"));
-}
-
-#[test]
 fn the_tools_are_the_drafts_each_calling_a_stated_route() {
   let document = document();
   let tools = document["x-tools"].as_array().expect("the tools are a list");

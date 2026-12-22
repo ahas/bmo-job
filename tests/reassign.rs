@@ -4,6 +4,7 @@
 //! loopback that answers its jobs and its job stop.
 
 use crate::support;
+use crate::support::reached;
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
@@ -25,10 +26,6 @@ use tool_call::reassign::{DEFAULT_REASON, Move, Reach, reassign};
 use support::{Service, TOKEN};
 
 const AGENT: &str = "the-supervisor";
-
-fn reached(service: &Service) -> Reached {
-  Reached::new(service.url.clone(), TOKEN)
-}
 
 fn labelled(pairs: &[(&str, &str)]) -> ItemChange {
   ItemChange {

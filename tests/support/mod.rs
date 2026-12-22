@@ -11,12 +11,14 @@ use std::time::Duration;
 use bmo_job::relations::Relations;
 use bmo_job::{Access, App, Caller, Clock, DeliveryPolicy, Questions, Store, Unattended};
 use bmo_job_client::{
-  ApprovalGiven, ConversationEntry, ConversationPiece, Item, ItemChange, ItemState, JobClient, NewItem,
+  ApprovalGiven, ConversationEntry, ConversationPiece, Item, ItemChange, ItemState, JobClient, LeaseWait,
+  NewItem,
 };
 use tempfile::TempDir;
 use tokio::io::AsyncReadExt;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::task::JoinHandle;
+use tool_call::Service as Reached;
 
 pub const ROOT: &str = env!("CARGO_MANIFEST_DIR");
 
@@ -38,6 +40,58 @@ pub const CALLER_TOKEN: &str = "caller-token";
 /// The caller every test's service marks as supervising the work, and its token.
 pub const SUPERVISOR: &str = "lead";
 pub const SUPERVISOR_TOKEN: &str = "supervisor-token";
+
+/// A person who owns items in platform mode, and one who is a stranger to them.
+pub const OWNER: i64 = 7;
+pub const STRANGER: i64 = 8;
+
+/// The wait of a lease ask that does not wait.
+pub const AT_ONCE: LeaseWait = LeaseWait { wait_ms: None };
+
+/// How long a test waits for what a process or a stream should give it.
+pub const PATIENCE: Duration = Duration::from_secs(30);
+
+/// An item to be raised in `queue`.
+pub fn raised(queue: &str, title: &str) -> NewItem {
+  NewItem {
+    title: title.to_owned(),
+    goal: format!("the goal of {title}"),
+    queue_name: queue.to_owned(),
+    ..NewItem::default()
+  }
+}
+
+/// An item to be raised in the `build` queue.
+pub fn build_item(title: &str) -> NewItem {
+  raised("build", title)
+}
+
+/// A change that moves an item to `state`.
+pub fn moved(state: ItemState) -> ItemChange {
+  ItemChange {
+    state: Some(state),
+    ..ItemChange::default()
+  }
+}
+
+/// The service as a tool of the service's own reaches it.
+pub fn reached(service: &Service) -> Reached {
+  Reached::new(service.url.clone(), TOKEN)
+}
+
+/// An item raised for `account`, which platform mode keeps a draft.
+pub async fn platform_draft(service: &Service, title: &str, account: i64) -> Item {
+  let item = service
+    .client()
+    .create_item(&NewItem {
+      account: Some(account),
+      ..build_item(title)
+    })
+    .await
+    .expect("raised");
+  assert_eq!(item.state, ItemState::Draft);
+  item
+}
 
 /// One message of an item's conversation, as a caller gives it: `at` left out stands for the write's own time,
 /// and a `message` of none is the filer naming no number (docs/api.md, Items, 「Its three texts」).
@@ -405,15 +459,6 @@ impl Service {
 
   pub async fn start_with(policy: DeliveryPolicy) -> Self {
     Self::start_on(policy, Unattended::default(), Questions::default(), access(), asking, START).await
-  }
-
-  /// The service whose clock stands at this machine's time, for a test whose due times are read against it.
-  pub async fn start_at_wall_time() -> Self {
-    let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).expect("the time");
-    let now = i64::try_from(since.as_millis()).expect("the time fits");
-
-    Self::start_on(quick_delivery(), Unattended::default(), Questions::default(), access(), asking, now)
-      .await
   }
 
   /// The service whose calls made for a person are judged by the relations `judging` makes of the test's account

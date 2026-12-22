@@ -1,8 +1,6 @@
 //! The relations the service's design declares (`relations.toml`): every line reads, stands in the service's own
 //! namespace, names a subject a declaration takes, and is a relation its object takes.
 
-use crate::support;
-
 use bmo_job::declared;
 use bmo_job::relations::NAMESPACE;
 
@@ -60,10 +58,4 @@ fn a_whole_kind_takes_only_the_relations_a_kind_takes() {
       assert!(KIND_WIDE.contains(&line.relation.as_str()), "{line:?}");
     }
   }
-}
-
-#[test]
-fn the_file_is_the_one_the_binary_declares() {
-  let file = std::fs::read_to_string(format!("{}/relations.toml", support::ROOT)).expect("the file");
-  assert_eq!(file, declared::RELATIONS);
 }

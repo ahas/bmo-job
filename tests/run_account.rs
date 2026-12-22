@@ -3,6 +3,7 @@
 //! another account it does not reach stays a draft with the approval kept as a recommendation.
 
 use crate::support;
+use crate::support::platform_draft;
 
 use std::collections::HashMap;
 
@@ -10,7 +11,7 @@ use axum::Router;
 use axum::extract::Query;
 use axum::http::StatusCode;
 use axum::routing::get;
-use bmo_job_client::{ItemState, NewItem};
+use bmo_job_client::ItemState;
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
@@ -49,27 +50,11 @@ async fn receiver() -> (Reached, JoinHandle<()>) {
   (Reached::new(format!("http://{address}"), "receiver-token"), task)
 }
 
-async fn platform_draft(service: &Service, title: &str, account: i64) -> i64 {
-  let item = service
-    .client()
-    .create_item(&NewItem {
-      title: title.to_owned(),
-      goal: format!("the goal of {title}"),
-      queue_name: "build".to_owned(),
-      account: Some(account),
-      ..NewItem::default()
-    })
-    .await
-    .expect("raised");
-  assert_eq!(item.state, ItemState::Draft);
-  item.id
-}
-
 #[tokio::test]
 async fn the_supervisor_of_an_account_opens_that_account_s_draft() {
   let service = Service::start().await;
   let (receiver, answering) = receiver().await;
-  let draft = platform_draft(&service, "own", SUPERVISED).await;
+  let draft = platform_draft(&service, "own", SUPERVISED).await.id;
   let account = agent_account(&receiver, SUPERVISOR).await.expect("the run's account");
   assert_eq!(account, SUPERVISED);
 
@@ -87,7 +72,7 @@ async fn the_supervisor_of_an_account_opens_that_account_s_draft() {
 async fn the_supervisor_of_an_account_only_recommends_another_account_s_draft() {
   let service = Service::start().await;
   let (receiver, answering) = receiver().await;
-  let draft = platform_draft(&service, "other", ELSEWHERE).await;
+  let draft = platform_draft(&service, "other", ELSEWHERE).await.id;
   let account = agent_account(&receiver, SUPERVISOR).await.expect("the run's account");
 
   let job = Reached::new(&service.url, SUPERVISOR_TOKEN);

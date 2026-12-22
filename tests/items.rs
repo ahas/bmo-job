@@ -2,6 +2,7 @@
 //! listed in queue order (docs/api.md, "Items").
 
 use crate::support;
+use crate::support::{moved, raised};
 
 use std::collections::BTreeMap;
 
@@ -11,22 +12,6 @@ use bmo_job_client::{
 };
 
 use support::{APPROVER, CALLER, CALLER_TOKEN, START, Service};
-
-fn raised(queue: &str, title: &str) -> NewItem {
-  NewItem {
-    title: title.to_owned(),
-    goal: format!("the goal of {title}"),
-    queue_name: queue.to_owned(),
-    ..NewItem::default()
-  }
-}
-
-fn moved(state: ItemState) -> ItemChange {
-  ItemChange {
-    state: Some(state),
-    ..ItemChange::default()
-  }
-}
 
 fn held_for(reason: &str) -> ItemChange {
   ItemChange {
@@ -697,6 +682,7 @@ async fn an_item_raised_with_an_unattended_label_opens_at_once_with_a_note_sayin
   let opened = client.create_item(&review).await.expect("raised");
   assert_eq!(opened.state, ItemState::Open, "an unattended label opens it at once");
   assert!(opened.approvals.is_empty(), "no approval is recorded");
+  assert_eq!(opened.labels.get("wait-reason").map(String::as_str), Some("raised"));
 
   let notes = client.notes(opened.id, &WaitQuery::default()).await.expect("its notes").items;
   assert_eq!(notes.len(), 1);
@@ -717,6 +703,16 @@ async fn an_item_raised_with_an_unattended_label_opens_at_once_with_a_note_sayin
     .map(|event| event.kind)
     .collect();
   assert_eq!(kinds, ["item.created", "note.created"].map(str::to_owned).to_vec());
+
+  let mut told = raised("base", "told its own reason");
+  told.labels = review_labels();
+  told.labels.insert("wait-reason".to_owned(), "filed".to_owned());
+  let told = client.create_item(&told).await.expect("raised");
+  assert_eq!(
+    told.labels.get("wait-reason").map(String::as_str),
+    Some("filed"),
+    "a raise keeps the reason it carries"
+  );
 
   // The pair opens only the item holding that key at that value; the key alone, or another value, opens nothing.
   for labels in [

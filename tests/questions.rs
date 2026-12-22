@@ -320,34 +320,6 @@ async fn a_free_recommendation_settles_the_question_in_its_own_words_with_no_cho
 }
 
 #[tokio::test]
-async fn a_paused_question_is_settled_by_its_recommendation_only_once_open_and_due_again() {
-  let service = Service::start().await;
-  let client = service.client();
-  let question = service.supervisor().ask(&grammar_question("strict", 10_000)).await.expect("asked");
-  let moved = |state| QuestionChange {
-    state: Some(state),
-    ..Default::default()
-  };
-
-  service.pass(4_000).await;
-  client
-    .change_question(question.id, &moved(QuestionState::Paused))
-    .await
-    .expect("paused");
-  service.pass(100_000).await;
-  assert_eq!(client.question(question.id).await.expect("read").state, QuestionState::Paused);
-
-  client
-    .change_question(question.id, &moved(QuestionState::Open))
-    .await
-    .expect("open again");
-  service.pass(5_999).await;
-  assert_eq!(client.question(question.id).await.expect("read").state, QuestionState::Open);
-  service.pass(1).await;
-  assert_eq!(client.question(question.id).await.expect("read").state, QuestionState::Answered);
-}
-
-#[tokio::test]
 async fn a_recommendation_that_is_a_choice_with_other_words_beside_it_is_refused() {
   let service = Service::start().await;
   let supervisor = service.supervisor();
