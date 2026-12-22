@@ -1,0 +1,407 @@
+//! `bmo-job job close` from a shell (docs/cli.md, docs/deploy.md): what the job changed checked, its commits
+//! pushed onto the remote's main, and the item left waiting for its repository's batch deployment. The close runs
+//! no suite and waits for no deployment. Where the close stands is written on the item it was told, as its record
+//! of closes: one entry per repository the work was closed in, each naming the commit its close left there, the
+//! entries standing in the order the change goes live.
+
+mod checks;
+mod declaration;
+mod git;
+mod refusals;
+mod several;
+mod standing;
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use crate::close_watch::{RealTime, Running, StepTime};
+
+pub use checks::{PassedCheck, SWEEP_UNAVAILABLE, local_log};
+use checks::{SWEEP, check, checkout_state, sweep};
+pub use declaration::deployed_commit_of;
+use declaration::{declaration, names_deploy_tree};
+pub use git::{COMMAND_WITHIN, REMOTE_WITHIN, repository_of};
+use git::{
+  Main, OwnCommit, fetched_main, git, is_ancestor, merged_list, own_commits, push, range_on_main, short_of,
+};
+pub use refusals::commits_refusal;
+use refusals::{message_refusal, reasons_refusal};
+use several::in_lines;
+pub use several::{Checkouts, FAILED_REPOSITORY_LINE, checkout_roots, close_checkouts};
+use standing::refused_before;
+pub use standing::{
+  ANSWER_WITHIN, Closing, STANDING_WITHIN, Standing, Stands, entry_of, keep_record, keep_standings,
+  move_of, moves_of, permission_refusal, waiting_commit, waiting_commits, write_standings,
+};
+
+/// How long the check may write nothing and touch nothing before it is hung, in a checkout whose declaration
+/// sets no testbed silence: the testbed's own ten-minute default and the margin above it.
+pub const SILENCE: Duration = Duration::from_secs(15 * 60);
+
+/// How far the close's silence stands above the testbed's own bound on a silent unit, so the testbed ends a hung
+/// unit first and names it.
+pub const SILENCE_MARGIN: Duration = Duration::from_secs(5 * 60);
+
+/// How long a process sent a TERM is given before a KILL.
+pub const GRACE: Duration = Duration::from_secs(10);
+
+/// How often the running check is looked at.
+pub const LOOK: Duration = Duration::from_millis(100);
+
+/// How often a running close says where it stands.
+pub const STANDING_EVERY: Duration = Duration::from_secs(60);
+
+/// The clocks a close keeps to (docs/cli.md, 「`bmo-job job close`」), each the constant of its name where a
+/// close runs for a job, and the time they are read on, the machine's own there.
+#[derive(Clone, Debug)]
+pub struct Clocks {
+  pub silence: Duration,
+  pub grace: Duration,
+  pub look: Duration,
+  pub standing_every: Duration,
+  pub time: Arc<dyn StepTime>,
+}
+
+impl Default for Clocks {
+  fn default() -> Self {
+    Self {
+      silence: SILENCE,
+      grace: GRACE,
+      look: LOOK,
+      standing_every: STANDING_EVERY,
+      time: Arc::new(RealTime),
+    }
+  }
+}
+
+impl Clocks {
+  /// The clocks a close keeps to in the checkout at `root`: the defaults, its silence read from the checkout's
+  /// declaration (`silence_for`).
+  pub fn for_checkout(root: &Path) -> Self {
+    Self {
+      silence: silence_for(root),
+      ..Self::default()
+    }
+  }
+
+  /// The clocks a close of several checkouts keeps to: the defaults, its silence the largest any of them gives
+  /// (`silence_for`).
+  pub fn for_checkouts(roots: &[PathBuf]) -> Self {
+    Self {
+      silence: roots.iter().map(|root| silence_for(root)).max().unwrap_or(SILENCE),
+      ..Self::default()
+    }
+  }
+}
+
+/// The close's silence in the checkout at `root`: the margin above the testbed silence its `testbed.toml` declares
+/// (`[test] silence_seconds`), else `SILENCE` where it declares none or its declaration does not read.
+pub fn silence_for(root: &Path) -> Duration {
+  declaration(root)
+    .and_then(|declaration| declaration.test?.silence_seconds)
+    .map_or(SILENCE, |seconds| Duration::from_secs(seconds).saturating_add(SILENCE_MARGIN))
+}
+
+/// What a close runs its check with: the testbed's command, the clocks it keeps to, the step it is running for a
+/// stop to end, and where its lines saying where it stands go.
+pub struct Steps<'a> {
+  pub testbed: &'a Path,
+  pub clocks: Clocks,
+  pub running: Running,
+  pub say: &'a dyn Fn(&str),
+}
+
+/// What a close is asked: why the commit goes live, and a reason for skipping the suite, which the close reads
+/// for its language alone since it runs no suite.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct JobCloseArgs {
+  pub then_reason: String,
+  pub skip_suite: Option<String>,
+}
+
+/// Closes a job's change: prepares it with the quick checks over the whole branch, checks what the job changed,
+/// pushes its commits onto the remote's main, and leaves the commit waiting there for its repository's batch
+/// deployment. A close with commits to push holds its repository's close line from before its rebase to the end of
+/// its push. The preparation and the check run as `steps` says, watched. `closing` says where the item's record
+/// stands and whose hand closes, and a head the record does not permit is refused before anything is read. `tell`
+/// is handed where the close stands as it moves: testing once the check starts, waiting for the batch once the
+/// commit stands on main in a repository that deploys, and off where it ends any other way. What comes back is
+/// what the close says of itself: the commits it merged and the check that passed.
+pub fn close(
+  root: &Path,
+  data_root: &Path,
+  args: &JobCloseArgs,
+  steps: &Steps,
+  closing: &Closing,
+  tell: &dyn Fn(Standing),
+) -> Result<Vec<String>, String> {
+  if let Some(refusal) = reasons_refusal(args).or_else(|| closing.refusal()) {
+    return Err(refusal);
+  }
+
+  let repository = repository_of(root);
+  // Whether the close wrote its standing on the item at all: one refused before it began takes back the
+  // permission it was never given leave to spend.
+  let started = std::cell::Cell::new(false);
+  let watched = |standing| {
+    started.set(true);
+    tell(standing);
+  };
+  let closed = merged(root, data_root, args, steps, &repository, closing, &watched);
+
+  match &closed {
+    Ok(Closed::Waiting(_, commit)) => tell(Standing::WaitingBatch(commit.clone())),
+    // A close that ended with nothing waiting spends the permission: the commit is live or deploys nothing.
+    Ok(Closed::Ended(_)) => tell(Standing::Off),
+    // A close refused before it began wrote nothing on the item and takes back nothing it was permitted.
+    Err(_) if started.get() => tell(Standing::GivenUp),
+    Err(_) => {}
+  }
+
+  closed.map(|closed| match closed {
+    Closed::Waiting(lines, _) | Closed::Ended(lines) => lines,
+  })
+}
+
+// How a close ended where it was not refused: its commit on main waiting for the batch deployment, or ended
+// with nothing to wait for, the commit already deployed or its repository deploying nothing.
+enum Closed {
+  Waiting(Vec<String>, String),
+  Ended(Vec<String>),
+}
+
+const ALREADY_DEPLOYED: &str = "this commit is already what is deployed";
+
+// A checkout as a close reads it before any check: what it leaves out, or what its check and its push need.
+enum Reading {
+  // The record already names its `HEAD` as live.
+  Deployed,
+  // Its `HEAD` stands on main and the item names it as waiting there: an earlier close checked and pushed it.
+  ClosedBefore { main: Main, head: String },
+  // It owes a check, and a push where main lacks its `HEAD`.
+  Owes(Prepared),
+}
+
+// A checkout that owes a check: its `HEAD`, the main it lands on, whether that main lacks `HEAD`, the base its
+// check reads the change since, its own commits past that base, and the lines saying which range was used and
+// how it was rebased. Where it has commits to push, its main and its base are read again inside its close line.
+struct Prepared {
+  root: PathBuf,
+  head: String,
+  main: Main,
+  to_push: bool,
+  base: String,
+  own: Vec<OwnCommit>,
+  notes: Vec<String>,
+  // Whether its declaration names a deploy tree, so a batch deployment puts its commit live.
+  deploys: bool,
+  // The check this machine's record says the checkout already passed, where a close of several is to leave it
+  // out of its check and its preparation.
+  skipped: Option<PassedCheck>,
+}
+
+// The checkout read as far as its close line: its record, its remote fetched, its range and the language of its
+// messages. `waiting` is the commit the item names as waiting on main for its repository, which
+// leaves a `HEAD` already on main out. Where the record permits no such head, the checkout is refused here, before
+// it is rebased, prepared or checked: a head holding commits the examination never saw is new work, and a clean
+// rebase onto a main that has moved on is the one change of the head the permission survives, which is why the
+// comparison is made against what needs pushing rather than against the head alone.
+fn read_checkout(
+  root: &Path,
+  data_root: &Path,
+  waiting: Option<&str>,
+  repository: &str,
+  closing: &Closing,
+) -> Result<Reading, String> {
+  let head =
+    git(root, &["rev-parse", "HEAD"]).map_err(|why| format!("the checkout is on no commit: {why}"))?;
+  let deploys = names_deploy_tree(root)?;
+  let deployed = deployed_commit_of(root, data_root)?;
+
+  // A commit its deployment already records as live runs nothing and ends clean.
+  if deployed.as_deref() == Some(head.as_str()) {
+    return Ok(Reading::Deployed);
+  }
+
+  let main = fetched_main(root)?;
+  let to_push = !is_ancestor(root, &head, &main.tip);
+
+  if to_push && let Some(refusal) = refused_before(closing, root, &main.tip, repository, &head) {
+    return Err(refusal);
+  }
+
+  if !to_push && waiting == Some(head.as_str()) {
+    return Ok(Reading::ClosedBefore { main, head });
+  }
+
+  let mut notes = Vec::new();
+  let base = if to_push {
+    main.tip.clone()
+  } else {
+    range_on_main(root, deployed.as_deref(), &head, &mut notes)?
+  };
+
+  let own = own_commits(root, &base)?;
+
+  if let Some(refusal) = message_refusal(&own, &main.name()) {
+    return Err(refusal);
+  }
+
+  Ok(Reading::Owes(Prepared {
+    root: root.to_owned(),
+    head,
+    main,
+    to_push,
+    base,
+    own,
+    notes,
+    deploys,
+    skipped: None,
+  }))
+}
+
+impl Prepared {
+  // Inside its close line: the remote fetched again and, where its main no longer stands under `HEAD`, the job's
+  // commits rebased onto it, said in one line. A checkout with uncommitted changes to tracked files is not rebased,
+  // and a rebase that stops on a conflict is aborted, leaving the checkout as it was; both are refused.
+  fn rebase_in_line(&mut self) -> Result<(), String> {
+    let main = fetched_main(&self.root)?;
+
+    if !is_ancestor(&self.root, &main.tip, &self.head) {
+      let changed = git(&self.root, &["diff", "--name-only", "HEAD"])?;
+
+      if !changed.is_empty() {
+        let paths: Vec<&str> = changed.lines().collect();
+
+        return Err(format!(
+          "{} has moved on, and the checkout holds uncommitted changes to {}, so it is not rebased; commit them or put them aside and close again",
+          main.name(),
+          paths.join(", ")
+        ));
+      }
+
+      if let Err(why) = git(&self.root, &["rebase", "--quiet", &main.tip]) {
+        let conflicted = git(&self.root, &["diff", "--name-only", "--diff-filter=U"]).unwrap_or_default();
+        let _ = git(&self.root, &["rebase", "--abort"]);
+        let paths = conflicted.lines().collect::<Vec<_>>().join(", ");
+
+        return Err(format!(
+          "the rebase onto {} stopped on a conflict in {} and was aborted, the checkout left as it was ({why}); rebase by hand with {}, resolve it and close again",
+          main.name(),
+          if paths.is_empty() { "an unnamed path".to_owned() } else { paths },
+          main.bring_up()
+        ));
+      }
+
+      let moved_from = std::mem::replace(&mut self.head, git(&self.root, &["rev-parse", "HEAD"])?);
+
+      self.notes.push(format!(
+        "rebased: HEAD moved from {} onto {}, and stands on {}",
+        short_of(&moved_from),
+        main.name(),
+        short_of(&self.head)
+      ));
+    }
+
+    self.to_push = !is_ancestor(&self.root, &self.head, &main.tip);
+    if self.to_push {
+      self.base = main.tip.clone();
+      self.own = own_commits(&self.root, &self.base)?;
+    }
+    self.main = main;
+    self.deploys = names_deploy_tree(&self.root)?;
+    Ok(())
+  }
+}
+
+// A checked commit landed: pushed where main lacks it, with the lines the close says of it and where it then
+// stands, waiting for the batch, or off where its repository has no deploy tree and the merge is the end.
+fn land(prepared: &Prepared) -> Result<(Vec<String>, Standing), String> {
+  let short = short_of(&prepared.head);
+  let main = prepared.main.name();
+  let mut lines = Vec::new();
+
+  if prepared.to_push {
+    push(&prepared.root, &prepared.main)?;
+    lines.push(format!("merged: {} onto {main}", merged_list(&prepared.own)));
+  } else {
+    lines.push(format!("merged: {short} already stands on {main}"));
+  }
+
+  match &prepared.skipped {
+    Some(pass) => lines.push(format!(
+      "check skipped: the change check passed at {} since {} over {} checkout(s), and nothing it read has moved since",
+      short_of(&prepared.head),
+      short_of(&prepared.base),
+      pass.saw
+    )),
+    None => lines.push(format!(
+      "checked: the static check passed over what changed since {}",
+      short_of(&prepared.base)
+    )),
+  }
+
+  // No batch deployment ever puts a repository with no deploy tree live, so its commit on main is the end.
+  if !prepared.deploys {
+    lines.push(format!("on main: {short} stands on {main}, and this repository deploys nothing"));
+    return Ok((lines, Standing::Off));
+  }
+
+  lines.push(format!("waiting for the batch deployment: {short} stands on {main}"));
+  Ok((lines, Standing::WaitingBatch(prepared.head.clone())))
+}
+
+// The lines every close opens with: why it goes live, and that a skip reason changes nothing.
+fn opening(args: &JobCloseArgs) -> Vec<String> {
+  let mut lines = vec![format!("job-close: {}", args.then_reason.trim())];
+
+  if args.skip_suite.is_some() {
+    lines.push("the suite is the deployment's: --skip-suite changes nothing".to_owned());
+  }
+
+  lines
+}
+
+fn merged(
+  root: &Path,
+  data_root: &Path,
+  args: &JobCloseArgs,
+  steps: &Steps,
+  repository: &str,
+  closing: &Closing,
+  tell: &dyn Fn(Standing),
+) -> Result<Closed, String> {
+  let mut lines = opening(args);
+  let mut prepared = match read_checkout(root, data_root, None, repository, closing)? {
+    Reading::Owes(prepared) => prepared,
+    Reading::Deployed | Reading::ClosedBefore { .. } => {
+      lines.push(ALREADY_DEPLOYED.to_owned());
+      return Ok(Closed::Ended(lines));
+    }
+  };
+
+  // Held from before the rebase to the end of the push, and let go however the close ends.
+  let held = in_lines(steps, root, &[&prepared])?;
+
+  if held.is_some() {
+    prepared.rebase_in_line()?;
+  }
+
+  lines.extend(prepared.notes.iter().cloned());
+
+  let found = checkout_state(root);
+
+  tell(Standing::Testing);
+  sweep(root, data_root, &prepared.base, SWEEP, steps, held.is_some())?;
+  check(root, data_root, steps, &prepared.base, found.as_deref(), held.is_some())?;
+
+  let (landed, standing) = land(&prepared)?;
+
+  drop(held);
+  lines.extend(landed);
+  Ok(match standing {
+    Standing::WaitingBatch(commit) => Closed::Waiting(lines, commit),
+    _ => Closed::Ended(lines),
+  })
+}
