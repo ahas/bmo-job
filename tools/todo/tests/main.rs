@@ -16,7 +16,7 @@ use todo_tool::reading::{
   note_line, reading_lines, reading_text, show, stamp, texts_lines,
 };
 use todo_tool::titles::AsWritten;
-use todo_tool::{ENTRIES, ListArgs, Reader, ShowArgs, item_line, states};
+use todo_tool::{ENTRIES, ListArgs, Reader, ShowArgs, item_line, list, states};
 use tool_call::acting::RunAccount;
 use tool_call::{Handed, Service, Session};
 
@@ -724,4 +724,38 @@ async fn todo_set_sends_heldbyowner_in_the_patch_body() {
   let body = body.expect("the service was asked to change the item");
   assert_eq!(body["heldByOwner"], json!(true), "{body}");
   assert_eq!(body["state"], "held", "{body}");
+}
+
+#[tokio::test]
+async fn a_list_is_narrowed_by_a_room_only_where_the_call_names_one() {
+  let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+  let heard = asked.clone();
+  let app = Router::new().route(
+    "/items",
+    get(move |uri: axum::http::Uri| {
+      heard.lock().unwrap().push(uri.query().unwrap_or_default().to_owned());
+      async { Json(json!({ "items": [] })) }
+    }),
+  );
+  let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+  let service = Service::new(format!("http://{}", listener.local_addr().unwrap()), "test-token");
+
+  tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+  let place = tempfile::tempdir().unwrap();
+  std::fs::write(place.path().join("run.json"), r#"{ "env": { "BMO_RUN_CHAT": "56" } }"#).unwrap();
+
+  for arguments in [json!({}), json!({ "chat": 7 })] {
+    let mut call = handed(arguments.clone());
+    call.session.labels.place = Some(place.path().to_owned());
+
+    let answer = list(&service, &arguments, &call, Reader::Chat).await;
+
+    assert!(!answer.is_error);
+  }
+
+  let asked = asked.lock().unwrap();
+
+  assert!(!asked[0].contains("scope="), "{}", asked[0]);
+  assert!(asked[1].contains("scope=7"), "{}", asked[1]);
 }

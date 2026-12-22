@@ -493,7 +493,7 @@ owner's word, and nothing else in this unit stops one.
   a job's run, one naming `BMO_RUN_NAME`, are refused before anything is asked, since such a shell sets any
   variable it likes, an agent's name among them: a supervisor moves work with its hosted `bmo/job_reassign`, where
   the agent is the session record's holder.
-- **Who it acts for.** The agent is the shell's `BMO_TURN_AGENT`; a shell with none is refused before anything is
+- **Who it acts for.** The agent is the run's `BMO_RUN_AGENT` (「The item's verbs」); a shell with none is refused before anything is
   asked. The agency stops the job for that agent.
 - **Where it reaches.** The job service as the item's verbs reach it (below); the agency at `BMO_AGENCY_URL`, or the
   control port and token in `env/agency.env` under the data root, `BMO_DATA_DIR`. The agency is asked under the job
@@ -512,7 +512,7 @@ account there as a `held` report through `POST /items/{itemId}/reports`, for the
 finished and where the next run goes on.
 
 - **It moves no state.** Holding the item is its orderer's.
-- **Where it reaches, and who writes it,** as the item's verbs (below): the run's `BMO_TURN_AGENT` where `--by` is left
+- **Where it reaches, and who writes it,** as the item's verbs (below): the run's `BMO_RUN_AGENT` where `--by` is left
   out, then `USER`; where none of them names anybody it is refused.
 - **It refuses** a report it holds no words of, a page hosted elsewhere in it as a question does, and a service not
   reached, ending 1; the report kept is printed as JSON on one line.
@@ -528,9 +528,11 @@ service's own routes. The worker's run already names the job service in `BMO_JOB
 | `job set <item>… [--label <key>=<value>]… [--unset <key>]…` or `job set --waiting <key>[=<value>] …` | Sets and takes off labels through `PATCH /items`, a merge: each `--label` set, each `--unset` taken off, every other label standing, `repositories` among them. It changes the items named by their numbers, or with `--waiting` every `draft`, `open` or `held` item carrying that label; a label more than 200 such items carry is refused whole with their count, nothing changed. It prints each item changed as JSON, then each refused as `itemId`, `code`, `error` and `next`, the step that mends it, and ends 1 where any was refused. An item a running job's lease holds fixed is refused: moving its work is `bmo-job job reassign`. One item's state, place, words and notices are the same verb's flags from a person's shell (「Operating the queue」) |
 | `job add --title <words> --goal <words> [--background <words>] --raised-by <item> [--repository <name>[,<name>]]… [--from-item <id>:<strand>[,<id>:<strand>]]` | Raises a draft in the queue and scope of the item it was raised from, the `--goal` as its own goal (what the row is to reach) and the `--background`, where given, as its background, the first `--repository` as its assignee (the repository its work is in), else the assignee of the item it was raised from, `--from-item` as its label `from-todo`, and that item's `ordered-by` as its own where it names one, and prints it. `--judgement` is the older spelling of `--goal`, and `--from-todo` of `--from-item`, and each is taken for it. The verb files no brief and joins no parts into one text, and a row with an empty `--goal` is refused before anything is filed. Where its work spans two repositories or more, named by `--repository` given again or by names joined with commas, the whole list, in the order given and each name once, is its label `repositories`, joined with commas |
 
-- **`--by <name>`** names who writes it: the run's `BMO_TURN_AGENT` where left out, then `USER`; where none of them
+- **`--by <name>`** names who writes it: the run's `BMO_RUN_AGENT` where left out, then `USER`; where none of them
   names anybody the verb is refused before anything is written.
 - **Pages hosted elsewhere are refused** in a `--report` and an `--unfinished`, as in a question.
+- **A run's variable,** `BMO_RUN_AGENT` among them: where `BMO_AGENT_PLACE` names a place, the `env` of the
+  `run.json` in that folder alone, which names none for a person's line; else the shell's own.
 - **Each answer is printed as JSON,** one a line. The verb reads no database of its own.
 - **A run never moves its own item's state.** Whether the item is done, held or open again is decided by whoever
   ordered the work, through the service's routes; the verb leaves the run's words on the item and nothing else.
@@ -546,7 +548,7 @@ queue, its holds and its leases」). They reach the job service as the item's ve
 | `queue list` | Every queue, a line each: `<name> [<state>] · <n> open · <n> leased · <n> holds` |
 | `queue show <queue>` | That line, then `- hold <id>: <reason> · <holder> · until <ms>` for each hold |
 | `queue set <queue> --state paused\|open` | Pauses the queue or opens it again |
-| `queue hold add <queue> --reason <words> [--until <ms>] [--by <name>]` | Adds one hold, held by `--by`, else the run's `BMO_TURN_AGENT`, else `USER`, and is refused where none names anybody |
+| `queue hold add <queue> --reason <words> [--until <ms>] [--by <name>]` | Adds one hold, held by `--by`, else the run's `BMO_RUN_AGENT`, else `USER`, and is refused where none names anybody |
 | `queue hold remove <queue> <hold>` | Releases the one hold that number names, the others standing |
 | `lease list [--holder <name>] [--queue <name>]` | The leases standing now, a line each |
 | `lease show <lease>` | One lease and what of its item it holds fixed |

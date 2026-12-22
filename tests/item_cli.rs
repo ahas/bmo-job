@@ -327,7 +327,8 @@ async fn run(service: &Service, in_job: bool, args: &[&str]) -> std::process::Ou
     .args(args)
     .env("BMO_JOB_URL", &service.url)
     .env("BMO_JOB_TOKEN", support::TOKEN)
-    .env("BMO_TURN_AGENT", "helper")
+    .env("BMO_RUN_AGENT", "helper")
+    .env_remove("BMO_AGENT_PLACE")
     .env_remove("BMO_TASK_LOCKED")
     .env_remove("CLAUDE_PID")
     .env_remove("BMO_RUN_NAME");
@@ -337,6 +338,30 @@ async fn run(service: &Service, in_job: bool, args: &[&str]) -> std::process::Ou
   }
 
   command.output().await.unwrap()
+}
+
+#[tokio::test]
+async fn a_run_in_a_place_writes_as_the_agent_the_place_names() {
+  let service = Service::start_unattended(&["lane=todo"]).await;
+  let item = leased(&service, "the source").await;
+  let place = tempfile::tempdir().unwrap();
+  std::fs::write(place.path().join("run.json"), r#"{ "env": { "BMO_RUN_AGENT": "placed" } }"#).unwrap();
+
+  let output = tokio::process::Command::new(env!("CARGO_BIN_EXE_bmo-job"))
+    .args(["job", "add", "--title", "a row", "--goal", "reach it", "--raised-by", &item.to_string()])
+    .env("BMO_JOB_URL", &service.url)
+    .env("BMO_JOB_TOKEN", support::TOKEN)
+    .env("BMO_AGENT_PLACE", place.path())
+    .env("BMO_RUN_AGENT", "the-program")
+    .output()
+    .await
+    .unwrap();
+
+  assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+
+  let raised: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+
+  assert_eq!(raised["requesterName"], "placed");
 }
 
 // A run stopping short leaves its account with `job stop-here`, a person's shell leaves a finished item's account

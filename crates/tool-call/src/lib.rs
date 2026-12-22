@@ -27,10 +27,10 @@ pub mod reassign;
 /// The protocol version every manifest and every handed object names.
 pub const PROTOCOL: u32 = 1;
 
-/// The name of the turn's agent, handed in the record's variables.
-pub const AGENT_VARIABLE: &str = "BMO_TURN_AGENT";
-/// The name of the room the turn answers, handed in the record's variables.
-pub const CHAT_VARIABLE: &str = "BMO_TURN_CHAT";
+/// The name of the run's agent.
+pub const AGENT_VARIABLE: &str = "BMO_RUN_AGENT";
+/// The name of the room the run answers.
+pub const CHAT_VARIABLE: &str = "BMO_RUN_CHAT";
 /// The data root every call reads, handed in the record's variables.
 pub const DATA_ROOT_VARIABLE: &str = "BMO_DATA_DIR";
 
@@ -50,6 +50,46 @@ pub struct Session {
   /// The account the session acts for, as its issuer wrote it; none for the deployment's own callers.
   #[serde(default)]
   pub owner_account: Option<String>,
+  #[serde(default)]
+  pub labels: Labels,
+}
+
+/// The session's labels, as much of them as these tools read.
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct Labels {
+  /// The folder of the place the session runs in, whose `run.json` names the current run's variables.
+  #[serde(default)]
+  pub place: Option<PathBuf>,
+}
+
+impl Session {
+  /// A variable of the run the call is made in: the one of the run the record's place names, else the record's.
+  pub fn run_variable(&self, name: &str) -> Option<String> {
+    self
+      .labels
+      .place
+      .as_deref()
+      .and_then(|place| placed_variable(place, name))
+      .or_else(|| self.variables.get(name).cloned())
+      .filter(|value| !value.trim().is_empty())
+  }
+}
+
+/// A variable of the run a place's `run.json` names: none where the file does not read, the run is a person's line
+/// or the value is blank.
+pub fn placed_variable(place: &Path, name: &str) -> Option<String> {
+  let run: Value = serde_json::from_str(&std::fs::read_to_string(place.join("run.json")).ok()?).ok()?;
+
+  if run.get("person").and_then(Value::as_bool) == Some(true) {
+    return None;
+  }
+
+  run
+    .get("env")?
+    .get(name)?
+    .as_str()
+    .filter(|value| !value.trim().is_empty())
+    .map(str::to_owned)
 }
 
 /// One call handed by the host.
@@ -245,19 +285,19 @@ pub fn address(listen: &str) -> String {
   }
 }
 
-/// The agent the call acts for: the turn's, else the record's holder.
+/// The agent the call acts for: the run's, else the record's holder.
 pub fn turn_agent(session: &Session) -> Option<String> {
   session
-    .variables
-    .get(AGENT_VARIABLE)
-    .cloned()
-    .filter(|agent| !agent.is_empty())
+    .run_variable(AGENT_VARIABLE)
     .or_else(|| Some(session.holder_name.clone()).filter(|holder| !holder.is_empty()))
 }
 
-/// The room the turn answers, where it answers one.
+/// The room the run answers, where it answers one; a run of no room names `0`.
 pub fn turn_room(session: &Session) -> Option<i64> {
-  session.variables.get(CHAT_VARIABLE).and_then(|room| room.trim().parse().ok())
+  session
+    .run_variable(CHAT_VARIABLE)
+    .and_then(|room| room.trim().parse().ok())
+    .filter(|room| *room != 0)
 }
 
 /// The queue a filed item waits in: the first the deployment names, `todo` otherwise.

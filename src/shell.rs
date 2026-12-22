@@ -1,11 +1,20 @@
 //! What the command's verbs read from the shell that runs them: who writes, the numbers it names, the data root and
 //! the directory it runs in, and the signals it is stopped by.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 // A number as a shell names it, with or without a leading `#`.
 pub fn numbered(said: &str) -> Option<i64> {
   said.trim().trim_start_matches('#').parse().ok()
+}
+
+// A variable of the run this shell works in: where `BMO_AGENT_PLACE` names a place, the one of the run that place
+// names and no other, else this process's.
+pub fn run_variable(name: &str) -> Option<String> {
+  match std::env::var_os("BMO_AGENT_PLACE").filter(|place| !place.is_empty()) {
+    Some(place) => tool_call::placed_variable(Path::new(&place), name),
+    None => std::env::var(name).ok().filter(|value| !value.trim().is_empty()),
+  }
 }
 
 // Who the run writes as: the name given, else the run's agent, else the shell's user. Where none of them names
@@ -15,10 +24,10 @@ pub fn writer(named: Option<String>) -> Result<String, String> {
 
   named
     .filter(|name| !name.trim().is_empty())
-    .or_else(|| set("BMO_TURN_AGENT"))
+    .or_else(|| run_variable("BMO_RUN_AGENT"))
     .or_else(|| set("USER"))
     .ok_or_else(|| {
-      "nobody is named as the writer: no --by, and neither BMO_TURN_AGENT nor USER is set".to_owned()
+      "nobody is named as the writer: no --by, and neither BMO_RUN_AGENT nor USER is set".to_owned()
     })
 }
 

@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use serde_json::json;
-use tool_call::{Answer, Handed, address, entry_name, turn_room, variable};
+use tool_call::{Answer, Handed, address, entry_name, turn_agent, turn_room, variable};
 
 #[test]
 fn a_full_name_answers_by_its_last_part() {
@@ -29,7 +29,7 @@ fn a_record_ignores_the_fields_this_crate_does_not_read() {
       "namespaces": ["bmo", "worker"],
       "capabilities": ["queue.read"],
       "grants": [{ "resource": "approve" }],
-      "variables": { "BMO_TURN_CHAT": "42" },
+      "variables": { "BMO_RUN_CHAT": "42" },
       "labels": { "line": "chat" }
     },
     "callback": "/tmp/socket"
@@ -39,6 +39,31 @@ fn a_record_ignores_the_fields_this_crate_does_not_read() {
   assert_eq!(handed.session.holder_name, "worker-a");
   assert_eq!(turn_room(&handed.session), Some(42));
   assert_eq!(handed.callback, Some(PathBuf::from("/tmp/socket")));
+}
+
+#[test]
+fn the_agent_and_room_are_read_from_the_run_the_record_s_place_names() {
+  let place = tempfile::tempdir().unwrap();
+  let session: tool_call::Session = serde_json::from_value(json!({
+    "holderName": "holder-a",
+    "variables": {},
+    "labels": { "place": place.path() }
+  }))
+  .unwrap();
+  let run =
+    |body: serde_json::Value| std::fs::write(place.path().join("run.json"), body.to_string()).unwrap();
+  let env = json!({ "BMO_RUN_AGENT": "agent-b", "BMO_RUN_CHAT": "-42" });
+
+  run(json!({ "env": env }));
+  assert_eq!(turn_agent(&session).as_deref(), Some("agent-b"));
+  assert_eq!(turn_room(&session), Some(-42));
+
+  run(json!({ "env": { "BMO_RUN_AGENT": "agent-b", "BMO_RUN_CHAT": "0" } }));
+  assert_eq!(turn_room(&session), None, "0 is no room");
+
+  run(json!({ "person": true, "env": env }));
+  assert_eq!(turn_agent(&session).as_deref(), Some("holder-a"), "a person's line names no run");
+  assert_eq!(turn_room(&session), None);
 }
 
 #[test]

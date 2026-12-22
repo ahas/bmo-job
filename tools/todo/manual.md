@@ -16,7 +16,7 @@ most 200 rows, one line each: `#<id> [<state>] <title> · <assignee> · merged i
 - No filter: what is open (`draft`, `open`, `leased`).
 - `all`: every state. `pending`: only drafts waiting for approval. `held`: only what is set aside. `merged`: only
   rows merged away. Name one; `all` wins over `pending`, `pending` over `held`, `held` over `merged`.
-- `chat`: one room's items, by chat id; default: this turn's room, or the whole queue outside a turn.
+- `chat`: one room's items, by chat id; default: the whole queue.
 
 `worker/todo_show` and `bmo/todo_show` read one item. By default they answer it as a person reads it, a few lines of
 text; with `json` they answer the same reading as the JSON object of lines `{"lines": [...]}`. Both carry the item's

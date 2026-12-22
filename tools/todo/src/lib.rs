@@ -13,7 +13,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use tool_call::acting::run_account;
-use tool_call::{Answer, Handed, Service, entry_name, gate_service, job_service, turn_room};
+use tool_call::{Answer, Handed, Service, entry_name, gate_service, job_service};
 
 use crate::changing::{add, append, approve, set, wait};
 use crate::reading::show;
@@ -244,7 +244,7 @@ impl Reader {
   }
 }
 
-async fn list(service: &Service, arguments: &Value, handed: &Handed, reader: Reader) -> Answer {
+pub async fn list(service: &Service, arguments: &Value, handed: &Handed, reader: Reader) -> Answer {
   let args: ListArgs = match serde_json::from_value(arguments.clone()) {
     Ok(args) => args,
     Err(why) => return Answer::refusal(format!("todo_list: {why}")),
@@ -255,8 +255,7 @@ async fn list(service: &Service, arguments: &Value, handed: &Handed, reader: Rea
     query.push(("state", states));
   }
 
-  let chat = args.chat.or_else(|| turn_room(&handed.session));
-  if let Some(chat) = chat {
+  if let Some(chat) = args.chat {
     query.push(("scope", chat.to_string()));
   }
 

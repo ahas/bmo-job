@@ -15,7 +15,7 @@ use tool_call::labels::{self, Named};
 use crate::Settings;
 use crate::job_close::{waiting_commit, waiting_commits};
 use crate::outside::outside_refusal;
-use crate::shell::numbered;
+use crate::shell::{numbered, run_variable};
 
 /// What a closing hands the service: the item, its report and what it could not reach, and the actor the
 /// reports are kept under.
@@ -169,7 +169,7 @@ pub async fn close(client: &JobClient, args: &AccountArgs) -> Result<Vec<String>
 
   let by = args.by.trim();
   if by.is_empty() {
-    return Err("the closing names who writes it with --by, BMO_TURN_AGENT or USER".to_owned());
+    return Err("the closing names who writes it with --by, BMO_RUN_AGENT or USER".to_owned());
   }
 
   let texts = [
@@ -258,7 +258,7 @@ pub struct StopHereArgs {
 pub async fn stop_here(client: &JobClient, args: &StopHereArgs) -> Result<Vec<String>, String> {
   let by = args.by.trim();
   if by.is_empty() {
-    return Err("the account names who writes it with --by, BMO_TURN_AGENT or USER".to_owned());
+    return Err("the account names who writes it with --by, BMO_RUN_AGENT or USER".to_owned());
   }
 
   let Some(account) = args.report.as_deref().map(str::trim).filter(|said| !said.is_empty()) else {
@@ -593,12 +593,12 @@ pub async fn job_reassign(item: String, moved: tool_call::reassign::Move) -> Exi
     return refused(&why);
   }
 
-  let agent = std::env::var("BMO_TURN_AGENT").unwrap_or_default();
+  let agent = run_variable("BMO_RUN_AGENT").unwrap_or_default();
 
   if agent.trim().is_empty() {
     return refused(
-      "this shell names no BMO_TURN_AGENT, and a job is stopped only for an agent named in the shell; set \
-       BMO_TURN_AGENT and run it again",
+      "this shell names no BMO_RUN_AGENT, and a job is stopped only for an agent named in the shell; set \
+       BMO_RUN_AGENT and run it again",
     );
   }
   let reached = service().and_then(|job| {
