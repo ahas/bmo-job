@@ -8,8 +8,8 @@ use serde_json::{Value, json};
 
 use tool_call::reassign::{Move, Reach, reassign};
 use tool_call::{
-  Answer, Handed, agency_service, call_back, entry_name, job_service, read_handed, result_failed,
-  result_structured, result_text, turn_agent, turn_room, write_answer,
+  Answer, Handed, agency_service, call_back, entry_name, job_service, result_failed, result_structured,
+  result_text, turn_agent, turn_room,
 };
 
 /// The entries this executable answers, as its manifest declares them.
@@ -227,29 +227,4 @@ async fn job_reassign(handed: &Handed) -> Answer {
     Ok(lines) => Answer::lines(lines),
     Err(why) => Answer::refusal(why),
   }
-}
-
-/// The executable's whole main.
-pub async fn run() -> std::process::ExitCode {
-  let handed = match read_handed() {
-    Ok(handed) => handed,
-    Err(why) => {
-      eprintln!("{why}");
-      return std::process::ExitCode::FAILURE;
-    }
-  };
-
-  if handed.protocol != tool_call::PROTOCOL {
-    return write_answer(&Answer::refusal(format!(
-      "this tool speaks protocol {}, and was handed {}",
-      tool_call::PROTOCOL,
-      handed.protocol
-    )));
-  }
-
-  if handed.kind != "call" {
-    return write_answer(&Answer::refusal(format!("this tool answers calls alone, not {}", handed.kind)));
-  }
-
-  write_answer(&answer(&handed).await)
 }

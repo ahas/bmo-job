@@ -14,8 +14,7 @@ use serde_json::{Value, json};
 use tool_call::acting::{RunAccount, run_account};
 use tool_call::labels;
 use tool_call::{
-  Answer, Handed, Service, entry_name, gate_service, job_service, queue_name, read_handed, turn_agent,
-  turn_room, write_answer,
+  Answer, Handed, Service, entry_name, gate_service, job_service, queue_name, turn_agent, turn_room,
 };
 
 use crate::titles::{AsWritten, Kept, Titles};
@@ -1143,29 +1142,4 @@ pub async fn approve(service: &Service, run: RunAccount, arguments: &Value) -> A
   }
 
   answered_row(answer, &run)
-}
-
-/// The executable's whole main.
-pub async fn run() -> std::process::ExitCode {
-  let handed = match read_handed() {
-    Ok(handed) => handed,
-    Err(why) => {
-      eprintln!("{why}");
-      return std::process::ExitCode::FAILURE;
-    }
-  };
-
-  if handed.protocol != tool_call::PROTOCOL {
-    return write_answer(&Answer::refusal(format!(
-      "this tool speaks protocol {}, and was handed {}",
-      tool_call::PROTOCOL,
-      handed.protocol
-    )));
-  }
-
-  if handed.kind != "call" {
-    return write_answer(&Answer::refusal(format!("this tool answers calls alone, not {}", handed.kind)));
-  }
-
-  write_answer(&answer(&handed).await)
 }

@@ -128,7 +128,7 @@ pub fn entry_name(entry: &str) -> &str {
 }
 
 /// The one call this process was handed, read off standard input.
-pub fn read_handed() -> Result<Handed, String> {
+fn read_handed() -> Result<Handed, String> {
   let mut text = String::new();
   std::io::stdin()
     .lock()
@@ -138,8 +138,8 @@ pub fn read_handed() -> Result<Handed, String> {
   serde_json::from_str(&text).map_err(|why| format!("the call does not read: {why}"))
 }
 
-/// One answer written on standard output.
-pub fn write_answer(answer: &Answer) -> std::process::ExitCode {
+// One answer written on standard output.
+fn write_answer(answer: &Answer) -> std::process::ExitCode {
   let text = match serde_json::to_string(answer) {
     Ok(text) => text,
     Err(why) => {
@@ -155,6 +155,31 @@ pub fn write_answer(answer: &Answer) -> std::process::ExitCode {
       std::process::ExitCode::FAILURE
     }
   }
+}
+
+/// A tool executable's whole main: the one call read from standard input, handed to `answer` where it is a call of
+/// this protocol, and its answer written on standard output.
+pub async fn run_call(answer: impl AsyncFnOnce(&Handed) -> Answer) -> std::process::ExitCode {
+  let handed = match read_handed() {
+    Ok(handed) => handed,
+    Err(why) => {
+      eprintln!("{why}");
+      return std::process::ExitCode::FAILURE;
+    }
+  };
+
+  if handed.protocol != PROTOCOL {
+    return write_answer(&Answer::refusal(format!(
+      "this tool speaks protocol {PROTOCOL}, and was handed {}",
+      handed.protocol
+    )));
+  }
+
+  if handed.kind != "call" {
+    return write_answer(&Answer::refusal(format!("this tool answers calls alone, not {}", handed.kind)));
+  }
+
+  write_answer(&answer(&handed).await)
 }
 
 /// A variable this process's environment holds, or one an env file's `KEY=value` lines hold.

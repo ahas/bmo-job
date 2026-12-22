@@ -339,26 +339,12 @@ impl Receiver {
       .sent(self.http.get(format!("{}/instructions/{id}", self.url)))
       .await
       .map_err(|why| ReceiverFailure::Unanswered(why.to_string()))?;
-    let status = answer.status();
 
-    if status == reqwest::StatusCode::NOT_FOUND {
+    if answer.status() == reqwest::StatusCode::NOT_FOUND {
       return Ok(Notice::LetGo);
     }
 
-    if status.is_server_error() {
-      return Err(ReceiverFailure::Unanswered(format!(
-        "it answered {} to GET /instructions",
-        status.as_u16()
-      )));
-    }
-
-    if !status.is_success() {
-      return Err(ReceiverFailure::Answered(format!(
-        "the receiver answered {} to GET /instructions",
-        status.as_u16()
-      )));
-    }
-
+    let answer = checked(answer, "GET /instructions").await?;
     let kept: Value = answer.json().await.map_err(|why| ReceiverFailure::Unanswered(why.to_string()))?;
 
     Ok(match kept["state"].as_str() {

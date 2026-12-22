@@ -5,7 +5,7 @@
 use serde::Deserialize;
 use serde_json::Value;
 
-use tool_call::{Answer, Handed, entry_name, read_handed, receiver_service, turn_room, write_answer};
+use tool_call::{Answer, Handed, entry_name, receiver_service, turn_room};
 
 /// The entries this executable answers, as its manifest declares them.
 pub const ENTRIES: [&str; 3] = ["running", "jobs", "archive_scan"];
@@ -241,29 +241,4 @@ pub fn message_line(message: &Value) -> String {
   let body = body.replace('\n', " ");
 
   format!("#{id} {sender} {at}: {body}")
-}
-
-/// The executable's whole main.
-pub async fn run() -> std::process::ExitCode {
-  let handed = match read_handed() {
-    Ok(handed) => handed,
-    Err(why) => {
-      eprintln!("{why}");
-      return std::process::ExitCode::FAILURE;
-    }
-  };
-
-  if handed.protocol != tool_call::PROTOCOL {
-    return write_answer(&Answer::refusal(format!(
-      "this tool speaks protocol {}, and was handed {}",
-      tool_call::PROTOCOL,
-      handed.protocol
-    )));
-  }
-
-  if handed.kind != "call" {
-    return write_answer(&Answer::refusal(format!("this tool answers calls alone, not {}", handed.kind)));
-  }
-
-  write_answer(&answer(&handed).await)
 }

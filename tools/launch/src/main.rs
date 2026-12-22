@@ -3,5 +3,5 @@
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> std::process::ExitCode {
-  launch_tool::run().await
+  tool_call::run_call(launch_tool::answer).await
 }
