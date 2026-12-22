@@ -46,6 +46,8 @@ struct Heard {
   bearers: Arc<Mutex<Vec<String>>>,
   // The one bearer the receiver takes, and what it answers any other; none takes every one.
   only: Option<(&'static str, StatusCode)>,
+  // How many times an order's state was read.
+  reads: Arc<AtomicUsize>,
 }
 
 // Every request's bearer written down, and refused where the receiver takes another.
@@ -118,6 +120,8 @@ async fn instruct(
 // An order as the receiver reads it back: pending, delivered once the turn that took it ended, or gone once let go
 // untaken.
 async fn order_state(State(heard): State<Heard>, Path(id): Path<i64>) -> (StatusCode, axum::Json<Value>) {
+  heard.reads.fetch_add(1, Ordering::SeqCst);
+
   if heard.let_go.lock().expect("the orders let go").contains(&id) {
     return (StatusCode::NOT_FOUND, axum::Json(json!({ "code": "not_found", "error": "let go" })));
   }
@@ -1191,13 +1195,13 @@ async fn the_supervisor_puts_it_to_the_owner_and_his_answer_settles_it() {
   let client = service.client();
   let (address, heard) = receiver(false).await;
   let item = item(&client).await;
-  let mut child = asked(&service, &address, item);
+  let mut child = asked_waking(&service, &address, item, 50);
   let mut said = BufReader::new(child.stderr.take().expect("its standard error")).lines();
   let question = opened(&client, &heard, 1).await;
 
   to_owner(&service, question.id).await;
-  // A read of the replies already held open runs out first: a minute at most.
-  let told = tokio::time::timeout(Duration::from_secs(150), async {
+  // A read of the replies already held open runs out first.
+  let told = tokio::time::timeout(Duration::from_secs(30), async {
     while let Some(line) = said.next_line().await.expect("a line") {
       if line.contains("put question") && line.contains("to the owner") {
         return;
@@ -1459,8 +1463,14 @@ async fn a_supervisors_word_keeps_the_question_with_it_and_a_rerun_watches_the_k
 
   // The rerun stands on the same question and watches the notice kept on it: delivered, yet the supervisor's word
   // that it settles later stands since, so the question stays with it and nobody is woken, however short the rest.
+  let read = heard.reads.load(Ordering::SeqCst);
   let child = asked_waking(&service, &address, item, 10);
-  tokio::time::sleep(Duration::from_millis(1_500)).await;
+  let watched = tokio::time::timeout(Duration::from_secs(30), async {
+    while heard.reads.load(Ordering::SeqCst) < read + 3 {
+      tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+  });
+  watched.await.expect("the rerun reads the kept notice");
   assert_eq!(heard.orders.lock().expect("the orders").len(), 1, "nobody is told again");
   assert_eq!(rows(&client, item).await.len(), 1, "nothing is put to the owner");
 

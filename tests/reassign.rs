@@ -5,16 +5,16 @@
 
 use crate::support;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 
-use axum::extract::State;
+use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use bmo_job::todo_cli::{SetArgs, set};
 use bmo_job_client::{
-  Frozen, ItemChange, ItemState, JobClient, LeaseAsk, LeaseWait, NewItem, NewReport, NewReview, ReportKind,
+  Frozen, ItemChange, ItemState, JobClient, LeaseAsk, LeaseWait, NewReport, NewReview, ReportKind,
   ReviewKind, WaitQuery,
 };
 use serde_json::{Value, json};
@@ -438,23 +438,27 @@ async fn an_item_leased_with_nothing_fixed_says_who_holds_it() {
 
 #[tokio::test]
 async fn a_label_more_waiting_items_carry_than_one_change_takes_is_refused_with_their_count() {
-  let service = Service::start_unattended(&["lane=wide"]).await;
-  let client = service.client();
-  let mut ids = Vec::new();
-  for number in 0..=labels::MOST {
-    let raised = client
-      .create_item(&NewItem {
-        title: format!("wide work {number}"),
-        goal: "one of many".to_owned(),
-        queue_name: "todo".to_owned(),
-        labels: BTreeMap::from([("lane".to_owned(), "wide".to_owned())]),
-        ..NewItem::default()
-      })
-      .await
-      .unwrap();
-    ids.push(raised.id);
-  }
-  let job = reached(&service);
+  let changes = Arc::new(Mutex::new(0));
+  let changed = changes.clone();
+  let pages = get(|Query(asked): Query<HashMap<String, String>>| async move {
+    let most = labels::MOST as i64;
+    let after = asked.get("after").map_or(0, |after| after.parse::<i64>().unwrap());
+    let last = if after == 0 { most } else { most + 1 };
+    let items: Vec<Value> = (after + 1..=last).map(|id| json!({ "id": id })).collect();
+
+    Json(json!({ "items": items, "more": last == most }))
+  });
+  let app = Router::new().route(
+    "/items",
+    pages.patch(move || async move {
+      *changed.lock().unwrap() += 1;
+
+      Json(json!({ "changed": [], "refused": [] }))
+    }),
+  );
+  let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+  let job = Reached::new(format!("http://{}", listener.local_addr().unwrap()), TOKEN);
+  tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
   let wide = SetArgs {
     waiting: Some("lane=wide".to_owned()),
     set: vec!["model=new".to_owned()],
@@ -464,7 +468,7 @@ async fn a_label_more_waiting_items_carry_than_one_change_takes_is_refused_with_
   let refused = set(&job, &wide).await.expect_err("refused");
 
   assert_eq!(refused, labels::too_many("lane=wide", labels::MOST + 1));
-  assert!(!client.item(ids[0]).await.unwrap().labels.contains_key("model"), "nothing changed");
+  assert_eq!(*changes.lock().unwrap(), 0, "nothing changed");
 }
 
 #[test]

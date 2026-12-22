@@ -190,7 +190,8 @@ flowchart TD
   seconds and the writing as a whole two minutes; each local `git` call one minute, the rebase among them, and
   the fetch and the push five minutes each, after which it is ended and read as failed; the check's silence
   fifteen minutes, or five more than the checkout's declared testbed silence, and the pause before the KILL ten
-  seconds; the running check is looked at every second. The wait for the close line alone has none (above).
+  seconds; the running check is looked at every tenth of a second. The wait for the close line alone has none
+  (above).
 - **Told to stop, a close ends the check it runs first,** every process under it as for a hung check, and lets
   its close line go, so nothing it started goes on after it. A check still being started as the stop comes is
   ended once it stands, and no check starts after the stop.
@@ -432,8 +433,10 @@ and their language; neither the service nor the verb ever puts it there as the j
   The verb then rests, and where the supervisor still has not taken it up it hands the question to the room's
   supervisor anew as `question-for-supervisor`, with the count of the wake at the line's end, and watches that notice as the first.
   The first rest is a minute, or the milliseconds the run's `BMO_JOB_ASK_WAKE_MS` names, and each rest after it is
-  twice the one before. Past the sixth wake it wakes nobody: it says so on the standard error once and waits on the
-  question as it stands. A question the supervisor has put to the owner wakes the supervisor no more.
+  twice the one before. While the notice is watched, one read of the question is held open for no longer than
+  fifteen seconds or that first rest, whichever is shorter. Past the sixth wake it wakes nobody: it says so on the
+  standard error once and waits on the question as it stands. A question the supervisor has put to the owner wakes
+  the supervisor no more.
 - **A supervisor's word is taking it up.** A word that settles nothing — a talk, or a word that it settles later,
   as while a deployment it called runs — keeps the question with the supervisor until its question wait passes twice,
   and nothing wakes it again until the job talks again. The job's acknowledgement (`--ack`) is written on the question and handed to nobody: it

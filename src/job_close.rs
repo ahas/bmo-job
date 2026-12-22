@@ -29,7 +29,7 @@ pub const SILENCE_MARGIN: Duration = Duration::from_secs(5 * 60);
 /// How long a process sent a TERM is given before a KILL.
 pub const GRACE: Duration = Duration::from_secs(10);
 /// How often the running check is looked at.
-pub const LOOK: Duration = Duration::from_secs(1);
+pub const LOOK: Duration = Duration::from_millis(100);
 /// How often a running close says where it stands.
 pub const STANDING_EVERY: Duration = Duration::from_secs(60);
 /// How long a local `git` call may run before it is ended and read as failed.

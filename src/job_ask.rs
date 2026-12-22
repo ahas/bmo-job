@@ -37,7 +37,8 @@ pub const USAGE: &str = "usage: bmo job ask --item <id> --question '<what is to 
        bmo job ask --item <id> --show";
 
 // How long one read of the replies is held open; the wait goes on past it. While the supervisor's notice is
-// watched, a read is held shorter, so a turn that ended with no word on the question is read soon after.
+// watched, a read is held shorter, and no longer than the first rest before a wake, so a turn that ended with no
+// word on the question is read soon after.
 const HELD_OPEN_MS: i64 = 60_000;
 const WATCHING_MS: i64 = 15_000;
 
@@ -1025,16 +1026,20 @@ async fn not_taken_up(
   }
 }
 
-// The rest before the supervisor is woken again on a question it has been woken on `wakes` times: the first rest
-// the run's environment names, or a minute, doubled for each wake before.
-fn wake_rest(wakes: u32) -> Duration {
-  let first = std::env::var(WAKE_VARIABLE)
+// The first rest before the supervisor is woken again, in milliseconds: what the run's environment names, or a
+// minute.
+fn first_wake_ms() -> u64 {
+  std::env::var(WAKE_VARIABLE)
     .ok()
     .and_then(|named| named.trim().parse::<u64>().ok())
     .filter(|ms| *ms > 0)
-    .unwrap_or(FIRST_WAKE_MS);
+    .unwrap_or(FIRST_WAKE_MS)
+}
 
-  Duration::from_millis(first.saturating_mul(1 << wakes.min(16)))
+// The rest before the supervisor is woken again on a question it has been woken on `wakes` times: the first rest,
+// doubled for each wake before.
+fn wake_rest(wakes: u32) -> Duration {
+  Duration::from_millis(first_wake_ms().saturating_mul(1 << wakes.min(16)))
 }
 
 // A question its supervisor did not take up, handed to the room's supervisor anew as `question-for-supervisor`, never
@@ -1331,6 +1336,7 @@ async fn wait_on(
   let mut after = question.heard_through;
   let mut stop = std::pin::pin!(stop);
   let mut rests = Rests::default();
+  let watching_ms = i64::try_from(first_wake_ms()).map_or(WATCHING_MS, |first| first.min(WATCHING_MS));
   // When the supervisor that did not take the question up is woken again, once a rest has passed.
   let mut wake_at: Option<tokio::time::Instant> = None;
 
@@ -1381,11 +1387,11 @@ async fn wait_on(
     // A read is held shorter while the notice is watched, and no longer than until a wake is due.
     let hold = match (watch.is_some(), wake_at) {
       (false, _) => HELD_OPEN_MS,
-      (true, None) => WATCHING_MS,
+      (true, None) => watching_ms,
       (true, Some(at)) => {
         let left = at.saturating_duration_since(tokio::time::Instant::now()).as_millis();
 
-        i64::try_from(left).unwrap_or(WATCHING_MS).clamp(1, WATCHING_MS)
+        i64::try_from(left).unwrap_or(watching_ms).clamp(1, watching_ms)
       }
     };
     let looked = tokio::select! {
