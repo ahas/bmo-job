@@ -38,9 +38,8 @@ fn repo(name: &str, deploys: bool, base_libraries: &[&str]) -> Repo {
   let deploy_root = tempfile::tempdir().expect("a deploy root");
 
   init(repo.path());
-  // The declaration is written first and committed with the first page, so the checkout stands clean against
-  // its `HEAD` once the job's own commit is made: a close leaves a checkout with anything of its own
-  // uncommitted out of every pass (docs/cli.md, 「Several checkouts in one close」).
+  // The declaration is written first and committed, so the checkout stands clean against its `HEAD` once the
+  // job's own commit is made.
   let deploy = if deploys {
     format!("\n[deploy]\nroot = \"{}\"\nlink = \"deploy\"\n", deploy_root.path().display())
   } else {
@@ -92,28 +91,16 @@ fn repo(name: &str, deploys: bool, base_libraries: &[&str]) -> Repo {
 // `bmo-testbed check --checkout <PATH[@REV]>` given once for each checkout and never with `--since` or files: it
 // writes the words it was asked with on a line, refuses any other words with 2 as its parser does, and a word
 // naming no checkout or a since that is no ancestor of the checkout's HEAD with 2 as its check does, then runs
-// `then`. A close's preparation passes without being written down: these tests watch the check the set makes, and
-// `preparation_recorder_at` holds the stand-in that reads the preparation's own words.
+// `then`.
 fn set_testbed_at(dir: &Path, then: &str) -> (PathBuf, PathBuf) {
   let calls = dir.join("testbed-calls");
-  let asked = dir.join("testbed-passed");
-  let pass = dir.join("testbed-pass");
   let path = dir.join("bmo-testbed");
 
   testbed_stand_in(
     &path,
     "",
     &format!(
-      r#"if [ "$1" = check ] && [ "$2" = quick ]; then
-  exit 0
-fi
-if [ "$1" = passed ]; then
-  echo "$@" >> "{asked}"
-  [ -f "{pass}" ] || exit 1
-  cat "{pass}"
-  exit 0
-fi
-echo "$@" >> "{calls}"
+      r#"echo "$@" >> "{calls}"
 [ "$1" = check ] || exit 2
 shift
 while [ $# -gt 0 ]; do
@@ -133,42 +120,10 @@ done
 {then}
 "#,
       calls = calls.display(),
-      asked = asked.display(),
-      pass = pass.display(),
     ),
   );
 
   (path, calls)
-}
-
-// What a close reads back for every checkout it asks: the record answering `passed --check` with the
-// checkouts a change check saw, each by its repository, its `HEAD` and the commit it read it since. A test
-// writes this beside its stand-in to say what passed; with nothing written the record answers nothing.
-fn pass_file(data: &Path) -> PathBuf {
-  data.join("testbed-pass")
-}
-
-// One line of a pass: a checkout of `repository` read at `head` since `base`.
-fn saw(repository: &str, head: &str, base: &str) -> String {
-  format!("{{\"repository\":\"{repository}\",\"head\":\"{head}\",\"since\":\"{base}\"}}")
-}
-
-// A pass over the checkouts given, each read at its own `HEAD` since the commit its main stood on.
-fn passed_over(checkouts: &[&Repo]) -> String {
-  let seen: Vec<String> = checkouts.iter().map(|one| saw(&name_of(one), &one.head, &one.base)).collect();
-
-  format!("{{\"set\":[{}]}}", seen.join(","))
-}
-
-// The repository name a checkout's declaration gives.
-fn name_of(checkout: &Repo) -> String {
-  let declared = fs::read_to_string(checkout.repo.path().join("testbed.toml")).expect("the declaration");
-
-  declared
-    .lines()
-    .find_map(|line| line.strip_prefix("name = \"").and_then(|rest| rest.strip_suffix('"')))
-    .expect("a name")
-    .to_owned()
 }
 
 const PASSES: &str = "echo 'check: ok'";
@@ -445,6 +400,7 @@ fn a_check_that_fails_pushes_nothing_takes_the_pairs_off_and_names_the_failed_re
     ],
     "the record's order is the order the change goes live, so the base library stands first"
   );
+  assert_eq!(held_lines(&testbed), Vec::<String>::new(), "a change that fails takes no line");
   assert_eq!(main_of(consumer.remote.path()), consumer.base);
   assert_eq!(main_of(library.remote.path()), library.base);
 }
@@ -524,8 +480,8 @@ fn a_refused_second_push_leaves_the_first_on_main_and_a_second_run_closes_the_re
   assert_eq!(main_of(web.remote.path()), web.head);
 }
 
-// Another close lands on one repository's main while this close waits for its lines: inside them that checkout is
-// rebased onto it and checked since it, the other as it was.
+// Another close lands on one repository's main while this close waits for its lines: every line is let go, that
+// checkout is rebased onto it, and the whole set is checked again before the lines are taken again.
 #[test]
 fn a_main_moved_while_the_lines_were_waited_for_is_rebased_onto_and_checked_since() {
   let data = tempfile::tempdir().expect("a data root");
@@ -542,10 +498,7 @@ fn a_main_moved_while_the_lines_were_waited_for_is_rebased_onto_and_checked_sinc
   testbed_stand_in(
     &testbed,
     &format!("git -C \"{}\" push -q origin HEAD:refs/heads/main", other.path().display()),
-    &format!(
-      "if [ \"$1\" = check ] && [ \"$2\" = quick ]; then exit 0; fi\necho \"$@\" >> \"{}\"\n",
-      calls.display()
-    ),
+    &format!("echo \"$@\" >> \"{}\"\n", calls.display()),
   );
 
   let (closed, _) = close_of(&[&web, &api], data.path(), &BTreeMap::new(), &testbed);
@@ -557,17 +510,16 @@ fn a_main_moved_while_the_lines_were_waited_for_is_rebased_onto_and_checked_sinc
   assert_eq!(main_of(api.remote.path()), rebased);
   assert_eq!(main_of(web.remote.path()), web.head);
   assert_eq!(
-    fs::read_to_string(calls).expect("the check"),
+    fs::read_to_string(calls).expect("the checks"),
     format!(
-      "passed --check --commit {} --json\npassed --check --commit {} --json\ncheck --checkout {}@{} --checkout {}@{moved}\n",
-      web.head,
-      rebased,
-      top(&web),
-      web.base,
-      top(&api)
-    ),
-    "each checkout's pass is read after its rebase, and the rebased one is asked at the commit it moved to"
+      "{}\n{}\n",
+      set_of(&[(&web, &web.base), (&api, &api.base)]),
+      set_of(&[(&web, &web.base), (&api, &moved)])
+    )
   );
+  let held = format!("close-line --checkout {} --checkout {}", top(&web), top(&api));
+
+  assert_eq!(held_lines(&testbed), [held.clone(), "let go".to_owned(), held, "let go".to_owned()]);
   assert!(
     lines.contains(&format!(
       "the-api: rebased: HEAD moved from {} onto origin/main, and stands on {}",
@@ -576,6 +528,44 @@ fn a_main_moved_while_the_lines_were_waited_for_is_rebased_onto_and_checked_sinc
     )),
     "{lines:?}"
   );
+}
+
+// A main that moves under the check onto a conflict refuses the close after every entry was written `testing`:
+// each goes back.
+#[test]
+fn a_conflict_found_after_the_check_started_gives_up_every_entry() {
+  let data = tempfile::tempdir().expect("a data root");
+  let web = repo("the-web", true, &[]);
+  let api = repo("the-api", true, &[]);
+  let other = tempfile::tempdir().expect("another clone");
+
+  git(other.path(), &["clone", "-q", &api.remote.path().display().to_string(), "."]);
+  fs::write(other.path().join("two.md"), "another second page\n").expect("the clashing page");
+  git(other.path(), &["add", "two.md"]);
+  git(
+    other.path(),
+    &["-c", "user.name=tester", "-c", "user.email=tester", "commit", "-q", "-m", "Clash"],
+  );
+
+  let (testbed, _calls) = set_testbed_at(
+    data.path(),
+    &format!("git -C \"{}\" push -q origin HEAD:refs/heads/main", other.path().display()),
+  );
+  let (closed, told) = close_of(&[&web, &api], data.path(), &BTreeMap::new(), &testbed);
+  let refused = closed.expect_err("the second round conflicts");
+
+  assert!(
+    refused.starts_with("the-api: the rebase onto origin/main stopped on a conflict"),
+    "{refused}"
+  );
+  assert_eq!(
+    told,
+    vec![
+      vec![standing("the-web", Standing::Testing), standing("the-api", Standing::Testing)],
+      vec![standing("the-web", Standing::GivenUp), standing("the-api", Standing::GivenUp)],
+    ]
+  );
+  assert_eq!(main_of(web.remote.path()), web.base);
 }
 
 // A rebase that conflicts in one checkout refuses the close naming that repository, and nothing is checked or
@@ -608,7 +598,7 @@ fn a_rebase_that_conflicts_in_one_checkout_refuses_the_close_before_anything_is_
   assert!(!calls.exists(), "nothing is checked");
   assert!(told.is_empty(), "no pair is written");
   assert_eq!(main_of(web.remote.path()), web.base);
-  assert_eq!(held_lines(&testbed).last().map(String::as_str), Some("let go"));
+  assert_eq!(held_lines(&testbed), Vec::<String>::new());
 }
 
 #[test]
@@ -906,173 +896,6 @@ async fn the_binary_closes_the_checkouts_the_item_does_not_name_as_waiting_and_a
     waiting_commits(&client.item(item).await.expect("the item").close_record),
     BTreeMap::from([("the-api".to_owned(), api.head.clone()), ("the-web".to_owned(), web.head.clone())])
   );
-}
-
-// Every checkout of the close stands where a passed change check read it, with nothing of its own moved:
-// neither is prepared and neither is checked, and both are pushed on the strength of the pass, each saying so
-// on a line of its own.
-#[test]
-fn a_checkout_the_record_says_already_passed_is_pushed_without_a_check_or_a_preparation() {
-  let data = tempfile::tempdir().expect("a data root");
-  let library = repo("the-base", false, &[]);
-  let consumer = repo("the-consumer", true, &["the-base"]);
-  let (testbed, calls) = recorder_testbed_at(data.path());
-
-  fs::write(pass_file(data.path()), passed_over(&[&library, &consumer])).expect("the pass");
-
-  let (closed, told) = close_of(&[&consumer, &library], data.path(), &BTreeMap::new(), &testbed);
-  let lines = closed.expect("closed");
-
-  assert_eq!(
-    fs::read_to_string(calls).expect("nothing was asked of the testbed"),
-    format!(
-      "passed --check --commit {} --json (the-consumer)\npassed --check --commit {} --json (the-base)\n",
-      consumer.head, library.head
-    ),
-    "a pass stands for both the preparation and the check"
-  );
-  assert!(
-    lines.contains(&format!(
-      "the-consumer: check skipped: the change check passed at {} since {} over 2 checkout(s), and nothing it read has moved since",
-      &consumer.head[..12],
-      &consumer.base[..12]
-    )),
-    "{lines:?}"
-  );
-  assert!(lines.iter().any(|line| line.starts_with("the-base: check skipped:")), "{lines:?}");
-  assert!(!lines.iter().any(|line| line.contains("checked: the static check")), "{lines:?}");
-  assert_eq!(main_of(consumer.remote.path()), consumer.head);
-  assert_eq!(main_of(library.remote.path()), library.head);
-  assert_eq!(
-    waiting_after(&told),
-    BTreeMap::from([("the-consumer".to_owned(), consumer.head.clone())])
-  );
-}
-
-// A base library of a checkout moved since the pass: the pass says nothing of what the library holds now, so
-// the library is checked and the checkout built on it is checked beside it.
-#[test]
-fn a_base_library_moved_since_a_pass_is_checked_and_its_consumer_with_it() {
-  let data = tempfile::tempdir().expect("a data root");
-  let library = repo("the-base", false, &[]);
-  let consumer = repo("the-consumer", true, &["the-base"]);
-  let (testbed, calls) = recorder_testbed_at(data.path());
-  let seen = format!(
-    "{{\"set\":[{},{}]}}",
-    saw("the-consumer", &consumer.head, &consumer.base),
-    saw("the-base", FOREIGN, &library.base)
-  );
-
-  fs::write(pass_file(data.path()), seen).expect("the pass");
-
-  let (closed, _told) = close_of(&[&consumer, &library], data.path(), &BTreeMap::new(), &testbed);
-
-  closed.expect("closed");
-  assert_eq!(
-    fs::read_to_string(calls).expect("the asks"),
-    format!(
-      "passed --check --commit {} --json (the-consumer)\npassed --check --commit {} --json (the-base)\ncheck quick --all --since {} (the-base)\ncheck quick --all --since {} (the-consumer)\n{}\n",
-      consumer.head,
-      library.head,
-      library.base,
-      consumer.base,
-      set_of(&[(&consumer, &consumer.base), (&library, &library.base)])
-    ),
-    "a library read at another commit leaves both checkouts owing their check"
-  );
-}
-
-// One checkout holds a new file of its own: the pass read another tree, so that checkout is prepared and
-// checked, while the other, standing as its pass read it, is not.
-#[test]
-fn a_checkout_holding_anything_of_its_own_owes_its_check_though_the_record_holds_a_pass() {
-  let data = tempfile::tempdir().expect("a data root");
-  let library = repo("the-base", false, &[]);
-  let consumer = repo("the-consumer", true, &["the-base"]);
-  let (testbed, calls) = recorder_testbed_at(data.path());
-
-  fs::write(pass_file(data.path()), passed_over(&[&library, &consumer])).expect("the pass");
-  fs::write(consumer.repo.path().join("spare.md"), "a page left uncommitted\n").expect("the file");
-
-  let (closed, _told) = close_of(&[&consumer, &library], data.path(), &BTreeMap::new(), &testbed);
-  let lines = closed.expect("closed");
-
-  let asked = format!(
-    "passed --check --commit {} --json (the-consumer)\npassed --check --commit {} --json (the-base)\ncheck quick --all --since {} (the-consumer)\ncheck --checkout {}@{}\n",
-    consumer.head,
-    library.head,
-    consumer.base,
-    top(&consumer),
-    consumer.base
-  );
-
-  assert_eq!(
-    fs::read_to_string(calls).expect("the asks"),
-    asked,
-    "only the checkout that moved owes its check"
-  );
-  assert!(
-    lines.contains(&format!(
-      "the-consumer: checked: the static check passed over what changed since {}",
-      &consumer.base[..12]
-    )),
-    "{lines:?}"
-  );
-  assert!(lines.iter().any(|line| line.starts_with("the-base: check skipped:")), "{lines:?}");
-}
-
-// A testbed stand-in that writes every verb it is asked with on a line, naming the checkout a verb ran in by the
-// repository its declaration gives, and passes: it reads the preparation's own words as well as the set's check.
-fn recorder_testbed_at(dir: &Path) -> (PathBuf, PathBuf) {
-  let calls = dir.join("testbed-calls");
-  let path = dir.join("bmo-testbed-recorded");
-
-  testbed_stand_in(
-    &path,
-    "",
-    &format!(
-      "name=$(grep '^name = ' testbed.toml 2>/dev/null | cut -d'\"' -f2)\nif [ \"$1\" = passed ]; then\n  echo \"$* ($name)\" >> \"{}\"\n  [ -f \"{}\" ] || exit 1\n  cat \"{}\"\n  exit 0\nfi\nif [ -n \"$name\" ]; then echo \"$* ($name)\" >> \"{}\"; else echo \"$*\" >> \"{}\"; fi\nexit 0\n",
-      calls.display(),
-      pass_file(dir).display(),
-      pass_file(dir).display(),
-      calls.display(),
-      calls.display()
-    ),
-  );
-
-  (path, calls)
-}
-
-// Every checkout of a close prepares its own whole branch, since its own base, in its own checkout, and the set
-// still runs its one check over them all.
-#[test]
-fn a_close_of_several_checkouts_prepares_each_branch_whole_before_the_one_check() {
-  let data = tempfile::tempdir().expect("a data root");
-  let consumer = repo("the-consumer", true, &["the-base"]);
-  let library = repo("the-base", false, &[]);
-  let (testbed, calls) = recorder_testbed_at(data.path());
-  let (closed, _told) = close_of(&[&consumer, &library], data.path(), &BTreeMap::new(), &testbed);
-
-  closed.expect("closed");
-  let said: Vec<String> = fs::read_to_string(calls)
-    .expect("the stand-in's calls")
-    .lines()
-    .map(str::to_owned)
-    .collect();
-
-  assert_eq!(
-    said,
-    [
-      format!("passed --check --commit {} --json (the-consumer)", consumer.head),
-      format!("passed --check --commit {} --json (the-base)", library.head),
-      format!("check quick --all --since {} (the-base)", library.base),
-      format!("check quick --all --since {} (the-consumer)", consumer.base),
-      set_of(&[(&consumer, &consumer.base), (&library, &library.base)]),
-    ],
-    "each checkout's pass read first, then each prepared in turn in push order, then the one check over them all"
-  );
-  assert_eq!(main_of(consumer.remote.path()), consumer.head);
-  assert_eq!(main_of(library.remote.path()), library.head);
 }
 
 // A close given part of the item's change: the item still waits on a commit in a repository no `--checkout` named,

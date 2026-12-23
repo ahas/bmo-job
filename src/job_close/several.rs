@@ -2,19 +2,14 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
-use super::checks::{
-  PassedCheck, PassedRun, SWEEP, checkout_against, checkout_state, failed_steps, stand_next, sweep,
-  with_logs,
-};
 use super::declaration::declaration;
-use super::git::{COMMAND_WITHIN, git, repository_of, short_of};
+use super::git::{git, repository_of, short_of};
 use super::refusals::reasons_refusal;
 use super::standing::{Closing, Standing, Stands};
-use super::{ALREADY_DEPLOYED, JobCloseArgs, Prepared, Reading, Steps, land, opening, read_checkout};
-use crate::close_line::{HeldLines, hold_lines};
-use crate::close_watch::{StepEnd, output_within, run_step_kept};
+use super::{
+  ALREADY_DEPLOYED, JobCloseArgs, Landing, Prepared, Reading, Steps, land, opening, read_checkout,
+};
 use crate::same_repository;
 
 /// The checkouts a close of several is named, each at its top level as git names it, a path read from `from`;
@@ -50,9 +45,9 @@ pub struct Checkouts<'a> {
 
 /// Closes every checkout a job changed in one close (docs/cli.md, 「Several checkouts in one close」): each read
 /// first and every refusal said at once, what the item waits on in a repository none of these checkouts is of said
-/// as left unclosed, the close lines of those with commits to push held together, each of them rebased inside the
-/// lines, each prepared by the quick checks over its whole branch, one check over those that owe one, then each
-/// pushed in the order their base libraries ask. `tell` is handed each repository's standing as it moves, several
+/// as left unclosed, those with commits to push rebased and one check run over those that owe one outside their
+/// close lines, then, the lines held together and every main still where it was checked, each pushed in the order
+/// their base libraries ask. `tell` is handed each repository's standing as it moves, several
 /// at once where they move together. What comes back is what the close says of every checkout, each line opening
 /// with its repository.
 pub fn close_checkouts(
@@ -119,81 +114,37 @@ pub fn close_checkouts(
     (steps.say)(&left);
   }
 
-  let pushing: Vec<&Prepared> = order.iter().map(|&index| &owes[index].1).collect();
-  // Every line held before any is used, from before the first rebase to the end of the last push.
-  let held = in_lines(steps, checkouts.from, &pushing)?;
-
-  for &index in &order {
-    let (repository, prepared) = &mut owes[index];
-
-    if prepared.to_push {
-      prepared.rebase_in_line().map_err(|why| format!("{repository}: {why}"))?;
-
-      if let Some((_, lines_of)) = said.iter_mut().find(|(named, _)| named == repository) {
-        *lines_of = prepared.notes.clone();
-      }
-    }
-  }
+  let mut held = None;
 
   if !owes.is_empty() {
-    tell(&standing_all(&owes, &order, &Standing::Testing));
-
-    // A checkout the record says the combined check already passed, over commits it still stands on with
-    // nothing of its own moved, owes neither the check nor its preparation: it is pushed as it stands.
-    let libraries: Vec<Vec<String>> =
-      owes.iter().map(|(_, prepared)| base_libraries(&prepared.root)).collect();
-    let read_with = |at: usize| -> Vec<(String, String, String)> {
-      (0..owes.len())
-        .filter(|&other| other != at && libraries[at].contains(&owes[other].0))
-        .map(|other| (owes[other].0.clone(), owes[other].1.head.clone(), owes[other].1.base.clone()))
-        .collect()
+    let landing = Landing {
+      steps,
+      data_root,
+      from: checkouts.from,
+      several: true,
     };
-    let passed: Vec<Option<PassedCheck>> = owes
-      .iter()
-      .enumerate()
-      .map(|(at, (repository, prepared))| {
-        let found = passed_check(steps.testbed, &prepared.root, &prepared.head)?;
+    let mut testing = false;
+    let checked = landing.checked_in_lines(&mut owes, &order, &mut |owes| {
+      testing = true;
+      tell(&standing_all(owes, &order, &Standing::Testing));
+    });
 
-        // A checkout holding anything of its own that git would report owes the check: the pass read a
-        // different tree.
-        match found.covers(repository, &prepared.head, &prepared.base, &read_with(at))
-          && tree_clean(&prepared.root)
-        {
-          true => Some(found),
-          false => None,
+    held = match checked {
+      Ok(held) => held,
+      Err(why) => {
+        // A close refused before its first check wrote nothing on the item.
+        if testing {
+          tell(&standing_all(&owes, &order, &Standing::GivenUp));
         }
-      })
-      .collect();
 
-    for (prepared, passed) in owes.iter_mut().zip(passed) {
-      prepared.1.skipped = passed;
-    }
-
-    // Each checkout's preparation, over its whole branch, before the one check over them all.
-    for &index in &order {
-      let (repository, prepared) = &owes[index];
-
-      if prepared.skipped.is_some() {
-        continue;
+        return Err(why);
       }
+    };
 
-      let what = if owes.len() == 1 { SWEEP.to_owned() } else { format!("{SWEEP} of {repository}") };
-
-      sweep(&prepared.root, data_root, &prepared.base, &what, steps, held.is_some())
-        .map_err(|why| format!("{repository}: {why}"))?;
-    }
-
-    let checking: Vec<(&str, &Prepared)> = owes
-      .iter()
-      .filter(|(_, prepared)| prepared.skipped.is_none())
-      .map(|(repository, prepared)| (repository.as_str(), prepared))
-      .collect();
-
-    if !checking.is_empty()
-      && let Err(why) = check_set(checkouts.from, data_root, steps, &checking, held.is_some())
-    {
-      tell(&standing_all(&owes, &order, &Standing::GivenUp));
-      return Err(why);
+    for (repository, prepared) in &owes {
+      if let Some((_, lines_of)) = said.iter_mut().find(|(named, _)| named == repository) {
+        lines_of.clone_from(&prepared.notes);
+      }
     }
   }
 
@@ -245,23 +196,6 @@ pub fn close_checkouts(
   }
 
   Ok(lines)
-}
-
-// The close lines of every checkout of `owes` with commits to push, held through the testbed run in `from`; none
-// where none has commits to push.
-pub(super) fn in_lines(
-  steps: &Steps,
-  from: &Path,
-  owes: &[&Prepared],
-) -> Result<Option<HeldLines>, String> {
-  let roots: Vec<&PathBuf> =
-    owes.iter().filter(|prepared| prepared.to_push).map(|prepared| &prepared.root).collect();
-
-  if roots.is_empty() {
-    return Ok(None);
-  }
-
-  hold_lines(steps.testbed, from, &roots, steps.say).map(Some)
 }
 
 // Every repository of `owes` standing as `standing`, in `order`: the order the change goes live, which is the
@@ -330,33 +264,6 @@ fn push_order(owes: &[(String, Prepared)]) -> Result<Vec<usize>, String> {
   Ok(order)
 }
 
-// What this machine's record says of a checkout's earlier change check over several checkouts: bmo-testbed's
-// `passed --check` run in the checkout for the commit it stands on, its answer read back. None where it ends
-// other than on a pass or a plain absence, cannot be started, or answers words that do not read: a close that
-// cannot tell makes the check.
-fn passed_check(testbed: &Path, root: &Path, head: &str) -> Option<PassedCheck> {
-  let answer = output_within(
-    Command::new(testbed)
-      .args(["passed", "--check", "--commit", head, "--json"])
-      .current_dir(root),
-    COMMAND_WITHIN,
-  )
-  .ok()
-  .filter(|done| done.status.success())?;
-  let said: PassedRun = serde_json::from_slice(&answer.stdout).ok()?;
-
-  Some(PassedCheck {
-    saw: said.set.len(),
-    seen: said.set.into_iter().map(|one| (one.repository, one.head, one.since)).collect(),
-  })
-}
-
-// Whether the checkout holds nothing git would report: no change to a tracked file and no file it would
-// track, so the tree the pass read is the tree that stands.
-fn tree_clean(root: &Path) -> bool {
-  git(root, &["status", "--porcelain=v1", "--untracked-files=all"]).is_ok_and(|said| said.is_empty())
-}
-
 // The repositories the checkout's declaration lists in `[check] base_libraries`; none where it lists none or
 // does not read.
 fn base_libraries(root: &Path) -> Vec<String> {
@@ -368,49 +275,3 @@ fn base_libraries(root: &Path) -> Vec<String> {
 
 /// The line bmo-testbed's check over several checkouts opens each failed repository's line with.
 pub const FAILED_REPOSITORY_LINE: &str = "check FAILED: ";
-
-// The testbed's check over several checkouts, each since its own base, run in the directory the close runs in and
-// watched. One that does not pass says the repositories and steps the check named as failed, else its last line;
-// one the close ended for falling silent says how each checkout stands against how the close found it. What it
-// names of its logs is read as a path openable on this machine (`with_logs`).
-fn check_set(
-  from: &Path,
-  data_root: &Path,
-  steps: &Steps,
-  owes: &[(&str, &Prepared)],
-  next: bool,
-) -> Result<(), String> {
-  let found: Vec<Option<String>> =
-    owes.iter().map(|(_, prepared)| checkout_state(&prepared.root)).collect();
-  let mut command = Command::new(steps.testbed);
-
-  command.arg("check").current_dir(from);
-  stand_next(&mut command, next);
-  for (_, prepared) in owes {
-    command.arg("--checkout").arg(format!("{}@{}", prepared.root.display(), prepared.base));
-  }
-
-  let (ran, kept) = run_step_kept(command, "the combined check", &steps.clocks, &steps.running, steps.say);
-
-  ran.map_err(|end| {
-    with_logs(
-      match end {
-        StepEnd::Failed(why) => failed_steps(why, &kept),
-        StepEnd::Hung(why) => {
-          let stands: Vec<String> = owes
-            .iter()
-            .zip(&found)
-            .map(|((repository, prepared), found)| {
-              format!("{repository}: {}", checkout_against(&prepared.root, found.as_deref()))
-            })
-            .collect();
-
-          format!("{why}; {}", stands.join("; "))
-        }
-      },
-      &kept,
-      data_root,
-      from,
-    )
-  })
-}

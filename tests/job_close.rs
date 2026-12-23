@@ -14,9 +14,9 @@ use crate::support;
 
 use bmo_job::close_watch::{RealTime, Running, StepEnd, StepTime, output_within, run_step_kept};
 use bmo_job::job_close::{
-  Clocks, Closing, JobCloseArgs, SILENCE, SILENCE_MARGIN, SWEEP_UNAVAILABLE, Standing, Steps, close,
-  commits_refusal, deployed_commit_of, entry_of, keep_standings, local_log, moves_of, permission_refusal,
-  repository_of, silence_for,
+  Clocks, Closing, JobCloseArgs, SILENCE, SILENCE_MARGIN, Standing, Steps, close, commits_refusal,
+  deployed_commit_of, entry_of, keep_standings, local_log, moves_of, permission_refusal, repository_of,
+  silence_for,
 };
 
 use bmo_job_client::{Close, CloseMove, ClosePhase, ClosesMove, EventQuery, NewItem};
@@ -223,15 +223,10 @@ pub(crate) fn held_lines(testbed: &Path) -> Vec<String> {
     .collect()
 }
 
-// The words a close that prepared its branch and then checked it runs the testbed with: the preparation over the
-// whole branch, then the check over what changed since `base`.
-fn prepared_and_checked(base: &str) -> String {
-  format!("check quick --all --since {base}\ncheck --since {base}\n")
+// The words a close asks its check of one checkout with: the checkout at its top level since `base`.
+fn checked(root: &Path, base: &str) -> String {
+  format!("check --checkout {}@{base}\n", git(root, &["rev-parse", "--show-toplevel"]))
 }
-
-// What a stand-in's body opens with where the test watches the close's check and not its preparation: the
-// preparation passes at once, and only the check reaches the body.
-const PAST_SWEEP: &str = "[ \"$2\" = quick ] && exit 0\n";
 
 // A testbed standing in for the real one: it writes the words it was asked with on a line.
 fn testbed_at(dir: &Path) -> (PathBuf, PathBuf) {
@@ -243,47 +238,21 @@ fn testbed_at(dir: &Path) -> (PathBuf, PathBuf) {
   (path, calls)
 }
 
-// A testbed stand-in whose every verb but `close-line` and the preparation fails.
+// A testbed stand-in whose every verb but `close-line` fails.
 fn failing_testbed_at(dir: &Path) -> PathBuf {
   let path = dir.join("bmo-testbed-failing");
 
-  testbed_stand_in(&path, "", &format!("{PAST_SWEEP}exit 1\n"));
+  testbed_stand_in(&path, "", "exit 1\n");
 
   path
 }
 
-// A testbed stand-in that fails the preparation alone, saying the step that failed and where it kept its log.
-fn failing_sweep_at(dir: &Path, log: &str) -> PathBuf {
-  let path = dir.join("bmo-testbed-sweep-failing");
-
-  executable(
-    &path,
-    &format!(
-      "#!/bin/sh\nif [ \"$1\" = close-line ]; then\n  :\n  echo 'close line: holding'\n  cat > /dev/null\n  exit 0\n\
-       fi\nif [ \"$2\" = quick ]; then\n  echo \"quick check: language: src/one.rs: 2 lines hold letters that are \
-       not English\" >&2\n  echo 'failing log kept: {log}' >&2\n  echo 'log: {log}' >&2\n  exit 1\nfi\nexit 0\n"
-    ),
-  );
-
-  path
-}
-
-// A testbed stand-in of a machine whose testbed knows no preparation: it refuses the flag as its parser does, and
-// runs every other verb as `testbed_at` does.
-fn testbed_without_sweep_at(dir: &Path) -> (PathBuf, PathBuf) {
-  let calls = dir.join("testbed-calls");
-  let path = dir.join("bmo-testbed-old");
-
-  testbed_stand_in(
-    &path,
-    "",
-    &format!(
-      "echo \"$@\" >> \"{}\"\nif [ \"$2\" = quick ]; then\n  echo \"error: unexpected argument '--all' found\" >&2\n  echo 'Usage: bmo-testbed check quick [OPTIONS]' >&2\n  exit 2\nfi\nexit 0\n",
-      calls.display()
-    ),
-  );
-
-  (path, calls)
+// A shell command landing a commit of another close's on the remote's main, from its clone at `other`.
+fn lands_elsewhere(other: &Path) -> String {
+  format!(
+    "git -C \"{0}\" -c user.name=tester -c user.email=tester commit -q --allow-empty -m 'Move main' && git -C \"{0}\" push -q origin HEAD:refs/heads/main",
+    other.display()
+  )
 }
 
 fn run_close(
@@ -558,8 +527,8 @@ fn a_close_checks_since_main_merges_and_leaves_the_commit_waiting_for_the_batch(
   assert_eq!(main_of(closable.remote.path()), closable.head);
   assert_eq!(
     fs::read_to_string(calls).expect("the testbed stand-in's calls"),
-    prepared_and_checked(&closable.base),
-    "the preparation over the whole branch and the check over what changed since main, and nothing else"
+    checked(closable.repo.path(), &closable.base),
+    "the check over what changed since main, and nothing else"
   );
   assert_eq!(told, vec![Standing::Testing, Standing::WaitingBatch(closable.head.clone())]);
 }
@@ -585,7 +554,7 @@ fn a_close_runs_no_suite_and_reads_a_skip_reason_for_its_language_alone() {
   );
   assert_eq!(
     fs::read_to_string(calls).expect("the testbed stand-in's calls"),
-    prepared_and_checked(&closable.base)
+    checked(closable.repo.path(), &closable.base)
   );
 
   let refused = run_close(
@@ -609,13 +578,13 @@ fn a_close_whose_check_fails_tells_testing_takes_it_off_and_pushes_nothing() {
 
   assert_eq!(closed.expect_err("the check fails"), "the static check did not pass");
   assert_eq!(told, vec![Standing::Testing, Standing::GivenUp]);
+  assert_eq!(held_lines(&testbed), Vec::<String>::new(), "a change that fails takes no line");
   assert_eq!(main_of(closable.remote.path()), closable.base);
 }
 
-// The preparation over the whole branch fails: the close stops there, its check never runs, nothing lands, and the
-// log of what failed is named where a reader on this machine opens it.
+// A failing check names its log where a reader on this machine opens it, and nothing lands.
 #[test]
-fn a_failing_preparation_stops_the_close_before_anything_lands_and_names_its_log() {
+fn a_failing_check_names_its_log_as_a_path_this_machine_opens() {
   let closable = closable();
   let logs = closable.data.path().join("testbed");
   let kept = logs.join("check-failed.log");
@@ -623,54 +592,19 @@ fn a_failing_preparation_stops_the_close_before_anything_lands_and_names_its_log
   fs::create_dir_all(&logs).expect("the log folder");
   fs::write(&kept, "quick check: language: src/one.rs\n").expect("the log");
 
-  let testbed = failing_sweep_at(closable.data.path(), "testbed/check-failed.log");
-  let (closed, told) =
-    told_close(closable.repo.path(), closable.data.path(), "Land the second page", None, &testbed);
-  let refused = closed.expect_err("the preparation fails");
+  let testbed = closable.data.path().join("bmo-testbed");
 
-  assert!(refused.contains("the pre-close sweep did not pass"), "{refused}");
+  testbed_stand_in(&testbed, "", "echo 'log: testbed/check-failed.log' >&2\nexit 1\n");
+
+  let refused =
+    run_close(closable.repo.path(), closable.data.path(), "Land the second page", None, &testbed)
+      .expect_err("the check fails");
+
   assert!(
-    refused.contains(&format!("logs: {}", kept.canonicalize().expect("the log stands").display())),
-    "the log is named as a path this machine opens: {refused}"
+    refused.ends_with(&format!("logs: {}", kept.canonicalize().expect("the log stands").display())),
+    "{refused}"
   );
-  assert!(
-    !refused.contains("logs: testbed/"),
-    "the log is not named as the testbed wrote it: {refused}"
-  );
-  assert_eq!(told, vec![Standing::Testing, Standing::GivenUp]);
   assert_eq!(main_of(closable.remote.path()), closable.base, "nothing is pushed");
-}
-
-// A testbed that does not know the preparation: the close says the one line, runs the check it has always run and
-// ends at the merge.
-#[test]
-fn a_testbed_that_knows_no_preparation_is_said_once_and_the_close_goes_on_to_its_check() {
-  let closable = closable();
-  let (testbed, calls) = testbed_without_sweep_at(closable.data.path());
-  let said = Mutex::default();
-  let (closed, told) = said_close(
-    closable.repo.path(),
-    closable.data.path(),
-    "Land the second page",
-    None,
-    &testbed,
-    quick(),
-    &said,
-  );
-
-  closed.expect("the close ends at the merge on its check alone");
-  let said = said.lock().expect("the lines").clone();
-
-  assert!(
-    said.contains(&SWEEP_UNAVAILABLE.to_owned()),
-    "the one line says the preparation is unavailable: {said:?}"
-  );
-  assert_eq!(
-    fs::read_to_string(calls).expect("the testbed stand-in's calls"),
-    prepared_and_checked(&closable.base)
-  );
-  assert_eq!(main_of(closable.remote.path()), closable.head);
-  assert_eq!(told, vec![Standing::Testing, Standing::WaitingBatch(closable.head.clone())]);
 }
 
 // A log a check named as a path read from where it stands: the data root's own folder, the directory the check ran
@@ -704,19 +638,14 @@ fn a_log_a_check_named_by_a_relative_path_is_read_from_where_the_testbed_keeps_i
   );
 }
 
-// The close line held from before the rebase to the end of the push: the check runs inside it, standing next,
-// the push lands inside it, and the line is let go after.
+// The check runs before the close line is taken, its seats standing next, and the line holds the push alone.
 #[test]
-fn a_close_holds_its_close_line_through_its_check_and_its_push_and_then_lets_it_go() {
+fn a_close_checks_outside_its_close_line_and_holds_it_to_push() {
   let closable = closable();
   let testbed = closable.data.path().join("bmo-testbed");
   let lines = closable.data.path().join("bmo-testbed.lines");
 
-  testbed_stand_in(
-    &testbed,
-    "",
-    &format!("{PAST_SWEEP}echo \"check next=$BMO_TESTBED_NEXT\" >> \"$0.lines\"\n"),
-  );
+  testbed_stand_in(&testbed, "", "echo \"check next=$BMO_TESTBED_NEXT\" >> \"$0.lines\"\n");
   executable(
     &closable.remote.path().join("hooks").join("pre-receive"),
     &format!("#!/bin/sh\necho push >> \"{}\"\n", lines.display()),
@@ -728,8 +657,8 @@ fn a_close_holds_its_close_line_through_its_check_and_its_push_and_then_lets_it_
   assert_eq!(
     held_lines(&testbed),
     [
-      format!("close-line --checkout {}", git(closable.repo.path(), &["rev-parse", "--show-toplevel"])),
       "check next=1".to_owned(),
+      format!("close-line --checkout {}", git(closable.repo.path(), &["rev-parse", "--show-toplevel"])),
       "push".to_owned(),
       "let go".to_owned(),
     ]
@@ -737,10 +666,10 @@ fn a_close_holds_its_close_line_through_its_check_and_its_push_and_then_lets_it_
   assert_eq!(main_of(closable.remote.path()), closable.head);
 }
 
-// Another close lands while this one waits for its line: inside the line the close fetches again, rebases its
-// commit onto that main, checks since it and lands the rebased commit.
+// Another close lands while this one waits for its line: the line is let go, the commit is rebased onto that main
+// and checked since it outside the line, and only then pushed.
 #[test]
-fn a_main_moved_while_the_close_waited_for_its_line_is_rebased_onto_inside_it() {
+fn a_main_moved_while_the_close_waited_for_its_line_is_checked_again_outside_it() {
   let closable = closable();
   let other = other_clone(closable.remote.path());
   let testbed = closable.data.path().join("bmo-testbed");
@@ -749,7 +678,7 @@ fn a_main_moved_while_the_close_waited_for_its_line_is_rebased_onto_inside_it() 
   testbed_stand_in(
     &testbed,
     &format!("git -C \"{}\" push -q origin HEAD:refs/heads/main", other.path().display()),
-    &format!("echo \"$@\" >> \"{}\"\n", calls.display()),
+    &format!("echo \"$@\" >> \"{}\"\necho check >> \"$0.lines\"\n", calls.display()),
   );
 
   let (closed, told) =
@@ -757,14 +686,17 @@ fn a_main_moved_while_the_close_waited_for_its_line_is_rebased_onto_inside_it() 
   let lines = closed.expect("closed");
   let moved = git(other.path(), &["rev-parse", "HEAD"]);
   let rebased = git(closable.repo.path(), &["rev-parse", "HEAD"]);
+  let held: Vec<String> = held_lines(&testbed)
+    .into_iter()
+    .map(|line| line.split(' ').next().unwrap_or_default().to_owned())
+    .collect();
 
-  assert_ne!(rebased, closable.head);
+  assert_eq!(held, ["check", "close-line", "let", "check", "close-line", "let"]);
   assert_eq!(git(closable.repo.path(), &["rev-parse", "HEAD^"]), moved);
   assert_eq!(main_of(closable.remote.path()), rebased);
   assert_eq!(
-    fs::read_to_string(calls).expect("the check"),
-    prepared_and_checked(&moved),
-    "the preparation reads the rebased branch too"
+    fs::read_to_string(calls).expect("the checks"),
+    checked(closable.repo.path(), &closable.base) + &checked(closable.repo.path(), &moved)
   );
   assert!(
     lines.contains(&format!(
@@ -775,6 +707,69 @@ fn a_main_moved_while_the_close_waited_for_its_line_is_rebased_onto_inside_it() 
     "{lines:?}"
   );
   assert_eq!(told, vec![Standing::Testing, Standing::WaitingBatch(rebased)]);
+}
+
+// Main moves under each of three checks: the fourth check keeps the line, so the close lands.
+#[test]
+fn a_close_pushed_past_three_times_keeps_its_line_through_its_check() {
+  let closable = closable();
+  let other = other_clone(closable.remote.path());
+  let testbed = closable.data.path().join("bmo-testbed");
+
+  testbed_stand_in(
+    &testbed,
+    "",
+    &format!(
+      "echo check >> \"$0.lines\"\n[ \"$(grep -c '^check' \"$0.lines\")\" -gt 3 ] && exit 0\n{}\n",
+      lands_elsewhere(other.path())
+    ),
+  );
+
+  run_close(closable.repo.path(), closable.data.path(), "Land the second page", None, &testbed)
+    .expect("closed");
+
+  let held: Vec<String> = held_lines(&testbed)
+    .into_iter()
+    .map(|line| line.split(' ').next().unwrap_or_default().to_owned())
+    .collect();
+
+  assert_eq!(
+    held,
+    [
+      "check",
+      "close-line",
+      "let",
+      "check",
+      "close-line",
+      "let",
+      "check",
+      "close-line",
+      "check",
+      "let"
+    ]
+  );
+  assert_eq!(main_of(closable.remote.path()), git(closable.repo.path(), &["rev-parse", "HEAD"]));
+}
+
+// A commit made in the checkout while the close checks was never examined: the checked commit alone is pushed.
+#[test]
+fn a_commit_made_while_the_check_runs_is_not_pushed() {
+  let closable = closable();
+  let testbed = closable.data.path().join("bmo-testbed");
+
+  testbed_stand_in(
+    &testbed,
+    "",
+    &format!(
+      "git -C \"{}\" commit -q --allow-empty -m 'Written late'\n",
+      closable.repo.path().display()
+    ),
+  );
+
+  run_close(closable.repo.path(), closable.data.path(), "Land the second page", None, &testbed)
+    .expect("closed");
+
+  assert_eq!(main_of(closable.remote.path()), closable.head);
 }
 
 // A rebase that stops on a conflict is aborted: the checkout stands as it was, nothing is checked or pushed, and
@@ -809,7 +804,7 @@ fn a_rebase_that_conflicts_is_aborted_and_refuses_the_close_naming_the_path() {
   assert_eq!(git(closable.repo.path(), &["status", "--porcelain=v1", "--untracked-files=no"]), "");
   assert!(!calls.exists(), "nothing is checked");
   assert_eq!(told, vec![]);
-  assert_eq!(held_lines(&testbed).last().map(String::as_str), Some("let go"));
+  assert_eq!(held_lines(&testbed), Vec::<String>::new());
 }
 
 // A checkout holding uncommitted changes to tracked files is not rebased.
@@ -840,7 +835,10 @@ fn a_close_whose_harness_is_gone_before_its_line_came_is_refused_with_what_the_t
   let closable = closable();
   let testbed = closable.data.path().join("bmo-testbed-gone");
 
-  executable(&testbed, "#!/bin/sh\necho 'close line: the harness is gone' >&2\nexit 75\n");
+  executable(
+    &testbed,
+    "#!/bin/sh\n[ \"$1\" = close-line ] || exit 0\necho 'close line: the harness is gone' >&2\nexit 75\n",
+  );
 
   let (closed, told) =
     told_close(closable.repo.path(), closable.data.path(), "Land the second page", None, &testbed);
@@ -849,22 +847,17 @@ fn a_close_whose_harness_is_gone_before_its_line_came_is_refused_with_what_the_t
     closed.expect_err("no line"),
     "the harness this close runs in is gone before its close line came: close line: the harness is gone"
   );
-  assert_eq!(told, vec![]);
+  assert_eq!(told, vec![Standing::Testing, Standing::GivenUp]);
   assert_eq!(main_of(closable.remote.path()), closable.base);
 }
 
-// Main moving while the check runs refuses the push, and the item is not told the commit waits.
+// A push the remote refuses after the check: the item is not told the commit waits.
 #[test]
 fn a_push_main_refuses_after_the_check_ends_the_close_with_the_way_to_close_again() {
   let closable = closable();
-  let other = other_clone(closable.remote.path());
-  let testbed = closable.data.path().join("bmo-testbed-racing");
+  let (testbed, _calls) = testbed_at(closable.data.path());
 
-  testbed_stand_in(
-    &testbed,
-    "",
-    &format!("git -C \"{}\" push -q origin HEAD:refs/heads/main\n", other.path().display()),
-  );
+  executable(&closable.remote.path().join("hooks").join("pre-receive"), "#!/bin/sh\nexit 1\n");
 
   let (closed, told) =
     told_close(closable.repo.path(), closable.data.path(), "Land the second page", None, &testbed);
@@ -872,11 +865,11 @@ fn a_push_main_refuses_after_the_check_ends_the_close_with_the_way_to_close_agai
 
   assert!(refused.starts_with("the push onto origin/main was refused: "), "{refused}");
   assert!(
-    refused.ends_with("close again, and the close rebases onto it inside its close line"),
+    refused.ends_with("close again, and the close rebases onto it and checks it"),
     "{refused}"
   );
   assert_eq!(told, vec![Standing::Testing, Standing::GivenUp]);
-  assert_ne!(main_of(closable.remote.path()), closable.head);
+  assert_eq!(main_of(closable.remote.path()), closable.base);
 }
 
 #[test]
@@ -984,7 +977,7 @@ fn a_commit_already_on_main_is_checked_past_the_record_and_waits_for_the_batch()
   );
   assert_eq!(
     fs::read_to_string(calls).expect("the testbed stand-in's calls"),
-    prepared_and_checked(&closable.base)
+    checked(closable.repo.path(), &closable.base)
   );
   assert!(held_lines(&testbed).is_empty(), "nothing to push takes no close line");
   assert_eq!(told, vec![Standing::Testing, Standing::WaitingBatch(closable.head.clone())]);
@@ -1012,7 +1005,7 @@ fn a_foreign_record_falls_back_to_the_job_s_own_base_for_a_commit_already_on_mai
   assert!(lines.iter().any(|line| line.starts_with("on main: ")), "{lines:?}");
   assert_eq!(
     fs::read_to_string(calls).expect("the testbed stand-in's calls"),
-    prepared_and_checked(&head)
+    checked(repo.path(), &head)
   );
 }
 
@@ -1217,7 +1210,7 @@ async fn the_close_writes_its_standing_through_a_job_service_restart_and_ends_at
   );
   assert_eq!(
     fs::read_to_string(&calls).expect("the testbed's calls"),
-    prepared_and_checked(&closable.base)
+    checked(closable.repo.path(), &closable.base)
   );
   assert_eq!(main_of(closable.remote.path()), closable.head);
 
@@ -1268,7 +1261,7 @@ fn check_at(dir: &Path, check: &str) -> (PathBuf, Started) {
     &path,
     "",
     &format!(
-      "{PAST_SWEEP}[ \"$1\" = check ] || exit 0\nset -- \"{}\"\necho $$ >> \"$1\"\n{check}\n",
+      "[ \"$1\" = check ] || exit 0\nset -- \"{}\"\necho $$ >> \"$1\"\n{check}\n",
       pids.display()
     ),
   );

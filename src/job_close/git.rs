@@ -170,14 +170,14 @@ fn followed_remote(root: &Path) -> String {
     .unwrap_or_else(|| "origin".to_owned())
 }
 
-// HEAD pushed onto the remote's main. A push the remote refuses, its main moved by a push that stood in no close
-// line here, says to close again, which rebases onto that main inside the line.
-pub(super) fn push(root: &Path, main: &Main) -> Result<(), String> {
-  remote_git(root, &["push", "--quiet", &main.remote, &format!("HEAD:refs/heads/{}", main.branch)])
+// The checked `head` pushed onto the remote's main. A push the remote refuses, its main moved by a push that stood
+// in no close line here, says to close again, which rebases onto that main and checks it.
+pub(super) fn push(root: &Path, main: &Main, head: &str) -> Result<(), String> {
+  remote_git(root, &["push", "--quiet", &main.remote, &format!("{head}:refs/heads/{}", main.branch)])
     .map(drop)
     .map_err(|why| {
       format!(
-        "the push onto {} was refused: {why}; close again, and the close rebases onto it inside its close line",
+        "the push onto {} was refused: {why}; close again, and the close rebases onto it and checks it",
         main.name()
       )
     })

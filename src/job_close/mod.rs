@@ -15,10 +15,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::close_line::{HeldLines, hold_lines};
 use crate::close_watch::{RealTime, Running, StepTime};
 
-pub use checks::{PassedCheck, SWEEP_UNAVAILABLE, local_log};
-use checks::{SWEEP, check, checkout_state, sweep};
+use checks::check;
+pub use checks::local_log;
 pub use declaration::deployed_commit_of;
 use declaration::{declaration, names_deploy_tree};
 pub use git::{COMMAND_WITHIN, REMOTE_WITHIN, repository_of};
@@ -27,7 +28,6 @@ use git::{
 };
 pub use refusals::commits_refusal;
 use refusals::{message_refusal, reasons_refusal};
-use several::in_lines;
 pub use several::{Checkouts, FAILED_REPOSITORY_LINE, checkout_roots, close_checkouts};
 use standing::refused_before;
 pub use standing::{
@@ -120,10 +120,14 @@ pub struct JobCloseArgs {
   pub skip_suite: Option<String>,
 }
 
-/// Closes a job's change: prepares it with the quick checks over the whole branch, checks what the job changed,
-/// pushes its commits onto the remote's main, and leaves the commit waiting there for its repository's batch
-/// deployment. A close with commits to push holds its repository's close line from before its rebase to the end of
-/// its push. The preparation and the check run as `steps` says, watched. `closing` says where the item's record
+/// How many times a close lets its lines go because a main moved under its check, before it keeps them through
+/// its next check.
+const PUSHED_PAST: usize = 3;
+
+/// Closes a job's change: checks what the job changed, pushes its commits onto the remote's main, and leaves the
+/// commit waiting there for its repository's batch deployment. A close with commits to push rebases and checks
+/// outside its repository's close line and holds the line to find main where it checked it and to push. The check
+/// runs as `steps` says, watched. `closing` says where the item's record
 /// stands and whose hand closes, and a head the record does not permit is refused before anything is read. `tell`
 /// is handed where the close stands as it moves: testing once the check starts, waiting for the batch once the
 /// commit stands on main in a repository that deploys, and off where it ends any other way. What comes back is
@@ -196,9 +200,6 @@ struct Prepared {
   notes: Vec<String>,
   // Whether its declaration names a deploy tree, so a batch deployment puts its commit live.
   deploys: bool,
-  // The check this machine's record says the checkout already passed, where a close of several is to leave it
-  // out of its check and its preparation.
-  skipped: Option<PassedCheck>,
 }
 
 // The checkout read as far as its close line: its record, its remote fetched, its range and the language of its
@@ -257,16 +258,25 @@ fn read_checkout(
     own,
     notes,
     deploys,
-    skipped: None,
   }))
 }
 
 impl Prepared {
-  // Inside its close line: the remote fetched again and, where its main no longer stands under `HEAD`, the job's
-  // commits rebased onto it, said in one line. A checkout with uncommitted changes to tracked files is not rebased,
-  // and a rebase that stops on a conflict is aborted, leaving the checkout as it was; both are refused.
-  fn rebase_in_line(&mut self) -> Result<(), String> {
+  // The remote fetched again and, where its main no longer stands under `HEAD`, the job's commits rebased onto it,
+  // said in one line. A checkout whose `HEAD` is no longer the one the close read, or with uncommitted changes to
+  // tracked files, is not rebased, and a rebase that stops on a conflict is aborted, leaving the checkout as it
+  // was; all are refused.
+  fn onto_main(&mut self) -> Result<(), String> {
     let main = fetched_main(&self.root)?;
+    let stands = git(&self.root, &["rev-parse", "HEAD"])?;
+
+    if stands != self.head {
+      return Err(format!(
+        "the checkout's HEAD moved from {} to {} while the close ran, so nothing more of it is checked or pushed; close again",
+        short_of(&self.head),
+        short_of(&stands)
+      ));
+    }
 
     if !is_ancestor(&self.root, &main.tip, &self.head) {
       let changed = git(&self.root, &["diff", "--name-only", "HEAD"])?;
@@ -323,24 +333,16 @@ fn land(prepared: &Prepared) -> Result<(Vec<String>, Standing), String> {
   let mut lines = Vec::new();
 
   if prepared.to_push {
-    push(&prepared.root, &prepared.main)?;
+    push(&prepared.root, &prepared.main, &prepared.head)?;
     lines.push(format!("merged: {} onto {main}", merged_list(&prepared.own)));
   } else {
     lines.push(format!("merged: {short} already stands on {main}"));
   }
 
-  match &prepared.skipped {
-    Some(pass) => lines.push(format!(
-      "check skipped: the change check passed at {} since {} over {} checkout(s), and nothing it read has moved since",
-      short_of(&prepared.head),
-      short_of(&prepared.base),
-      pass.saw
-    )),
-    None => lines.push(format!(
-      "checked: the static check passed over what changed since {}",
-      short_of(&prepared.base)
-    )),
-  }
+  lines.push(format!(
+    "checked: the static check passed over what changed since {}",
+    short_of(&prepared.base)
+  ));
 
   // No batch deployment ever puts a repository with no deploy tree live, so its commit on main is the end.
   if !prepared.deploys {
@@ -350,6 +352,84 @@ fn land(prepared: &Prepared) -> Result<(Vec<String>, Standing), String> {
 
   lines.push(format!("waiting for the batch deployment: {short} stands on {main}"));
   Ok((lines, Standing::WaitingBatch(prepared.head.clone())))
+}
+
+// A checkout that owes a check, by its repository.
+type Owed = (String, Prepared);
+
+// What a close checks and lands: the checkouts that owe a check, each by its repository, in the order they are
+// pushed, the directory its lines and a check of several are asked for in, and whether it is a close of several,
+// which names a checkout's repository where it speaks of it.
+struct Landing<'a> {
+  steps: &'a Steps<'a>,
+  data_root: &'a Path,
+  from: &'a Path,
+  several: bool,
+}
+
+impl Landing<'_> {
+  // Every checkout with commits to push rebased and all of them checked outside their close lines, then the lines
+  // taken and each main read again: where every one stands as it was checked, the lines are answered held, for the
+  // pushes. Where one moved the lines are let go and the rest is done again, save after `PUSHED_PAST` times, when
+  // they are kept through the next check. `checking` is told once, before the first check.
+  fn checked_in_lines(
+    &self,
+    owes: &mut [Owed],
+    order: &[usize],
+    checking: &mut dyn FnMut(&[Owed]),
+  ) -> Result<Option<HeldLines>, String> {
+    let named = |repository: &str, why: String| match self.several {
+      true => format!("{repository}: {why}"),
+      false => why,
+    };
+    let mut held: Option<HeldLines> = None;
+    let mut pushed_past = 0;
+    let mut told = false;
+
+    loop {
+      for &at in order {
+        let (repository, prepared) = &mut owes[at];
+
+        if prepared.to_push {
+          prepared.onto_main().map_err(|why| named(repository, why))?;
+        }
+      }
+
+      if !told {
+        told = true;
+        checking(owes);
+      }
+
+      // The check reads the checkouts as they were given; their lines are asked for in push order.
+      let checked: Vec<(&str, &Prepared)> =
+        owes.iter().map(|(repository, prepared)| (repository.as_str(), prepared)).collect();
+
+      check(self.from, self.data_root, self.steps, &checked, self.several)?;
+
+      let pushing = || order.iter().map(|&at| &owes[at]).filter(|(_, prepared)| prepared.to_push);
+      let roots: Vec<&PathBuf> = pushing().map(|(_, prepared)| &prepared.root).collect();
+
+      if held.is_some() || roots.is_empty() {
+        return Ok(held);
+      }
+
+      let lines = hold_lines(self.steps.testbed, self.from, &roots, self.steps.say)?;
+      let mut moved = false;
+
+      for (repository, prepared) in pushing() {
+        moved |=
+          fetched_main(&prepared.root).map_err(|why| named(repository, why))?.tip != prepared.main.tip;
+      }
+
+      if !moved {
+        return Ok(Some(lines));
+      }
+
+      pushed_past += 1;
+      // Dropped here, the lines are let go before the next round asks for them.
+      held = (pushed_past >= PUSHED_PAST).then_some(lines);
+    }
+  }
 }
 
 // The lines every close opens with: why it goes live, and that a skip reason changes nothing.
@@ -373,28 +453,25 @@ fn merged(
   tell: &dyn Fn(Standing),
 ) -> Result<Closed, String> {
   let mut lines = opening(args);
-  let mut prepared = match read_checkout(root, data_root, None, repository, closing)? {
+  let prepared = match read_checkout(root, data_root, None, repository, closing)? {
     Reading::Owes(prepared) => prepared,
     Reading::Deployed | Reading::ClosedBefore { .. } => {
       lines.push(ALREADY_DEPLOYED.to_owned());
       return Ok(Closed::Ended(lines));
     }
   };
-
-  // Held from before the rebase to the end of the push, and let go however the close ends.
-  let held = in_lines(steps, root, &[&prepared])?;
-
-  if held.is_some() {
-    prepared.rebase_in_line()?;
-  }
+  let mut owes = [(repository.to_owned(), prepared)];
+  let landing = Landing {
+    steps,
+    data_root,
+    from: root,
+    several: false,
+  };
+  // Held to the end of the push, and let go however the close ends.
+  let held = landing.checked_in_lines(&mut owes, &[0], &mut |_| tell(Standing::Testing))?;
+  let [(_, prepared)] = owes;
 
   lines.extend(prepared.notes.iter().cloned());
-
-  let found = checkout_state(root);
-
-  tell(Standing::Testing);
-  sweep(root, data_root, &prepared.base, SWEEP, steps, held.is_some())?;
-  check(root, data_root, steps, &prepared.base, found.as_deref(), held.is_some())?;
 
   let (landed, standing) = land(&prepared)?;
 
