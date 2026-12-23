@@ -26,7 +26,7 @@ capabilities = ["queue.read"]
 namespace = "worker"
 name = "todo_show"
 title = "TODO show"
-description = "One item as a person reads it: its brief, then its notes, questions and reports whole from the newest back within a character budget, the rest folded and named; full answers every one, and json answers the same reading as JSON."
+description = "One item as a person reads it: its brief, then its notes, questions and reports whole from the newest back within a character budget, the rest folded and named; full answers every one, a cut note or report says how to read on, and json answers the same reading as JSON."
 input = "todo_show.json"
 manual = "manual.md"
 hints = { read_only = true }
@@ -45,7 +45,7 @@ capabilities = ["room.tools"]
 [[entry]]
 namespace = "bmo"
 name = "todo_show"
-description = "One item as a person reads it: its brief, then its notes, questions and reports whole from the newest back within a character budget, the rest folded and named; full answers every one, and json answers the same reading as JSON."
+description = "One item as a person reads it: its brief, then its notes, questions and reports whole from the newest back within a character budget, the rest folded and named; full answers every one, a cut note or report says how to read on, and json answers the same reading as JSON."
 input = "todo_show.json"
 manual = "manual.md"
 hints = { read_only = true }

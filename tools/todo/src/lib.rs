@@ -67,13 +67,22 @@ pub struct ListArgs {
 #[derive(Debug, Deserialize)]
 pub struct ShowArgs {
   pub item: String,
-  /// Every note, question and report of the item answered, as today: with none, the reading folds the oldest of
-  /// them away and says how many it folded.
+  /// Every note, question and report of the item answered: with none, the reading folds the oldest of them away and
+  /// says how many it folded.
   #[serde(default)]
   pub full: bool,
   /// The reading answered as the JSON object of lines it has always been; with none it answers as a person reads it.
   #[serde(default)]
   pub json: bool,
+  /// One note alone, by its number.
+  #[serde(default)]
+  pub note: Option<i64>,
+  /// One report alone, by its number.
+  #[serde(default)]
+  pub report: Option<i64>,
+  /// How many characters of that note or report are read already.
+  #[serde(default)]
+  pub from: Option<usize>,
 }
 
 /// A row filed out of the conversation.

@@ -40,17 +40,21 @@ text each gathered entry stands under a head line with its words whole below it;
 What each rewrite of the item took out of it answers nowhere in this reading: an item says what it says now. Those
 words stand in its rewrites, which the job service answers at its own route.
 
-The three texts are answered whole. Of the three lists the entries are answered from the newest back, each whole, until the
+The three texts are answered whole. Of the three lists the entries are answered from the newest back until the
 characters run out: 4,000 of notes, 2,000 of questions and 2,000 of reports. What is not reached is folded away, each
 section naming how many it folded and which entries, and a last line counts everything folded. The newest entry of a
-section is answered whatever its length. The job's final report and every question still waiting on its answer are
-never folded and never cut, and take nothing of the budget. The fold lines are the same in both shapes, and in the
-text the last one names both ways back: `full` and `json`.
+section is answered whatever its length. Where a list folded nothing, with `full` or without, a note or a report past
+4,000 characters is cut there and ends in how much is left and the arguments that read on; each call with them answers
+the next 4,000 at most, until one ends without that line. The job's final report and every question still waiting on
+its answer are never folded and never cut, and take nothing of the budget. The fold lines are the same in both shapes,
+and in the text the last one names both ways back: `full` and `json`.
 
 - `item` (required): the item's number or title.
-- `full` (optional, default false): every note, question and report; a text past 4,000 characters is cut there,
-  with how much it left out said.
+- `full` (optional, default false): every note, question and report; a note or a report past 4,000 characters is cut
+  as above.
 - `json` (optional, default false): the reading as the JSON object of lines rather than as text.
+- `note` or `report` (optional, not both): the number of one entry, answered alone under the item's first line.
+- `from` (optional, default 0, only with `note` or `report`): how many characters of that entry are read already.
 
 The worker's two readings show a title in English: a title with letters outside the Latin script is shown as the
 gate's kept translation, or as written with `[not translated]` after it. The chat agent's show titles as written.
@@ -60,6 +64,7 @@ bmo use worker/todo_list --json '{}'
 bmo use bmo/todo_list --json '{"pending": true}'
 bmo use bmo/todo_show --json '{"item": "<id>"}'
 bmo use bmo/todo_show --json '{"item": "<id>", "json": true}'
+bmo use bmo/todo_show --json '{"item": "<id>", "note": <note>, "from": 4000}'
 ```
 
 `bmo use`'s own `--json` flag only loads the argument object onto the call; the reading answers as JSON when its
@@ -248,6 +253,10 @@ An answer with `isError: true` is a refusal; its text says why, and where it say
 | `todo_append: nobody is named as the words' writer` | This session names no agent. Pass `by`, whose words they are. |
 | `the data root is set nowhere` | The session's record and the tool's environment name no `BMO_DATA_DIR`. Say the queue could not be reached. Say the queue could not be reached. |
 | `todo_show: the ... could not be read` | The job service did not answer one of the item's lists (notes, reports, questions or a question's replies); the text names it. Nothing of the reading is answered in its place. Say the item could not be read and try again. |
+| ``todo_show: pass `note` or `report`, not both`` | Name one entry a call. |
+| ``todo_show: `from` reads one entry on; ...`` | Pass `note` or `report` with `from`. |
+| `todo_show: item #... has no note ...` (or `report`) | Read the item with `full` and pass a number it shows. |
+| `todo_show: note ... is ... characters long; ...` (or `report`) | Pass a `from` below the length named. |
 | `<entry>: missing field ...` or another argument error | Pass the argument the text names, in the schema's type. |
 | `the job service's address is set nowhere` / `... token is set nowhere` / `... could not be reached` | The job service is down or not set up here. Say the queue could not be reached. |
 | `label_value_unknown` | The text lists the allowed values. Pass one of them as `model`. |

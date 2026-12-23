@@ -12,8 +12,8 @@ use chrono::FixedOffset;
 use serde_json::{Value, json};
 use todo_tool::changing::approve;
 use todo_tool::reading::{
-  Asked, Reading, SHOWN_CHARS, SHOWN_NOTE_CHARS, answered, characters, cut, folded_line, is_final,
-  note_line, reading_lines, reading_text, show, stamp, texts_lines,
+  Asked, Cuttable, Entry, Reading, SHOWN_CHARS, SHOWN_NOTE_CHARS, answered, characters, cut, folded_line,
+  is_final, note_line, reading_lines, reading_text, show, stamp, texts_lines,
 };
 use todo_tool::titles::AsWritten;
 use todo_tool::{ENTRIES, ListArgs, Reader, ShowArgs, item_line, list, states};
@@ -273,10 +273,17 @@ fn a_folded_reading_answers_what_it_keeps_whole_and_a_full_one_cuts_as_it_always
   let long = words(SHOWN_CHARS + 25);
   let note = json!({ "id": 7, "actorName": "tester", "text": long });
 
-  assert!(note_line(&note, true).ends_with('n'), "whole: nothing is left out");
-  assert!(note_line(&note, false).ends_with("(25 more characters not shown)"));
-  assert!(cut(&long).ends_with("(25 more characters not shown)"));
-  assert_eq!(cut("short"), "short");
+  let entry = Entry {
+    item: 5,
+    list: Cuttable::Note,
+    id: 7,
+  };
+  let tail = r#"(25 more characters not shown; read on with {"item": "5", "note": 7, "from": 4000})"#;
+
+  assert!(note_line(&note, 5, true).ends_with('n'), "whole: nothing is left out");
+  assert!(note_line(&note, 5, false).ends_with(tail));
+  assert!(cut(&long, 0, entry).ends_with(tail));
+  assert_eq!(cut("short", 0, entry), "short");
 }
 
 #[test]
@@ -504,7 +511,7 @@ fn a_long_note_is_cut_the_same_in_both_shapes() {
   let mut reading = a_reading();
   reading.folded_notes.clear();
   reading.notes = vec![json!({ "id": 10, "actorName": "tester", "text": "n".repeat(SHOWN_CHARS + 25) })];
-  let suffix = "(25 more characters not shown)";
+  let suffix = r#"(25 more characters not shown; read on with {"item": "7", "note": 10, "from": 4000})"#;
 
   assert!(reading_lines(&reading).iter().any(|line| line.ends_with(suffix)), "the JSON cuts it");
   assert!(reading_text(&reading, &utc).contains(suffix), "the text cuts it the same way");
@@ -569,6 +576,117 @@ async fn the_reading_answers_as_text_alone_and_as_the_object_only_when_asked() {
     "#7 Repair the queue [open]",
     "asked for, the reading answers as the object of lines"
   );
+}
+
+// Text of several bytes a character, every stretch of it different, so a wrong offset shows.
+fn numbered(mark: char) -> String {
+  (0..1500).map(|at| format!("{mark}{at}é\n")).collect()
+}
+
+// The job service answered by a stand-in holding one long note and one long report that is not final.
+async fn long_job() -> Service {
+  let item = json!({ "id": 7, "state": "open", "title": "Repair the queue" });
+  let notes =
+    json!({ "items": [{ "id": 10, "actorName": "tester", "text": numbered('→') }], "more": false });
+  let reports = json!({
+    "items": [{ "id": 30, "actorName": "job-1", "kind": "held", "body": numbered('·') }],
+    "more": false
+  });
+  let app = Router::new()
+    .route("/items/{id}", get(move || async move { Json(item) }))
+    .route("/items/{id}/notes", get(move || async move { Json(notes) }))
+    .route("/items/{id}/reports", get(move || async move { Json(reports) }))
+    .route("/questions", get(|| async { Json(json!({ "items": [] })) }));
+  let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+  let url = format!("http://{}", listener.local_addr().unwrap());
+
+  tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+  Service::new(url, "test-token")
+}
+
+// Whether the call was refused, and what it answered.
+async fn shown(service: &Service, arguments: Value) -> (bool, String) {
+  let answer =
+    serde_json::to_value(show(service, &arguments, &handed(arguments.clone()), Reader::Chat).await)
+      .unwrap();
+
+  (
+    answer["isError"] == json!(true),
+    answer["content"][0]["text"].as_str().unwrap().to_owned(),
+  )
+}
+
+// A cut stretch parted into its words and the arguments it says read on, none where it ends the entry.
+fn parted(stretch: &str) -> (&str, Option<Value>) {
+  match stretch.rsplit_once(" … (") {
+    Some((words, tail)) => {
+      let (_, arguments) = tail.split_once("read on with ").unwrap();
+
+      (words, Some(serde_json::from_str(arguments.strip_suffix(')').unwrap()).unwrap()))
+    }
+    None => (stretch, None),
+  }
+}
+
+#[tokio::test]
+async fn a_cut_note_or_report_is_read_to_its_end_by_the_arguments_it_names() {
+  let service = long_job().await;
+
+  for json in [false, true] {
+    let (_, whole) = shown(&service, json!({ "item": "7", "full": true, "json": json })).await;
+
+    // What follows each entry's head line in the full reading, up to the end of its section.
+    for (head, end, mark) in [
+      (if json { "- tester (note 10): " } else { "- Note 10 · tester\n" }, "\n\nReports", '→'),
+      (if json { "- job-1 (held): " } else { "- Report 30 · job-1 · held\n" }, "", '·'),
+    ] {
+      let (_, after) = whole.split_once(head).unwrap();
+      let first = if end.is_empty() { after } else { after.split_once(end).unwrap().0 };
+      let (words, mut next) = parted(first);
+      let mut joined = words.to_owned();
+      let mut calls = 0;
+
+      while let Some(mut arguments) = next {
+        arguments["json"] = json!(json);
+
+        let (refused, said) = shown(&service, arguments).await;
+        assert!(!refused, "{said}");
+
+        let stretch = said.splitn(3, '\n').nth(2).unwrap();
+        let (words, further) = parted(stretch);
+        joined.push_str(words);
+        next = further;
+        calls += 1;
+      }
+
+      assert!(calls >= 2, "the entry is over two stretches long");
+      assert_eq!(joined, numbered(mark));
+    }
+  }
+}
+
+#[tokio::test]
+async fn a_call_that_reads_no_entry_on_is_refused_saying_what_to_pass() {
+  let service = long_job().await;
+  let length = numbered('→').chars().count();
+
+  for (arguments, named) in [
+    (json!({ "item": "7", "note": 10, "report": 30 }), "not both".to_owned()),
+    (json!({ "item": "7", "from": 0 }), "pass `note` or `report`".to_owned()),
+    (json!({ "item": "7", "note": 30 }), "has no note 30".to_owned()),
+    (json!({ "item": "7", "report": 10 }), "has no report 10".to_owned()),
+    (json!({ "item": "7", "note": 10, "from": length }), format!("below {length}")),
+  ] {
+    let (refused, said) = shown(&service, arguments).await;
+
+    assert!(refused && said.contains(&named), "{named}: {said}");
+  }
+
+  let schema: Value = serde_json::from_str(include_str!("../todo_show.json")).expect("the schema");
+  for argument in ["note", "report", "from"] {
+    assert!(schema["properties"][argument].is_object(), "the schema declares {argument}");
+  }
 }
 
 // The job service answered by a stand-in whose one list fails with a 500: the item's `notes`, `reports`,

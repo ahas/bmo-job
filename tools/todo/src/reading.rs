@@ -50,12 +50,61 @@ impl Reading {
   }
 }
 
+/// A list whose entries a reading may cut, and so answers one at a time.
+#[derive(Debug, Clone, Copy)]
+pub enum Cuttable {
+  Note,
+  Report,
+}
+
+impl Cuttable {
+  // The `todo_show` argument that names one entry of the list.
+  fn argument(self) -> &'static str {
+    match self {
+      Self::Note => "note",
+      Self::Report => "report",
+    }
+  }
+
+  fn list(self) -> &'static str {
+    match self {
+      Self::Note => "notes",
+      Self::Report => "reports",
+    }
+  }
+
+  // The field an entry keeps its words in.
+  fn words(self) -> &'static str {
+    match self {
+      Self::Note => "text",
+      Self::Report => "body",
+    }
+  }
+}
+
+/// One entry of one item, as the arguments that read it on name it.
+#[derive(Debug, Clone, Copy)]
+pub struct Entry {
+  pub item: i64,
+  pub list: Cuttable,
+  pub id: i64,
+}
+
 /// The reading of one item, in either of its two shapes: as a person reads it by default, and as the JSON object of
-/// lines it has always been when the call asks for `json`.
+/// lines it has always been when the call asks for `json`. A call naming one note or report answers that entry alone.
 pub async fn show(service: &Service, arguments: &Value, handed: &Handed, reader: Reader) -> Answer {
   let args: ShowArgs = match serde_json::from_value(arguments.clone()) {
     Ok(args) => args,
     Err(why) => return Answer::refusal(format!("todo_show: {why}")),
+  };
+  let one = match (args.note, args.report) {
+    (Some(_), Some(_)) => return Answer::refusal("todo_show: pass `note` or `report`, not both"),
+    (Some(note), None) => Some((Cuttable::Note, note)),
+    (None, Some(report)) => Some((Cuttable::Report, report)),
+    (None, None) if args.from.is_some() => {
+      return Answer::refusal("todo_show: `from` reads one entry on; pass `note` or `report` with it");
+    }
+    (None, None) => None,
   };
   let item = match resolve(service, &args.item).await {
     Ok(item) => item,
@@ -65,6 +114,22 @@ pub async fn show(service: &Service, arguments: &Value, handed: &Handed, reader:
   let titles = reader.titles(handed, &[&item]).await;
   let title = titles.shown(&text(&item, "title").unwrap_or_default());
   let state = text(&item, "state").unwrap_or_default();
+  if let Some((list, entry)) = one {
+    let entry = Entry {
+      item: id,
+      list,
+      id: entry,
+    };
+
+    return match entry_lines(service, entry, args.from.unwrap_or(0)).await {
+      Ok(mut lines) => {
+        lines.insert(0, header(id, &title, &state));
+
+        if args.json { Answer::lines(lines) } else { Answer::text(lines.join("\n")) }
+      }
+      Err(why) => Answer::refusal(format!("todo_show: {why}")),
+    };
+  }
   let reading = match read(service, &item, id, title, state, args.full).await {
     Ok(reading) => reading,
     Err(why) => return Answer::refusal(format!("todo_show: {why}")),
@@ -75,6 +140,37 @@ pub async fn show(service: &Service, arguments: &Value, handed: &Handed, reader:
   } else {
     Answer::text(reading_text(&reading, &stamp_local))
   }
+}
+
+fn header(id: i64, title: &str, state: &str) -> String {
+  format!("#{id} {title} [{state}]")
+}
+
+// One entry read on from `from`: its head line with the range shown, then that stretch of its words.
+async fn entry_lines(service: &Service, entry: Entry, from: usize) -> Result<Vec<String>, String> {
+  let Entry { item, list, id } = entry;
+  let named = list.argument();
+  let all = every(service, &format!("/items/{item}/{}", list.list())).await?;
+  let Some(found) = all.iter().find(|one| one.get("id").and_then(Value::as_i64) == Some(id)) else {
+    return Err(format!("item #{item} has no {named} {id}; pass a `{named}` number its reading shows"));
+  };
+  let words = text(found, list.words()).unwrap_or_default();
+  let count = words.chars().count();
+
+  if from > 0 && from >= count {
+    return Err(format!("{named} {id} is {count} characters long; pass a `from` below {count}"));
+  }
+
+  let head = match list {
+    Cuttable::Note => note_head(found),
+    Cuttable::Report => report_head(found),
+  };
+  let end = count.min(from.saturating_add(SHOWN_CHARS));
+
+  Ok(vec![
+    format!("{head} · characters {from} to {end} of {count}"),
+    cut(&words, from, entry),
+  ])
 }
 
 /// The item, its own words and the three lists it gathered, read once and folded once. What the item gathered is
@@ -148,7 +244,7 @@ fn refs(members: &[Value]) -> Vec<&Value> {
 /// The reading as one line each, the object `reading.json` declares: the header, the facts under their field names,
 /// the holds, the item's own texts, then each gathered list with its fold line.
 pub fn reading_lines(reading: &Reading) -> Vec<String> {
-  let mut lines = vec![format!("#{} {} [{}]", reading.id, reading.title, reading.state)];
+  let mut lines = vec![header(reading.id, &reading.title, &reading.state)];
 
   let mut facts = Vec::new();
   for (key, _) in FACTS {
@@ -168,7 +264,7 @@ pub fn reading_lines(reading: &Reading) -> Vec<String> {
     lines.push("Notes".to_owned());
     lines.extend(folded_line("notes", &refs(&reading.folded_notes)));
     for note in &reading.notes {
-      lines.push(note_line(note, !reading.folded_notes.is_empty()));
+      lines.push(note_line(note, reading.id, !reading.folded_notes.is_empty()));
     }
   }
 
@@ -186,7 +282,7 @@ pub fn reading_lines(reading: &Reading) -> Vec<String> {
     lines.push("Reports".to_owned());
     lines.extend(folded_line("reports", &refs(&reading.folded_reports)));
     for report in &reading.reports {
-      lines.push(report_line(report, !reading.folded_reports.is_empty() || is_final(report)));
+      lines.push(report_line(report, reading.id, !reading.folded_reports.is_empty() || is_final(report)));
     }
   }
 
@@ -204,7 +300,7 @@ pub fn reading_lines(reading: &Reading) -> Vec<String> {
 /// The reading as a person reads it: the facts under names they read, the conversation and each gathered entry under
 /// a head line with its words whole below them, the sections apart, and the fold said in full with both ways back.
 pub fn reading_text(reading: &Reading, format_at: &dyn Fn(i64) -> String) -> String {
-  let mut lines = vec![format!("#{} {} [{}]", reading.id, reading.title, reading.state)];
+  let mut lines = vec![header(reading.id, &reading.title, &reading.state)];
 
   let mut facts = Vec::new();
   for (key, label) in FACTS {
@@ -248,12 +344,8 @@ pub fn reading_text(reading: &Reading, format_at: &dyn Fn(i64) -> String) -> Str
     let whole = !reading.folded_notes.is_empty();
 
     for note in &reading.notes {
-      lines.push(format!(
-        "- Note {} · {}",
-        note.get("id").and_then(Value::as_i64).unwrap_or(0),
-        text(note, "actorName").unwrap_or_default()
-      ));
-      lines.push(body(note, "text", whole));
+      lines.push(note_head(note));
+      lines.push(body(note, reading.id, Cuttable::Note, whole));
     }
   }
 
@@ -283,13 +375,8 @@ pub fn reading_text(reading: &Reading, format_at: &dyn Fn(i64) -> String) -> Str
     let folded = !reading.folded_reports.is_empty();
 
     for report in &reading.reports {
-      lines.push(format!(
-        "- Report {} · {} · {}",
-        report.get("id").and_then(Value::as_i64).unwrap_or(0),
-        text(report, "actorName").unwrap_or_default(),
-        text(report, "kind").unwrap_or_default()
-      ));
-      lines.push(body(report, "body", folded || is_final(report)));
+      lines.push(report_head(report));
+      lines.push(body(report, reading.id, Cuttable::Report, folded || is_final(report)));
     }
   }
 
@@ -304,21 +391,44 @@ pub fn reading_text(reading: &Reading, format_at: &dyn Fn(i64) -> String) -> Str
   lines.join("\n")
 }
 
-// One entry's words under a key, whole where the reading folds anything and cut as `cut` cuts them where it answers
-// everything: the same words both shapes answer.
-fn body(entry: &Value, key: &str, whole: bool) -> String {
-  let words = text(entry, key).unwrap_or_default();
+fn note_head(note: &Value) -> String {
+  format!(
+    "- Note {} · {}",
+    note.get("id").and_then(Value::as_i64).unwrap_or(0),
+    text(note, "actorName").unwrap_or_default()
+  )
+}
 
-  if whole { words } else { cut(&words) }
+fn report_head(report: &Value) -> String {
+  format!(
+    "- Report {} · {} · {}",
+    report.get("id").and_then(Value::as_i64).unwrap_or(0),
+    text(report, "actorName").unwrap_or_default(),
+    text(report, "kind").unwrap_or_default()
+  )
+}
+
+// One entry's words, whole where its list folded anything and cut as `cut` cuts them where it folded nothing: the
+// same words both shapes answer.
+fn body(entry: &Value, item: i64, list: Cuttable, whole: bool) -> String {
+  let words = text(entry, list.words()).unwrap_or_default();
+
+  if whole {
+    return words;
+  }
+
+  let id = entry.get("id").and_then(Value::as_i64).unwrap_or(0);
+
+  cut(&words, 0, Entry { item, list, id })
 }
 
 // One report as a reading shows it: its writer, its kind and its words.
-fn report_line(report: &Value, whole: bool) -> String {
+fn report_line(report: &Value, item: i64, whole: bool) -> String {
   format!(
     "- {} ({}): {}",
     text(report, "actorName").unwrap_or_default(),
     text(report, "kind").unwrap_or_default(),
-    body(report, "body", whole)
+    body(report, item, Cuttable::Report, whole)
   )
 }
 
@@ -428,15 +538,13 @@ fn stated_lines(item: &Value) -> Vec<String> {
 }
 
 /// One note as a reading shows it: its writer, its number, the one `bmo/todo_note_remove` names it by, and its
-/// words, whole where the reading folds anything and cut as `cut` cuts them where it answers everything.
-pub fn note_line(note: &Value, whole: bool) -> String {
-  let words = text(note, "text").unwrap_or_default();
-
+/// words, whole where the list folded anything and cut as `cut` cuts them where it folded nothing.
+pub fn note_line(note: &Value, item: i64, whole: bool) -> String {
   format!(
     "- {} (note {}): {}",
     text(note, "actorName").unwrap_or_default(),
     note.get("id").and_then(Value::as_i64).unwrap_or(0),
-    if whole { words } else { cut(&words) }
+    body(note, item, Cuttable::Note, whole)
   )
 }
 
@@ -458,8 +566,8 @@ pub const SHOWN_QUESTION_CHARS: usize = 2000;
 /// How many characters of an item's reports one reading answers, the newest first. The job's final report is
 /// answered whatever this and takes nothing of the budget.
 pub const SHOWN_REPORT_CHARS: usize = 2000;
-/// The most characters of one note, question or report a `full` reading shows before it says how much it left out.
-/// A reading that folds answers whole what it reaches.
+/// The most characters of one note or report shown at once where its list folded nothing, and in one call that reads
+/// the entry on. A list that folds answers whole what it reaches.
 pub const SHOWN_CHARS: usize = 4000;
 // The most pages of one list a reading reads.
 const PAGES: usize = 20;
@@ -588,15 +696,22 @@ fn span(first: i64, last: i64) -> String {
   if first == last { first.to_string() } else { format!("{first}-{last}") }
 }
 
-/// A text cut to `SHOWN_CHARS` characters, saying how many it left out.
-pub fn cut(text: &str) -> String {
+/// Up to `SHOWN_CHARS` characters of an entry's words from `from`, ending, where more stands, in how much that is
+/// and the `todo_show` arguments that read it.
+pub fn cut(text: &str, from: usize, entry: Entry) -> String {
   let count = text.chars().count();
+  let shown: String = text.chars().skip(from).take(SHOWN_CHARS).collect();
+  let end = from.saturating_add(SHOWN_CHARS);
 
-  if count <= SHOWN_CHARS {
-    return text.to_owned();
+  if count <= end {
+    return shown;
   }
 
-  let kept: String = text.chars().take(SHOWN_CHARS).collect();
+  let Entry { item, list, id } = entry;
 
-  format!("{kept} … ({} more characters not shown)", count - SHOWN_CHARS)
+  format!(
+    "{shown} … ({} more characters not shown; read on with {{\"item\": \"{item}\", \"{}\": {id}, \"from\": {end}}})",
+    count - end,
+    list.argument()
+  )
 }

@@ -36,14 +36,16 @@
   answer it was settled with, and its reports. What the item's rewrites took out of it answers nowhere in this
   reading, nor in any other the queue tools give: they are a row of their own, read at `GET
   /items/{itemId}/rewrites` by whoever examines how an item came to say what it says. An
-  item a long job wrote on gathers hundreds of those three, so the reading answers them from the newest back, each
-  whole, until four thousand characters of notes, two thousand of questions and two thousand of reports are spent.
+  item a long job wrote on gathers hundreds of those three, so the reading answers them from the newest back
+  until four thousand characters of notes, two thousand of questions and two thousand of reports are spent.
   **What the characters do not reach is folded away:** each section says how many it folded and names which, by the
   number it shows each entry by, and a last line counts everything folded. The newest entry of a section is answered
   whatever its length, so a section the item has is never left unanswered. **What the job ended on is never
   folded:** its final report stands whatever its age, whole whatever its length and outside the budget, and so does
-  every question still waiting on its answer. **`full`** answers every note, question and report; a text past four
-  thousand characters is cut there, with how much it left out said. A list the job service refuses or does not
+  every question still waiting on its answer. **`full`** answers every note, question and report. Where a list folded
+  nothing, with `full` or without, a note or a report past four thousand characters is cut there, with how much it
+  left out and the arguments that read on: `note` or `report` with `from`, which answer that entry alone, four
+  thousand characters at most a call. A list the job service refuses or does not
   answer refuses the reading, naming the list.
 - **The worker's two readings show every title in the worker's language, English.** A title with no letter
   outside the Latin script stands as written. Any other is shown as the translation the gate keeps for it,
