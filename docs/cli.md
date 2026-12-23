@@ -192,22 +192,23 @@ flowchart TD
   ten seconds and the writing as a whole two minutes; each local `git` call one minute, the rebase among them, and
   the fetch and the push five minutes each, after which it is ended and read as failed; the check's silence
   fifteen minutes, or five more than the checkout's declared testbed silence, and the pause before the KILL ten
-  seconds; the running check is looked at every tenth of a second. The wait for the close line alone has none
-  (above).
+  seconds; the running check is looked at every tenth of a second. The wait for the close line has none
+  (above), and neither has the call bringing up the consumers' locks, which waits its turn on consumers' close
+  lines: only its silence is bounded, as the check's is.
 - **Told to stop, a close ends the check it runs first,** every process under it as for a hung check, and lets
   its close line go, so nothing it started goes on after it. A check still being started as the stop comes is
   ended once it stands, and no check starts after the stop. A stop while the consumers' locks are brought up ends
   that call, and what the close pushed and wrote on the item stays.
 - **What the close says is the account of its close.** A close that ends at the merge prints, before its last
   line, the commits it put on main, each as its short commit and subject, and the check that passed with the
-  base it ran from. That is what a job's report says of its close: what changed and what was checked, and that
+  base it ran from, then what the update of consumers' locks said. That is what a job's report says of its close: what changed and what was checked, and that
   the commit waits for its repository's batch deployment.
 - **How it ends:**
 
   | What happened | Standard output | Standard error | Exit |
   |---|---|---|---|
-  | The check passed and the commit stands on main, its repository having a deploy tree | `merged:` with the commits, `checked:` with the check, `waiting for the batch deployment: <commit> stands on <remote>/<main>`, and `times:` | | 0 |
-  | The same in a repository with no deploy tree: its `testbed.toml` names no `[deploy] root` or stands absent | `merged:`, `checked:`, `on main: <commit> stands on <remote>/<main>, and this repository deploys nothing`, and `times:` | | 0 |
+  | The check passed and the commit stands on main, its repository having a deploy tree | `merged:` with the commits, `checked:` with the check, `waiting for the batch deployment: <commit> stands on <remote>/<main>`, `times:`, and the `locks:` lines; where the locks' update did not pass, one `job-close:` line saying why | | 0 |
+  | The same in a repository with no deploy tree: its `testbed.toml` names no `[deploy] root` or stands absent | `merged:`, `checked:`, `on main: <commit> stands on <remote>/<main>, and this repository deploys nothing`, `times:`, and the locks' lines as above | | 0 |
   | The record already names the commit as live | `this commit is already what is deployed` | | 0 |
   | A reason, a `testbed.toml` that does not read, a commit message, the remote, the rebase, the check, the close line or the push refused it | | `job-close: refused —` and why | 1 |
   | The run was told to stop | | one line saying so | 130 |
