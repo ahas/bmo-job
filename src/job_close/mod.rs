@@ -7,6 +7,7 @@
 mod checks;
 mod declaration;
 mod git;
+mod locks;
 mod refusals;
 mod several;
 mod standing;
@@ -26,6 +27,7 @@ pub use git::{COMMAND_WITHIN, REMOTE_WITHIN, repository_of};
 use git::{
   Main, OwnCommit, fetched_main, git, is_ancestor, merged_list, own_commits, push, range_on_main, short_of,
 };
+use locks::bring_up_locks;
 pub use refusals::commits_refusal;
 use refusals::{message_refusal, reasons_refusal};
 pub use several::{Checkouts, FAILED_REPOSITORY_LINE, checkout_roots, close_checkouts};
@@ -154,7 +156,7 @@ pub fn close(
   };
   let closed = merged(root, data_root, args, steps, &repository, closing, &watched);
 
-  match &closed {
+  match closed.as_ref().map(|(closed, _)| closed) {
     Ok(Closed::Waiting(_, commit)) => tell(Standing::WaitingBatch(commit.clone())),
     // A close that ended with nothing waiting spends the permission: the commit is live or deploys nothing.
     Ok(Closed::Ended(_)) => tell(Standing::Off),
@@ -163,8 +165,17 @@ pub fn close(
     Err(_) => {}
   }
 
-  closed.map(|closed| match closed {
-    Closed::Waiting(lines, _) | Closed::Ended(lines) => lines,
+  // Asked once the standing is written, since the call may wait long on the consumers' close lines.
+  closed.map(|(closed, base)| {
+    let mut lines = match closed {
+      Closed::Waiting(lines, _) | Closed::Ended(lines) => lines,
+    };
+
+    if let Some(base) = base {
+      lines.extend(bring_up_locks(steps, root, &[(root, &base)]));
+    }
+
+    lines
   })
 }
 
@@ -515,13 +526,13 @@ fn merged(
   repository: &str,
   closing: &Closing,
   tell: &dyn Fn(Standing),
-) -> Result<Closed, String> {
+) -> Result<(Closed, Option<String>), String> {
   let mut lines = opening(args);
   let prepared = match read_checkout(root, data_root, None, repository, closing)? {
     Reading::Owes(prepared) => prepared,
     Reading::Deployed | Reading::ClosedBefore { .. } => {
       lines.push(ALREADY_DEPLOYED.to_owned());
-      return Ok(Closed::Ended(lines));
+      return Ok((Closed::Ended(lines), None));
     }
   };
   let mut owes = [(repository.to_owned(), prepared)];
@@ -546,8 +557,11 @@ fn merged(
 
   lines.extend(landed);
   lines.push(landing.times());
-  Ok(match standing {
+  let closed = match standing {
     Standing::WaitingBatch(commit) => Closed::Waiting(lines, commit),
     _ => Closed::Ended(lines),
-  })
+  };
+
+  // The main it was pushed onto, where this close pushed it.
+  Ok((closed, prepared.to_push.then_some(prepared.base)))
 }

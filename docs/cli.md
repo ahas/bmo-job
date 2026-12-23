@@ -58,6 +58,7 @@ flowchart TD
   M --> R
   L -- main where it was checked --> H[HEAD pushed]
   H --> I[Close line let go, item waits for the batch]
+  I --> K[Consumers' locks brought up]
 ```
 
 - **The main it lands on.** The remote is the one the checkout's branch follows, else `origin`; its main is the
@@ -89,6 +90,11 @@ flowchart TD
 - **Where the time went.** A close that lands a checked change says one `times:` line: how many checks ran and how
   long they took together, how long it waited for the close lines, how long it held them and how long its pushes
   took.
+- **The consumers' locks follow the push.** A close that pushed commits, its close line let go and its standing
+  written, runs `bmo-testbed dependents --locks` with `--checkout <checkout>@<commit>`, the commit its main stood
+  at before the push (bmo-testbed's `docs/boundary.md`, 「The verbs」). It is watched as the check is, and the
+  `locks:` lines it says join the close's account. The change is on main by then, so a call that does not pass
+  never fails the close: one line says why, and the close ends as it would have.
 - **The wait for the line has no clock.** It ends once the line is the close's, once the harness the close runs
   in is gone, which the testbed answers with exit 75 and the close is refused with what it said, or once the
   close is told to stop.
@@ -190,7 +196,8 @@ flowchart TD
   (above).
 - **Told to stop, a close ends the check it runs first,** every process under it as for a hung check, and lets
   its close line go, so nothing it started goes on after it. A check still being started as the stop comes is
-  ended once it stands, and no check starts after the stop.
+  ended once it stands, and no check starts after the stop. A stop while the consumers' locks are brought up ends
+  that call, and what the close pushed and wrote on the item stays.
 - **What the close says is the account of its close.** A close that ends at the merge prints, before its last
   line, the commits it put on main, each as its short commit and subject, and the check that passed with the
   base it ran from. That is what a job's report says of its close: what changed and what was checked, and that
@@ -229,6 +236,7 @@ flowchart TD
   D --> E[Each repository's entry written after its push]
   Z --> G[Every close line let go]
   E --> G
+  G --> K[Consumers' locks brought up for what was pushed]
 ```
 
 - **Every checkout is read before anything is checked.** Each path names a checkout by its top level as git names
@@ -282,16 +290,20 @@ flowchart TD
 - **A push the remote refuses stops the close there.** Every repository pushed before it stays on its main with
   its entry at `waiting-batch`; the refused one's entry, and those of the repositories after it, go back to the
   permission they came from, the whole set named again in the order the change goes live; the close is refused
-  naming the repository, what git said and that the close is run again with the same checkouts. Run again, every
-  checkout the first run pushed is already closed (above), so only the rest are rebased, checked and pushed.
+  naming the repository, what git said and that the close is run again with the same checkouts. The consumers'
+  locks of those pushed before it are brought up first, and the refusal ends with what that call said. Run again,
+  every checkout the first run pushed is already closed (above), so only the rest are rebased, checked and pushed.
 - **Every close line is let go once the close ends,** however it ends: after its last push, at a refusal, or told
   to stop.
+- **One call brings up the consumers' locks** for every checkout the close pushed, each with the commit its main
+  stood at, after every close line is let go. A checkout the close pushed nothing of is not named.
 - **Told to stop,** the close ends its check as above, lets go of its close lines, moves every entry it wrote
   `testing` back as the close of one checkout does, and writes once every other entry whose writing the stop cut
   short.
 - **What it says** is the account of each checkout, every line opening with its repository and `: `: `merged:`
   with its commits, `checked:` with the check and its base, and what it waits on, the lines the close of one
-  checkout ends with, or, for a checkout already closed, `already waits on <remote>/<main>` with its commit. Its
+  checkout ends with, or, for a checkout already closed, `already waits on <remote>/<main>` with its commit. The
+  `locks:` lines follow, each naming the consumer it is of. Its
   last line is `job-close: ended, exit <code>`, and the codes are those above.
 
 ## `bmo-job job ask`

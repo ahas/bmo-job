@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use super::declaration::declaration;
 use super::git::{git, repository_of, short_of};
+use super::locks::{Landed, bring_up_locks};
 use super::refusals::reasons_refusal;
 use super::standing::{Closing, Standing, Stands};
 use super::{
@@ -48,9 +49,9 @@ pub struct Checkouts<'a> {
 /// first and every refusal said at once, what the item waits on in a repository none of these checkouts is of said
 /// as left unclosed, those with commits to push rebased and one check run over those that owe one outside their
 /// close lines, then, the lines held together and every main still where it was checked, each pushed in the order
-/// their base libraries ask. `tell` is handed each repository's standing as it moves, several
-/// at once where they move together. What comes back is what the close says of every checkout, each line opening
-/// with its repository.
+/// their base libraries ask, after which the consumers' locks are brought up for those pushed. `tell` is handed
+/// each repository's standing as it moves, several at once where they move together. What comes back is what the
+/// close says of every checkout, each line opening with its repository, and what the locks' update said.
 pub fn close_checkouts(
   checkouts: &Checkouts,
   data_root: &Path,
@@ -151,6 +152,8 @@ pub fn close_checkouts(
   }
 
   let mut pushed: Vec<&str> = Vec::new();
+  let mut landed: Vec<Landed> = Vec::new();
+  let mut refused = None;
 
   // Where each repository of the change stands, kept whole in the order the change goes live. Every standing the
   // close writes names them all: the record takes its order from the last call that named the repositories it
@@ -169,6 +172,9 @@ pub fn close_checkouts(
           lines_of.extend(lines);
         }
         pushed.push(repository);
+        if prepared.to_push {
+          landed.push((&prepared.root, &prepared.base));
+        }
       }
       Err(why) => {
         for &left in &order[at..] {
@@ -182,15 +188,23 @@ pub fn close_checkouts(
         };
 
         tell(&stands);
-        return Err(format!(
+        refused = Some(format!(
           "{repository}: {why}; {stay}run the close again with the same --checkout list, and only what is not yet on main is checked and pushed"
         ));
+        break;
       }
     }
   }
 
   if let Some(held) = held {
-    landing.let_go(held, HeldLines::landed);
+    // A close stopped at a push keeps its places in the lines.
+    landing.let_go(held, if refused.is_some() { drop } else { HeldLines::landed });
+  }
+
+  let locks = bring_up_locks(steps, checkouts.from, &landed);
+
+  if let Some(refusal) = refused {
+    return Err([vec![refusal], locks].concat().join("\n"));
   }
 
   let mut lines = opening(args);
@@ -198,6 +212,8 @@ pub fn close_checkouts(
   for (repository, lines_of) in said {
     lines.extend(lines_of.into_iter().map(|line| format!("{repository}: {line}")));
   }
+
+  lines.extend(locks);
 
   if !owes.is_empty() {
     lines.push(landing.times());

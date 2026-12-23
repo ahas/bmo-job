@@ -114,7 +114,8 @@ async fn closed(args: JobCloseArgs, item_number: Option<i64>) -> u8 {
   let closing = standing_of(item.as_ref(), &stop_writing).await;
   let running = Running::default();
   let running_now = running.clone();
-  let written_for = repository.clone();
+  let owed = Owed::default();
+  let owed_now = owed.clone();
   let close = tokio::task::spawn_blocking(move || {
     let steps = job_close::Steps {
       testbed: Path::new("bmo-testbed"),
@@ -124,11 +125,11 @@ async fn closed(args: JobCloseArgs, item_number: Option<i64>) -> u8 {
     };
 
     job_close::close(&root, &data_root, &args, &steps, &closing, &|standing| {
-      told(&runtime, written.as_ref(), &[(written_for.clone(), standing)], &stop_writing);
+      owed_now.tell(&runtime, written.as_ref(), &[(repository.clone(), standing)], &stop_writing);
     })
   });
 
-  awaited(close, running, item, stop(), move || vec![(repository, Standing::GivenUp)]).await
+  awaited(close, running, item, stop(), move || owed.left()).await
 }
 
 // Where the item's closes stand, as the close reads them before it touches a checkout: the record and the hand,
@@ -176,10 +177,8 @@ async fn closed_checkouts(args: JobCloseArgs, item_number: Option<i64>, paths: V
   let waiting = job_close::waiting_commits(&closing.record);
   let running = Running::default();
   let running_now = running.clone();
-  // Each repository's standing the item does not carry yet, or carries as `testing`: kept before its write and
-  // let go once a write that leaves it off `testing` lands, so a stop that cuts the write still writes it.
-  let owed: Arc<Mutex<BTreeMap<String, Standing>>> = Arc::default();
-  let owed_now = Arc::clone(&owed);
+  let owed = Owed::default();
+  let owed_now = owed.clone();
   let close = tokio::task::spawn_blocking(move || {
     let steps = job_close::Steps {
       testbed: Path::new("bmo-testbed"),
@@ -193,35 +192,55 @@ async fn closed_checkouts(args: JobCloseArgs, item_number: Option<i64>, paths: V
       waiting: &waiting,
     };
 
-    let held = || owed_now.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-
     job_close::close_checkouts(&checkouts, &data_root, &args, &steps, &closing, &|standings| {
-      held().extend(standings.iter().cloned());
-
-      if told(&runtime, written.as_ref(), standings, &stop_writing) {
-        let mut held = held();
-
-        for (repository, standing) in standings {
-          if *standing != Standing::Testing && held.get(repository) == Some(standing) {
-            held.remove(repository);
-          }
-        }
-      }
+      owed_now.tell(&runtime, written.as_ref(), standings, &stop_writing);
     })
   });
 
-  awaited(close, running, item, stop(), move || {
-    let owed = std::mem::take(&mut *owed.lock().unwrap_or_else(|poisoned| poisoned.into_inner()));
+  awaited(close, running, item, stop(), move || owed.left()).await
+}
 
-    owed
+// Each repository's standing the item does not carry yet, or carries as `testing`: kept before its write and let
+// go once a write that leaves it off `testing` lands, so a stop writes what it cut short and takes back nothing
+// already landed.
+#[derive(Clone, Default)]
+struct Owed(Arc<Mutex<BTreeMap<String, Standing>>>);
+
+impl Owed {
+  fn held(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, Standing>> {
+    self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+  }
+
+  fn tell(
+    &self,
+    runtime: &tokio::runtime::Handle,
+    item: Option<&(JobClient, i64, bool)>,
+    standings: &[Stands],
+    stop: &dyn Fn() -> Stop,
+  ) {
+    self.held().extend(standings.iter().cloned());
+
+    if told(runtime, item, standings, stop) {
+      let mut held = self.held();
+
+      for (repository, standing) in standings {
+        if *standing != Standing::Testing && held.get(repository) == Some(standing) {
+          held.remove(repository);
+        }
+      }
+    }
+  }
+
+  // What a stopped close still writes: a repository `testing` given up, any other as it stands.
+  fn left(&self) -> Vec<Stands> {
+    std::mem::take(&mut *self.held())
       .into_iter()
       .map(|(repository, standing)| match standing {
         Standing::Testing => (repository, Standing::GivenUp),
         standing => (repository, standing),
       })
       .collect()
-  })
-  .await
+  }
 }
 
 // A close run to its end, or to the run's stop: told to stop, the run has no wait left in it: the step it runs is

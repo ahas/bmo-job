@@ -18,8 +18,8 @@ use bmo_job::job_close::{
 use bmo_job_client::{Close, CloseMove, ClosePhase, ClosesMove, NewItem};
 
 use crate::job_close::{
-  FOREIGN, Started, commit, executable, git, held_lines, init, main_of, open_at, quick, record_at,
-  remote_for, soon, testbed_stand_in, testing_at,
+  FOREIGN, Started, commit, executable, git, held_lines, init, locks_asked, locks_of, main_of, open_at,
+  quick, record_at, remote_for, soon, testbed_stand_in, testing_at,
 };
 
 // A checkout of the repository `name`: its first commit on its remote's main, and recorded live where it deploys;
@@ -303,6 +303,14 @@ fn every_checkout_passing_is_pushed_base_library_first_and_each_pair_written() {
     "one hold over both lines, asked in push order"
   );
   assert_eq!(
+    locks_asked(&testbed),
+    [
+      "let go".to_owned(),
+      locks_of(&[(library.repo.path(), &library.base), (consumer.repo.path(), &consumer.base)]),
+    ],
+    "one call over both pushed, each with its own main, once the lines are let go"
+  );
+  assert_eq!(
     told,
     vec![
       vec![standing("the-base", Standing::Testing), standing("the-consumer", Standing::Testing)],
@@ -430,6 +438,11 @@ fn a_refused_second_push_leaves_the_first_on_main_and_a_second_run_closes_the_re
   );
   assert_eq!(main_of(web.remote.path()), web.head);
   assert_eq!(main_of(api.remote.path()), api.base);
+  assert_eq!(
+    locks_asked(&testbed),
+    ["let go".to_owned(), locks_of(&[(web.repo.path(), &web.base)])],
+    "what landed before the refusal has its consumers' locks asked for, the line let go first"
+  );
   assert!(
     !held_lines(&testbed).contains(&"done".to_owned()),
     "a close stopped at a push keeps its places"

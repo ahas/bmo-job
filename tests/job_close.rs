@@ -201,27 +201,57 @@ pub(crate) fn executable(path: &Path, body: &str) {
 
 // A testbed stand-in: its `close-line` holds as the real verb does, `before` run first, then one line said and the
 // lines held until its standard input ends, each hold, each line it is told and its letting go written to the file
-// `held_lines` reads;
-// every other verb runs `body`.
+// `held_lines` reads; its `dependents` writes the last of those lines and its own words to the file `locks_asked`
+// reads, and runs `$0.locks-then` where a test wrote one, else says nothing and passes; every other verb runs
+// `body`.
 pub(crate) fn testbed_stand_in(path: &Path, before: &str, body: &str) {
   executable(
     path,
     &format!(
-      "#!/bin/sh\nif [ \"$1\" = close-line ]; then\n  echo \"$@\" >> \"$0.lines\"\n  :\n  {before}\n  echo 'close line: holding'\n  cat >> \"$0.lines\"\n  echo 'let go' >> \"$0.lines\"\n  exit 0\nfi\n{body}"
+      "#!/bin/sh\nif [ \"$1\" = close-line ]; then\n  echo \"$@\" >> \"$0.lines\"\n  :\n  {before}\n  echo 'close line: holding'\n  cat >> \"$0.lines\"\n  echo 'let go' >> \"$0.lines\"\n  exit 0\nfi\nif [ \"$1\" = dependents ]; then\n  tail -n 1 \"$0.lines\" >> \"$0.locks\"\n  echo \"$@\" >> \"$0.locks\"\n  [ ! -f \"$0.locks-then\" ] || . \"$0.locks-then\"\n  exit 0\nfi\n{body}"
     ),
   );
 }
 
-// What a testbed stand-in wrote of the close lines it held, a line each; none where it held none.
-pub(crate) fn held_lines(testbed: &Path) -> Vec<String> {
-  let mut lines = testbed.as_os_str().to_owned();
-  lines.push(".lines");
+// What a testbed stand-in does once asked to bring up the consumers' locks.
+pub(crate) fn locks_then(testbed: &Path, then: &str) {
+  fs::write(beside(testbed, ".locks-then"), then).expect("the stand-in's locks");
+}
 
-  fs::read_to_string(PathBuf::from(lines))
+// What a testbed stand-in was asked of the consumers' locks: for each call the last line it had written of the
+// close lines, then its words.
+pub(crate) fn locks_asked(testbed: &Path) -> Vec<String> {
+  fs::read_to_string(beside(testbed, ".locks"))
     .unwrap_or_default()
     .lines()
     .map(str::to_owned)
     .collect()
+}
+
+fn beside(testbed: &Path, suffix: &str) -> PathBuf {
+  let mut path = testbed.as_os_str().to_owned();
+  path.push(suffix);
+
+  PathBuf::from(path)
+}
+
+// What a testbed stand-in wrote of the close lines it held, a line each; none where it held none.
+pub(crate) fn held_lines(testbed: &Path) -> Vec<String> {
+  fs::read_to_string(beside(testbed, ".lines"))
+    .unwrap_or_default()
+    .lines()
+    .map(str::to_owned)
+    .collect()
+}
+
+// The words a close asks the consumers' locks with: each checkout it pushed, at the main it was pushed onto.
+pub(crate) fn locks_of(landed: &[(&Path, &str)]) -> String {
+  let words: Vec<String> = landed
+    .iter()
+    .map(|(root, base)| format!(" --checkout {}@{base}", git(root, &["rev-parse", "--show-toplevel"])))
+    .collect();
+
+  format!("dependents --locks{}", words.concat())
 }
 
 // The words a close asks its check of one checkout with: the checkout at its top level since `base`.
@@ -531,6 +561,11 @@ fn a_close_checks_since_main_merges_and_leaves_the_commit_waiting_for_the_batch(
     checked(closable.repo.path(), &closable.base),
     "the check over what changed since main, and nothing else"
   );
+  assert_eq!(
+    locks_asked(&testbed),
+    ["let go".to_owned(), locks_of(&[(closable.repo.path(), &closable.base)])],
+    "the consumers' locks are asked for once the line is let go, over what stood on main before the push"
+  );
   assert_eq!(told, vec![Standing::Testing, Standing::WaitingBatch(closable.head.clone())]);
 }
 
@@ -578,6 +613,7 @@ fn a_close_whose_check_fails_tells_testing_takes_it_off_and_pushes_nothing() {
     told_close(closable.repo.path(), closable.data.path(), "Land the second page", None, &testbed);
 
   assert_eq!(closed.expect_err("the check fails"), "the static check did not pass");
+  assert_eq!(locks_asked(&testbed), Vec::<String>::new(), "nothing landed");
   assert_eq!(told, vec![Standing::Testing, Standing::GivenUp]);
   assert_eq!(held_lines(&testbed), Vec::<String>::new(), "a change that fails takes no line");
   assert_eq!(main_of(closable.remote.path()), closable.base);
@@ -988,6 +1024,7 @@ fn a_commit_already_on_main_is_checked_past_the_record_and_waits_for_the_batch()
   );
   assert!(held_lines(&testbed).is_empty(), "nothing to push takes no close line");
   assert_eq!(told, vec![Standing::Testing, Standing::WaitingBatch(closable.head.clone())]);
+  assert_eq!(locks_asked(&testbed), Vec::<String>::new(), "this close pushed nothing");
 }
 
 #[test]
@@ -1134,6 +1171,111 @@ fn a_declaration_that_does_not_read_refuses_the_close_before_anything_is_checked
   assert!(!calls.exists(), "no check ran");
   assert_eq!(told, vec![]);
   assert_eq!(main_of(closable.remote.path()), closable.base);
+}
+
+#[test]
+fn a_lock_update_that_does_not_pass_leaves_the_merge_standing_and_says_why() {
+  let closable = closable();
+  let (testbed, _calls) = testbed_at(closable.data.path());
+
+  locks_then(&testbed, "echo 'locks: the-user: not pushed: refused'\nexit 1\n");
+
+  let (closed, told) =
+    told_close(closable.repo.path(), closable.data.path(), "Land the second page", None, &testbed);
+  let lines = closed.expect("merged all the same");
+
+  assert_eq!(
+    lines[lines.len() - 2..],
+    [
+      "locks: the-user: not pushed: refused".to_owned(),
+      "job-close: the update of consumers' locks did not pass; what this close pushed stays on main"
+        .to_owned(),
+    ]
+  );
+  assert_eq!(told, vec![Standing::Testing, Standing::WaitingBatch(closable.head.clone())]);
+  assert_eq!(main_of(closable.remote.path()), closable.head);
+}
+
+// The call for the consumers' locks may run long, and a stop during it comes after the merge.
+#[tokio::test]
+async fn a_close_stopped_while_the_locks_are_brought_up_keeps_the_item_waiting() {
+  let service = support::Service::start().await;
+  let client = service.client();
+  let item = client
+    .create_item(&NewItem {
+      title: "stopped after its merge".to_owned(),
+      goal: "close".to_owned(),
+      queue_name: "todo".to_owned(),
+      ..NewItem::default()
+    })
+    .await
+    .expect("the item")
+    .id;
+  let closable = closable();
+  let tools = tempfile::tempdir().expect("a directory for the testbed stand-in");
+  let (testbed, _calls) = testbed_at(tools.path());
+  let pids = tools.path().join("stand-in-pids");
+  let started = Started(pids.clone());
+  let path = format!("{}:{}", tools.path().display(), std::env::var("PATH").unwrap_or_default());
+
+  locks_then(&testbed, &format!("echo $$ >> \"{}\"\nexec sleep 600\n", pids.display()));
+  service
+    .supervisor()
+    .move_closes(
+      item,
+      &ClosesMove {
+        closes: vec![CloseMove {
+          repository: Some("the-test".to_owned()),
+          phase: Some(ClosePhase::Open),
+          commit: Some(closable.head.clone()),
+        }],
+      },
+    )
+    .await
+    .expect("the permitted commit");
+
+  let close = tokio::process::Command::new(env!("CARGO_BIN_EXE_bmo-job"))
+    .args(["job", "close", "--then", "Land the second page", "--item", &item.to_string()])
+    .current_dir(closable.repo.path())
+    .env("BMO_JOB_URL", &service.url)
+    .env("BMO_JOB_TOKEN", support::TOKEN)
+    .env("BMO_TASK_LOCKED", "1")
+    .env_remove("BMO_JOB_CHAT_TOKEN")
+    .env_remove("BMO_JOB_CHAT_TOKEN_FILE")
+    .env("BMO_DATA_DIR", closable.data.path())
+    .env("PATH", path)
+    .stdin(Stdio::null())
+    .stdout(Stdio::piped())
+    .stderr(Stdio::piped())
+    .kill_on_drop(true)
+    .spawn()
+    .expect("the close runs");
+  let mut looked = 0;
+
+  while started.pids().is_empty() && looked < 3_000 {
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    looked += 1;
+  }
+  assert!(!started.pids().is_empty(), "the locks were asked for");
+
+  // SAFETY: a TERM to the close this test started.
+  unsafe { libc::kill(close.id().expect("the close's process") as i32, libc::SIGTERM) };
+
+  let output = tokio::time::timeout(Duration::from_secs(60), close.wait_with_output())
+    .await
+    .expect("the stopped close ends")
+    .expect("its output");
+
+  assert_eq!(output.status.code(), Some(130), "{}", String::from_utf8_lossy(&output.stderr));
+  assert!(soon(|| started.all_gone()), "nothing of the call is left running");
+  assert_eq!(
+    client.item(item).await.expect("the item").close_record,
+    vec![Close {
+      repository: Some("the-test".to_owned()),
+      phase: ClosePhase::WaitingBatch,
+      commit: Some(closable.head.clone()),
+    }]
+  );
 }
 
 // The binary end to end: the item's standing written through a job service restart, the check run, the commit
