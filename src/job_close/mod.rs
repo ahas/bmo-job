@@ -189,7 +189,7 @@ enum Reading {
 
 // A checkout that owes a check: its `HEAD`, the main it lands on, whether that main lacks `HEAD`, the base its
 // check reads the change since, its own commits past that base, and the lines saying which range was used and
-// how it was rebased. Where it has commits to push, its main and its base are read again inside its close line.
+// how it was rebased. Where it has commits to push, its main and its base are read again before each check.
 struct Prepared {
   root: PathBuf,
   head: String,
@@ -202,10 +202,10 @@ struct Prepared {
   deploys: bool,
 }
 
-// The checkout read as far as its close line: its record, its remote fetched, its range and the language of its
-// messages. `waiting` is the commit the item names as waiting on main for its repository, which
+// The checkout read before anything of it is rebased: its record, its remote fetched, its range and the language
+// of its messages. `waiting` is the commit the item names as waiting on main for its repository, which
 // leaves a `HEAD` already on main out. Where the record permits no such head, the checkout is refused here, before
-// it is rebased, prepared or checked: a head holding commits the examination never saw is new work, and a clean
+// it is rebased or checked: a head holding commits the examination never saw is new work, and a clean
 // rebase onto a main that has moved on is the one change of the head the permission survives, which is why the
 // comparison is made against what needs pushing rather than against the head alone.
 fn read_checkout(

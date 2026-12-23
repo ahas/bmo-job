@@ -69,7 +69,7 @@ flowchart TD
   the check runs on the commit that lands, and the close says in one line the commit `HEAD` moved from and the one
   it stands on now. A checkout holding uncommitted changes to tracked files is not rebased: the close is refused
   naming them, to be committed or put aside before closing again. A rebase that stops on a conflict is aborted,
-  which leaves the checkout as the close found it, and the close is refused naming the paths in conflict and the
+  which leaves the checkout as it stood before that rebase, and the close is refused naming the paths in conflict and the
   command that rebases by hand. A checkout whose `HEAD` is no longer the commit the close read is refused too.
 - **The check comes before the close line.** A close rebases and checks outside its repository's close line, so
   no other close waits while it checks.
@@ -238,7 +238,7 @@ flowchart TD
   record gives, as the close of one checkout checks it. Neither takes a close line, having nothing to push.
 - **Each checkout is rebased** in push order, as the close of one checkout rebases it, each rebase said in one
   line opening with its repository. A rebase refused refuses the close naming that repository, and nothing is
-  checked or pushed; a checkout rebased before it stays as rebased, on top of its main.
+  pushed; a checkout rebased before it stays as rebased, on top of its main.
 - **The close lines are held together, and only to land.** Once the check passes, each checkout with commits to
   push stands in its repository's close line, all of them asked for through one `close-line` of bmo-testbed's, its
   checkouts each named. The testbed takes several lines in the one order it keeps for every holder of several, so

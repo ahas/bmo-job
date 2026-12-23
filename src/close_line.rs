@@ -8,7 +8,7 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc;
 use std::time::Duration;
 
-/// The variable a command run inside a close line is handed, so its seats stand next after the front
+/// The variable a close's check is handed, so its seats stand next after the front
 /// (bmo-testbed's `docs/testbed.md`, 「Next after the front」).
 pub const NEXT_VARIABLE: &str = "BMO_TESTBED_NEXT";
 
