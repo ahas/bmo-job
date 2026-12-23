@@ -12,7 +12,7 @@ use bmo_job::declared;
 use bmo_job::relations::Relations;
 use bmo_job_client::{
   EventQuery, ItemQuery, ItemState, NewItem, NewQuestion, QuestionAddressee, QueueChange, QueueQuery,
-  QueueState,
+  QueueState, ScopeDeletion, ScopeRoom,
 };
 
 use support::{ACCOUNTS_TOKEN, Accounts, Service};
@@ -139,6 +139,22 @@ async fn the_project_unit_works_its_items_and_queues_and_nothing_of_the_whole_se
     ..QueueChange::default()
   };
   project.change_queue("build", &paused).await.expect("holds its queue");
+
+  let scoped = NewItem {
+    scope: Some("project:7".to_owned()),
+    ..build_item("reach the goal")
+  };
+  let scoped = project.create_item(&scoped).await.expect("files under its scope");
+  let room = ScopeRoom {
+    room_id: Some(-1001),
+  };
+  project.set_scope_room("project:7", &room).await.expect("binds the scope's room");
+  assert_eq!(project.item(scoped.id).await.expect("reads").room_id, Some(-1001));
+  let refused = project
+    .delete_scope("project:7", &ScopeDeletion::default())
+    .await
+    .expect_err("the scope");
+  assert_eq!(refused.status(), Some(403));
 
   let refused = project.events_page(&EventQuery::default()).await.expect_err("the service's stream");
   assert_eq!(refused.status(), Some(403));

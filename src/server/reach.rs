@@ -4,8 +4,9 @@
 //! it. A call naming one item, or a question or lease of one, needs viewer on that item to read and editor to change
 //! it; a call naming a queue needs the same on that queue; the item, question and queue lists are narrowed by their
 //! routes to what the person views, a raise and a relabel are judged by theirs, and a unit that names no person
-//! holds the relation on every item or every queue for them; every other call needs viewer or editor on the
-//! service. A call made under a token of the settings that names no person passes as it came.
+//! holds the relation on every item or every queue for them; binding a scope's room needs editor on every item;
+//! every other call needs viewer or editor on the service. A call made under a token of the settings that names no
+//! person passes as it came.
 
 use axum::extract::{Request, State};
 use axum::http::Method;
@@ -126,6 +127,7 @@ async fn need(app: &App, method: &Method, path: &str) -> Result<Need, Refusal> {
   let mut segments = path.trim_start_matches('/').split('/');
   let first = segments.next().unwrap_or_default();
   let second = segments.next();
+  let third = segments.next();
   let numbered = second.and_then(|segment| segment.parse::<i64>().ok());
   let item = |id: i64| Need::Relation {
     object: item_object(id),
@@ -154,6 +156,10 @@ async fn need(app: &App, method: &Method, path: &str) -> Result<Need, Refusal> {
     ("queues", Some(name), _) => Need::Relation {
       object: queue_object(name),
       what: format!("queue {name}"),
+    },
+    ("scopes", Some(_), _) if *method == Method::PUT && third == Some("room") => Need::Relation {
+      object: ITEMS_OBJECT.to_owned(),
+      what: "the items".to_owned(),
     },
     _ => service(),
   })

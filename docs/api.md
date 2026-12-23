@@ -43,10 +43,12 @@ notices off (Items, "Held, and why" and "Notices switched off"), and who holds a
   is and whether that unit holds what the call needs (`POST /callers/check`); a key the account service does not
   know, or a unit that holds less, is answered 403 `forbidden`, and with no bearer at all 401 `unauthorized`. A
   unit holds `viewer` to read and `editor` to change, on the item a call names, the queue it names, or the service
-  as `job/service:root`; for a list or a raise that names no one item it holds them on every item, `job/item:*`, or
-  every queue, `job/queue:*`; the health route needs `viewer` on `job/health:root`. A unit that names the person it
-  acts for in `Acting-Account` needs `act_for` on that person, `job/user:*` for every person, and the person holds
-  the relation, never the unit's own. A call whose key is not judged, the account service not answering, is
+  as `job/service:root`; binding a scope's room (`PUT /scopes/{scope}/room`) needs `editor` on every item,
+  `job/item:*`, and every other call on a scope is judged on the service; for a list or a raise that names no one
+  item it holds them on every item, `job/item:*`, or every queue, `job/queue:*`; the health route needs `viewer` on
+  `job/health:root`. A unit that names the person it acts for in `Acting-Account` needs `act_for` on that person,
+  `job/user:*` for every person, and the person holds the
+  relation, never the unit's own. A call whose key is not judged, the account service not answering, is
   answered 503 `access-unchecked`. A unit that is a member of `job/role:supervisor` speaks as the supervisor of the
   work in the changes it makes, as a caller marked `supervises` does. The caller's name is the unit's namespace.
   Standalone mode and a console mode that names no account service take no key.
