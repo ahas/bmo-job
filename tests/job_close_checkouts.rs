@@ -297,6 +297,7 @@ fn every_checkout_passing_is_pushed_base_library_first_and_each_pair_written() {
     held_lines(&testbed),
     [
       format!("close-line --checkout {} --checkout {}", top(&library), top(&consumer)),
+      "done".to_owned(),
       "let go".to_owned()
     ],
     "one hold over both lines, asked in push order"
@@ -320,7 +321,7 @@ fn every_checkout_passing_is_pushed_base_library_first_and_each_pair_written() {
   assert_eq!(main_of(consumer.remote.path()), consumer.head);
   assert_eq!(main_of(library.remote.path()), library.head);
   assert_eq!(
-    lines,
+    lines[..lines.len() - 1],
     [
       "job-close: Land the pages".to_owned(),
       format!("the-consumer: merged: {consumer_head} Add the second page of the-consumer onto origin/main"),
@@ -429,6 +430,10 @@ fn a_refused_second_push_leaves_the_first_on_main_and_a_second_run_closes_the_re
   );
   assert_eq!(main_of(web.remote.path()), web.head);
   assert_eq!(main_of(api.remote.path()), api.base);
+  assert!(
+    !held_lines(&testbed).contains(&"done".to_owned()),
+    "a close stopped at a push keeps its places"
+  );
   assert_eq!(
     told,
     vec![
@@ -519,7 +524,10 @@ fn a_main_moved_while_the_lines_were_waited_for_is_rebased_onto_and_checked_sinc
   );
   let held = format!("close-line --checkout {} --checkout {}", top(&web), top(&api));
 
-  assert_eq!(held_lines(&testbed), [held.clone(), "let go".to_owned(), held, "let go".to_owned()]);
+  assert_eq!(
+    held_lines(&testbed),
+    [held.clone(), "let go".to_owned(), held, "done".to_owned(), "let go".to_owned()]
+  );
   assert!(
     lines.contains(&format!(
       "the-api: rebased: HEAD moved from {} onto origin/main, and stands on {}",
@@ -880,12 +888,13 @@ async fn the_binary_closes_the_checkouts_the_item_does_not_name_as_waiting_and_a
     "{out}"
   );
   assert!(
-    out.trim_end().ends_with(&format!(
-      "the-api: waiting for the batch deployment: {} stands on origin/main\njob-close: ended, exit 0",
+    out.contains(&format!(
+      "the-api: waiting for the batch deployment: {} stands on origin/main\n",
       &api.head[..12]
     )),
     "{out}"
   );
+  assert!(out.trim_end().ends_with("job-close: ended, exit 0"), "{out}");
   assert_eq!(
     fs::read_to_string(&calls).expect("the stand-in's calls"),
     format!("check --checkout {0}@{1}\ncheck --checkout {0}@{1}\n", top(&api), api.base),

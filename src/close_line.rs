@@ -2,7 +2,7 @@
 //! close」): bmo-testbed's `close-line` verb started for every checkout with commits to push, waited on until it
 //! says every line is held, and kept running with its standard input open until the close lets the lines go.
 
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc;
@@ -18,11 +18,26 @@ const LET_GO_WITHIN: Duration = Duration::from_secs(10);
 /// The code bmo-testbed ends with where the harness it waited for went away before the turn came.
 const HARNESS_GONE: i32 = 75;
 
+/// The line on the verb's standard input that says the close landed (bmo-testbed's `docs/boundary.md`,
+/// 「`close-line`」).
+const LANDED: &[u8] = b"done\n";
+
 /// The close lines held: the verb's process, which lets every line go once its standard input closes. Dropped, it
 /// closes that input and waits for the verb to end, killing it where it has not ended within `LET_GO_WITHIN`.
+/// Dropped without `landed`, each checkout's place in its line is kept for its next close.
 pub struct HeldLines {
   child: Option<Child>,
   input: Option<ChildStdin>,
+}
+
+impl HeldLines {
+  /// Tells the verb the close landed, then lets the lines go.
+  pub fn landed(mut self) {
+    if let Some(input) = self.input.as_mut() {
+      // A verb already gone holds no line and reads nothing.
+      let _ = input.write_all(LANDED);
+    }
+  }
 }
 
 impl Drop for HeldLines {

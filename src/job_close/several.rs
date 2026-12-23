@@ -8,8 +8,9 @@ use super::git::{git, repository_of, short_of};
 use super::refusals::reasons_refusal;
 use super::standing::{Closing, Standing, Stands};
 use super::{
-  ALREADY_DEPLOYED, JobCloseArgs, Landing, Prepared, Reading, Steps, land, opening, read_checkout,
+  ALREADY_DEPLOYED, JobCloseArgs, Landing, Prepared, Reading, Steps, Took, opening, read_checkout,
 };
+use crate::close_line::HeldLines;
 use crate::same_repository;
 
 /// The checkouts a close of several is named, each at its top level as git names it, a path read from `from`;
@@ -115,14 +116,15 @@ pub fn close_checkouts(
   }
 
   let mut held = None;
+  let mut landing = Landing {
+    steps,
+    data_root,
+    from: checkouts.from,
+    several: true,
+    took: Took::default(),
+  };
 
   if !owes.is_empty() {
-    let landing = Landing {
-      steps,
-      data_root,
-      from: checkouts.from,
-      several: true,
-    };
     let mut testing = false;
     let checked = landing.checked_in_lines(&mut owes, &order, &mut |owes| {
       testing = true;
@@ -159,7 +161,7 @@ pub fn close_checkouts(
   for (at, &index) in order.iter().enumerate() {
     let (repository, prepared) = &owes[index];
 
-    match land(prepared) {
+    match landing.land(prepared) {
       Ok((lines, standing)) => {
         set_standing(&mut stands, repository, standing);
         tell(&stands);
@@ -187,12 +189,18 @@ pub fn close_checkouts(
     }
   }
 
-  drop(held);
+  if let Some(held) = held {
+    landing.let_go(held, HeldLines::landed);
+  }
 
   let mut lines = opening(args);
 
   for (repository, lines_of) in said {
     lines.extend(lines_of.into_iter().map(|line| format!("{repository}: {line}")));
+  }
+
+  if !owes.is_empty() {
+    lines.push(landing.times());
   }
 
   Ok(lines)

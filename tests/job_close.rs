@@ -200,13 +200,14 @@ pub(crate) fn executable(path: &Path, body: &str) {
 }
 
 // A testbed stand-in: its `close-line` holds as the real verb does, `before` run first, then one line said and the
-// lines held until its standard input ends, each hold and its letting go written to the file `held_lines` reads;
+// lines held until its standard input ends, each hold, each line it is told and its letting go written to the file
+// `held_lines` reads;
 // every other verb runs `body`.
 pub(crate) fn testbed_stand_in(path: &Path, before: &str, body: &str) {
   executable(
     path,
     &format!(
-      "#!/bin/sh\nif [ \"$1\" = close-line ]; then\n  echo \"$@\" >> \"$0.lines\"\n  :\n  {before}\n  echo 'close line: holding'\n  cat > /dev/null\n  echo 'let go' >> \"$0.lines\"\n  exit 0\nfi\n{body}"
+      "#!/bin/sh\nif [ \"$1\" = close-line ]; then\n  echo \"$@\" >> \"$0.lines\"\n  :\n  {before}\n  echo 'close line: holding'\n  cat >> \"$0.lines\"\n  echo 'let go' >> \"$0.lines\"\n  exit 0\nfi\n{body}"
     ),
   );
 }
@@ -517,7 +518,7 @@ fn a_close_checks_since_main_merges_and_leaves_the_commit_waiting_for_the_batch(
   let (base, head) = (&closable.base[..12], &closable.head[..12]);
 
   assert_eq!(
-    lines[1..],
+    lines[1..lines.len() - 1],
     [
       format!("merged: {head} Add the second page onto origin/main"),
       format!("checked: the static check passed over what changed since {base}"),
@@ -660,6 +661,7 @@ fn a_close_checks_outside_its_close_line_and_holds_it_to_push() {
       "check next=1".to_owned(),
       format!("close-line --checkout {}", git(closable.repo.path(), &["rev-parse", "--show-toplevel"])),
       "push".to_owned(),
+      "done".to_owned(),
       "let go".to_owned(),
     ]
   );
@@ -691,7 +693,7 @@ fn a_main_moved_while_the_close_waited_for_its_line_is_checked_again_outside_it(
     .map(|line| line.split(' ').next().unwrap_or_default().to_owned())
     .collect();
 
-  assert_eq!(held, ["check", "close-line", "let", "check", "close-line", "let"]);
+  assert_eq!(held, ["check", "close-line", "let", "check", "close-line", "done", "let"]);
   assert_eq!(git(closable.repo.path(), &["rev-parse", "HEAD^"]), moved);
   assert_eq!(main_of(closable.remote.path()), rebased);
   assert_eq!(
@@ -745,6 +747,7 @@ fn a_close_pushed_past_three_times_keeps_its_line_through_its_check() {
       "check",
       "close-line",
       "check",
+      "done",
       "let"
     ]
   );
@@ -870,6 +873,10 @@ fn a_push_main_refuses_after_the_check_ends_the_close_with_the_way_to_close_agai
   );
   assert_eq!(told, vec![Standing::Testing, Standing::GivenUp]);
   assert_eq!(main_of(closable.remote.path()), closable.base);
+  assert!(
+    !held_lines(&testbed).contains(&"done".to_owned()),
+    "a close that pushed nothing keeps its place"
+  );
 }
 
 #[test]
@@ -1094,7 +1101,7 @@ fn a_close_in_a_repository_with_no_deploy_tree_ends_on_main() {
     let lines = closed.expect("on main");
 
     assert_eq!(
-      lines.last(),
+      lines.iter().rev().nth(1),
       Some(&format!(
         "on main: {} stands on origin/main, and this repository deploys nothing",
         &closable.head[..12]
@@ -1203,11 +1210,10 @@ async fn the_close_writes_its_standing_through_a_job_service_restart_and_ends_at
   assert_eq!(output.status.code(), Some(0), "{said}");
   assert!(said.contains("asking again"), "{said}");
   assert!(
-    out.trim_end().ends_with(&format!(
-      "waiting for the batch deployment: {head} stands on origin/main\njob-close: ended, exit 0"
-    )),
+    out.contains(&format!("waiting for the batch deployment: {head} stands on origin/main\n")),
     "{out}"
   );
+  assert!(out.trim_end().ends_with("job-close: ended, exit 0"), "{out}");
   assert_eq!(
     fs::read_to_string(&calls).expect("the testbed's calls"),
     checked(closable.repo.path(), &closable.base)

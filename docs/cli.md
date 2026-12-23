@@ -82,6 +82,13 @@ flowchart TD
   many closes stand ahead and which holds the line, and holds the line until the close lets it go; the close
   passes those lines on as its standard output. The line is held by that verb's process alone, so a close that
   ends in any way lets it go. A close with nothing to push takes no line.
+- **Only a landed close gives up its place.** Once every push has landed, the close writes `done` to that verb's
+  standard input before letting the lines go. A close that ends any other way, or lets its lines go because a main
+  moved, says nothing, so the testbed keeps its place in the line (bmo-testbed's `docs/testbed.md`,
+  「The close line」).
+- **Where the time went.** A close that lands a checked change says one `times:` line: how many checks ran and how
+  long they took together, how long it waited for the close lines, how long it held them and how long its pushes
+  took.
 - **The wait for the line has no clock.** It ends once the line is the close's, once the harness the close runs
   in is gone, which the testbed answers with exit 75 and the close is refused with what it said, or once the
   close is told to stop.
@@ -192,8 +199,8 @@ flowchart TD
 
   | What happened | Standard output | Standard error | Exit |
   |---|---|---|---|
-  | The check passed and the commit stands on main, its repository having a deploy tree | `merged:` with the commits, `checked:` with the check, and `waiting for the batch deployment: <commit> stands on <remote>/<main>` | | 0 |
-  | The same in a repository with no deploy tree: its `testbed.toml` names no `[deploy] root` or stands absent | `merged:`, `checked:`, and `on main: <commit> stands on <remote>/<main>, and this repository deploys nothing` | | 0 |
+  | The check passed and the commit stands on main, its repository having a deploy tree | `merged:` with the commits, `checked:` with the check, `waiting for the batch deployment: <commit> stands on <remote>/<main>`, and `times:` | | 0 |
+  | The same in a repository with no deploy tree: its `testbed.toml` names no `[deploy] root` or stands absent | `merged:`, `checked:`, `on main: <commit> stands on <remote>/<main>, and this repository deploys nothing`, and `times:` | | 0 |
   | The record already names the commit as live | `this commit is already what is deployed` | | 0 |
   | A reason, a `testbed.toml` that does not read, a commit message, the remote, the rebase, the check, the close line or the push refused it | | `job-close: refused —` and why | 1 |
   | The run was told to stop | | one line saying so | 130 |

@@ -13,7 +13,7 @@ mod standing;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::close_line::{HeldLines, hold_lines};
 use crate::close_watch::{RealTime, Running, StepTime};
@@ -365,20 +365,71 @@ struct Landing<'a> {
   data_root: &'a Path,
   from: &'a Path,
   several: bool,
+  took: Took,
+}
+
+// What a landing has taken so far, on the close's clock: its checks and how many ran, its waits for the close
+// lines, the time they were held, since `holding` while they are, and its pushes.
+#[derive(Default)]
+struct Took {
+  checking: Duration,
+  checks: u32,
+  waiting: Duration,
+  held: Duration,
+  holding: Option<Instant>,
+  pushing: Duration,
 }
 
 impl Landing<'_> {
+  fn now(&self) -> Instant {
+    self.steps.clocks.time.now()
+  }
+
+  fn since(&self, at: Instant) -> Duration {
+    self.now().saturating_duration_since(at)
+  }
+
+  // The lines let go by `how`, their time held counted.
+  fn let_go(&mut self, lines: HeldLines, how: fn(HeldLines)) {
+    how(lines);
+
+    if let Some(since) = self.took.holding.take() {
+      self.took.held += self.since(since);
+    }
+  }
+
+  fn land(&mut self, prepared: &Prepared) -> Result<(Vec<String>, Standing), String> {
+    let began = self.now();
+    let landed = land(prepared);
+
+    self.took.pushing += self.since(began);
+    landed
+  }
+
+  // The one line saying where the merge's time went.
+  fn times(&self) -> String {
+    format!(
+      "times: {} check(s) {}s, waiting for the close line {}s, holding it {}s, pushing {}s",
+      self.took.checks,
+      self.took.checking.as_secs(),
+      self.took.waiting.as_secs(),
+      self.took.held.as_secs(),
+      self.took.pushing.as_secs()
+    )
+  }
+
   // Every checkout with commits to push rebased and all of them checked outside their close lines, then the lines
   // taken and each main read again: where every one stands as it was checked, the lines are answered held, for the
   // pushes. Where one moved the lines are let go and the rest is done again, save after `PUSHED_PAST` times, when
   // they are kept through the next check. `checking` is told once, before the first check.
   fn checked_in_lines(
-    &self,
+    &mut self,
     owes: &mut [Owed],
     order: &[usize],
     checking: &mut dyn FnMut(&[Owed]),
   ) -> Result<Option<HeldLines>, String> {
-    let named = |repository: &str, why: String| match self.several {
+    let several = self.several;
+    let named = |repository: &str, why: String| match several {
       true => format!("{repository}: {why}"),
       false => why,
     };
@@ -404,7 +455,11 @@ impl Landing<'_> {
       let checked: Vec<(&str, &Prepared)> =
         owes.iter().map(|(repository, prepared)| (repository.as_str(), prepared)).collect();
 
+      let began = self.now();
+
       check(self.from, self.data_root, self.steps, &checked, self.several)?;
+      self.took.checking += self.since(began);
+      self.took.checks += 1;
 
       let pushing = || order.iter().map(|&at| &owes[at]).filter(|(_, prepared)| prepared.to_push);
       let roots: Vec<&PathBuf> = pushing().map(|(_, prepared)| &prepared.root).collect();
@@ -413,7 +468,12 @@ impl Landing<'_> {
         return Ok(held);
       }
 
+      let asked = self.now();
       let lines = hold_lines(self.steps.testbed, self.from, &roots, self.steps.say)?;
+
+      self.took.waiting += self.since(asked);
+      self.took.holding = Some(self.now());
+
       let mut moved = false;
 
       for (repository, prepared) in pushing() {
@@ -426,8 +486,12 @@ impl Landing<'_> {
       }
 
       pushed_past += 1;
-      // Dropped here, the lines are let go before the next round asks for them.
-      held = (pushed_past >= PUSHED_PAST).then_some(lines);
+      // Where they are not kept, the lines are let go before the next round asks for them.
+      if pushed_past >= PUSHED_PAST {
+        held = Some(lines);
+      } else {
+        self.let_go(lines, drop);
+      }
     }
   }
 }
@@ -461,11 +525,12 @@ fn merged(
     }
   };
   let mut owes = [(repository.to_owned(), prepared)];
-  let landing = Landing {
+  let mut landing = Landing {
     steps,
     data_root,
     from: root,
     several: false,
+    took: Took::default(),
   };
   // Held to the end of the push, and let go however the close ends.
   let held = landing.checked_in_lines(&mut owes, &[0], &mut |_| tell(Standing::Testing))?;
@@ -473,10 +538,14 @@ fn merged(
 
   lines.extend(prepared.notes.iter().cloned());
 
-  let (landed, standing) = land(&prepared)?;
+  let (landed, standing) = landing.land(&prepared)?;
 
-  drop(held);
+  if let Some(held) = held {
+    landing.let_go(held, HeldLines::landed);
+  }
+
   lines.extend(landed);
+  lines.push(landing.times());
   Ok(match standing {
     Standing::WaitingBatch(commit) => Closed::Waiting(lines, commit),
     _ => Closed::Ended(lines),
