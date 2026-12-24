@@ -300,6 +300,15 @@ pub const REPOSITORIES_LABEL: &str = "repositories";
 /// when its supervisor files one. The service does not read it; whoever tells of the item speaks in that voice.
 pub const ORDERED_BY: &str = "ordered-by";
 
+// Whether a raise may name this orderer: its label's list holds it, or the label has no list.
+async fn takes_orderer(client: &JobClient, name: &str) -> Result<bool, String> {
+  match client.label_values(ORDERED_BY).await {
+    Ok(list) => Ok(list.values.iter().any(|allowed| allowed == name)),
+    Err(why) if why.status() == Some(404) => Ok(true),
+    Err(why) => Err(format!("the list of {ORDERED_BY} names could not be read: {why}")),
+  }
+}
+
 /// The row raised in the queue and scope of the item it was raised from, a draft until a person approves it,
 /// assigned to the first repository named, else to the raising item's own. Where two repositories or more are
 /// named, each once in the order given, the whole list is its label `repositories`, joined with commas.
@@ -330,13 +339,15 @@ pub async fn add(client: &JobClient, args: &AddArgs) -> Result<String, String> {
   }
 
   // A row raised out of an item is the same supervisor's work: it carries that item's orderer, so a question
-  // about it is told in the voice its orderer's own notices use.
+  // about it is told in the voice its orderer's own notices use. A name the published list no longer holds is left
+  // behind, since the service refuses a raise that sets it.
   if let Some(ordered_by) = from
     .labels
     .get(ORDERED_BY)
     .map(String::as_str)
     .map(str::trim)
     .filter(|name| !name.is_empty())
+    && takes_orderer(client, ordered_by).await?
   {
     labels.insert(ORDERED_BY.to_owned(), ordered_by.to_owned());
   }

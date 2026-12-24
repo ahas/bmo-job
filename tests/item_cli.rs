@@ -8,8 +8,8 @@ use std::collections::BTreeMap;
 use bmo_job::item_cli::{AccountArgs, AddArgs, StopHereArgs, add, close, stop_here};
 use bmo_job::job_close::{Standing, waiting_commit, waiting_commits, write_standings};
 use bmo_job_client::{
-  Close, ClosePhase, ItemChange, ItemQuery, ItemState, LeaseAsk, LeaseWait, NewItem, NewReview, PageQuery,
-  ReportKind, ReviewKind,
+  Close, ClosePhase, ItemChange, ItemQuery, ItemState, LabelValuesBody, LeaseAsk, LeaseWait, NewItem, NewReview,
+  PageQuery, ReportKind, ReviewKind,
 };
 
 use support::Service;
@@ -664,6 +664,45 @@ async fn a_row_raised_out_of_an_item_carries_its_orderer() {
   let plain: serde_json::Value = serde_json::from_str(&plain).unwrap();
 
   assert_eq!(plain["labels"], serde_json::json!({}), "no orderer is invented: {plain}");
+}
+
+#[tokio::test]
+async fn a_row_raised_out_of_an_item_drops_an_orderer_the_list_no_longer_holds() {
+  let service = Service::start().await;
+  let client = service.client();
+  let source = client
+    .create_item(&NewItem {
+      title: "an item a supervisor filed".to_owned(),
+      goal: "the source of the row".to_owned(),
+      queue_name: "todo".to_owned(),
+      scope: Some("56".to_owned()),
+      labels: BTreeMap::from([("ordered-by".to_owned(), "chat-agent".to_owned())]),
+      ..NewItem::default()
+    })
+    .await
+    .unwrap();
+  let raise = async |title: &str, listed: &str| {
+    let list = LabelValuesBody {
+      values: vec![listed.to_owned()],
+    };
+    client.put_label_values("ordered-by", &list).await.expect("published");
+    let args = AddArgs {
+      title: title.to_owned(),
+      goal: "It was left for a later stage of the same work.".to_owned(),
+      raised_by: Some(source.id),
+      by: "job-7".to_owned(),
+      ..AddArgs::default()
+    };
+    let raised: serde_json::Value = serde_json::from_str(&add(&client, &args).await.expect("raised")).unwrap();
+    client.item(raised["id"].as_i64().unwrap()).await.unwrap()
+  };
+
+  let row = raise("after the supervisor left", "another-agent").await;
+  assert!(!row.labels.contains_key("ordered-by"), "{:?}", row.labels);
+  assert_eq!(row.scope.as_deref(), Some("56"));
+
+  let row = raise("while the supervisor stands", "chat-agent").await;
+  assert_eq!(row.labels["ordered-by"], "chat-agent");
 }
 
 #[tokio::test]
