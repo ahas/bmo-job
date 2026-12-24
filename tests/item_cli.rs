@@ -8,8 +8,8 @@ use std::collections::BTreeMap;
 use bmo_job::item_cli::{AccountArgs, AddArgs, StopHereArgs, add, close, stop_here};
 use bmo_job::job_close::{Standing, waiting_commit, waiting_commits, write_standings};
 use bmo_job_client::{
-  Close, ClosePhase, ItemChange, ItemQuery, ItemState, LabelValuesBody, LeaseAsk, LeaseWait, NewItem, NewReview,
-  PageQuery, ReportKind, ReviewKind,
+  Close, ClosePhase, ItemChange, ItemQuery, ItemState, LabelValuesBody, LeaseAsk, LeaseWait, NewItem,
+  NewReview, PageQuery, ReportKind, ReviewKind,
 };
 
 use support::Service;
@@ -693,7 +693,8 @@ async fn a_row_raised_out_of_an_item_drops_an_orderer_the_list_no_longer_holds()
       by: "job-7".to_owned(),
       ..AddArgs::default()
     };
-    let raised: serde_json::Value = serde_json::from_str(&add(&client, &args).await.expect("raised")).unwrap();
+    let raised: serde_json::Value =
+      serde_json::from_str(&add(&client, &args).await.expect("raised")).unwrap();
     client.item(raised["id"].as_i64().unwrap()).await.unwrap()
   };
 
