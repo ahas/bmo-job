@@ -205,7 +205,9 @@ pub async fn answer(handed: &Handed) -> Answer {
   if Reader::of(&handed.entry) == Reader::Chat {
     service.room = match held_room(&handed.session).await {
       Ok(room) => room,
-      Err(why) => return Answer::refusal(format!("{name}: the room this agent is held to was not read: {why}")),
+      Err(why) => {
+        return Answer::refusal(format!("{name}: the room this agent is held to was not read: {why}"));
+      }
     };
   }
 
