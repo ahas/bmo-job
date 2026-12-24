@@ -396,10 +396,10 @@ and their language; neither the service nor the verb ever puts it there as the j
 - **Its voice is the orderer of that room.** Every order the verb hands — the question, a wake and a talk — names
   the `ordered-by` label of the item whose room the question stands in (agency's own label, the supervisor that
   filed it; bmo-agency's `docs/api.md`, 「assignments and jobs」) as the instruction's `agentName`, the item's own
-  label where no item up the chain names a room. The receiver takes the order to the supervisor named, in the question's room or
-  another one it reaches, and reads a name no supervisor is registered under as the default supervisor's. An order
-  naming none — for an item raised on the console, raised before its filer was labelled, or raised out of an item
-  whose orderer is no longer on the list — is told by the room's own voice.
+  label where no item up the chain names a room. The receiver takes the order to the supervisor named, in the
+  question's room or another one it reaches, and reads a name no supervisor is registered under as the default
+  supervisor's. An order naming none — for an item raised on the console, raised before its filer was labelled, or
+  raised out of an item whose orderer is no longer on the list — is told by the room's own voice.
 - **What a turn carries.** An order is one line: the question's number, the item's number, the job that asks and, for
   the supervisor, what is left of its question wait, or that it is past due; for a question the supervisor put to the
   owner, that it awaits the owner. A wake adds the count of the wake, and a job's answer in a talk adds that it
