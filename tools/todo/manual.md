@@ -18,6 +18,9 @@ most 200 rows, one line each: `#<id> [<state>] <title> · <assignee> · merged i
   rows merged away. Name one; `all` wins over `pending`, `pending` over `held`, `held` over `merged`.
 - `chat`: one room's items, by chat id; default: the whole queue.
 
+An agent held to one room reads and changes the items of that room alone: another room's item, and a `chat` naming
+another room, are refused.
+
 `worker/todo_show` and `bmo/todo_show` read one item. By default they answer it as a person reads it, a few lines of
 text; with `json` they answer the same reading as the JSON object of lines `{"lines": [...]}`. Both carry the item's
 own words, its notes, its questions and its reports — the same entries, within the same budget and folded the same

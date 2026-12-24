@@ -12,7 +12,7 @@ pub mod titles;
 use serde::Deserialize;
 use serde_json::Value;
 
-use tool_call::acting::run_account;
+use tool_call::acting::{held_room, run_account};
 use tool_call::{Answer, Handed, Service, entry_name, gate_service, job_service};
 
 use crate::changing::{add, append, approve, set, wait};
@@ -47,6 +47,7 @@ pub const WAITING_WHY: &str = "waiting-why";
 
 /// The most rows one reading asks for.
 const MOST: &str = "200";
+const MOST_ROWS: usize = 200;
 
 /// One reading's arguments.
 #[derive(Debug, Default, Deserialize)]
@@ -195,10 +196,18 @@ pub async fn answer(handed: &Handed) -> Answer {
     return Answer::refusal(format!("this executable holds no entry {}", handed.entry));
   }
 
-  let service = match job_service(&handed.session) {
+  let mut service = match job_service(&handed.session) {
     Ok(service) => service,
     Err(why) => return Answer::refusal(why),
   };
+
+  // The worker's readings are a job's alone, whose agent is held to no room.
+  if Reader::of(&handed.entry) == Reader::Chat {
+    service.room = match held_room(&handed.session).await {
+      Ok(room) => room,
+      Err(why) => return Answer::refusal(format!("{name}: the room this agent is held to was not read: {why}")),
+    };
+  }
 
   match name {
     "todo_list" | "bmo_todo_list" => {
@@ -264,17 +273,52 @@ pub async fn list(service: &Service, arguments: &Value, handed: &Handed, reader:
     query.push(("state", states));
   }
 
+  // A room's items may stand under a scope that is not its number, so a reading held to a room filters what it
+  // reads by the room rather than asking for the scope.
   if let Some(chat) = args.chat {
-    query.push(("scope", chat.to_string()));
+    match service.room {
+      None => query.push(("scope", chat.to_string())),
+      Some(room) if room == chat => {}
+      Some(_) => return Answer::refusal("todo_list: this agent reads the items of its own room alone"),
+    }
   }
 
-  match tool_call::get(service, "/items", &query).await {
-    Ok(page) => {
-      let items: Vec<&Value> = page.get("items").and_then(Value::as_array).into_iter().flatten().collect();
+  match listed(service, query).await {
+    Ok(items) => {
+      let items: Vec<&Value> = items.iter().collect();
       let titles = reader.titles(handed, &items).await;
 
       Answer::lines(items.iter().map(|item| item_line(item, titles.as_ref())).collect())
     }
     Err(why) => Answer::refusal(why),
+  }
+}
+
+// The first `MOST` items the query finds that the service reaches: one page, or as many as it takes where the
+// reading is held to a room.
+async fn listed(service: &Service, query: Vec<(&str, String)>) -> Result<Vec<Value>, tool_call::Refused> {
+  let mut found = Vec::new();
+  let mut after = None;
+
+  loop {
+    let mut asked = query.clone();
+
+    if let Some(last) = after {
+      asked.push(("after", i64::to_string(&last)));
+    }
+
+    let page = tool_call::get(service, "/items", &asked).await?;
+    let read = page.get("items").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+
+    after = read.last().and_then(|item| item.get("id")).and_then(Value::as_i64);
+    found.extend(read.iter().filter(|item| service.reaches(item)).cloned());
+
+    let more = page.get("more").and_then(Value::as_bool).unwrap_or(false);
+
+    if service.room.is_none() || found.len() >= MOST_ROWS || !more || after.is_none() {
+      found.truncate(MOST_ROWS);
+
+      return Ok(found);
+    }
   }
 }

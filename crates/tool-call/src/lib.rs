@@ -325,6 +325,8 @@ pub struct Service {
   /// The account of the person every call acts for, sent as the job service's `Acting-Account`; none where the
   /// calls are the platform's own.
   pub acting: Option<i64>,
+  /// The one room whose items the calls may name, for an agent held to one; none for every other.
+  pub room: Option<i64>,
 }
 
 impl Service {
@@ -335,6 +337,7 @@ impl Service {
       token: token.into(),
       old_token: None,
       acting: None,
+      room: None,
     }
   }
 
@@ -355,6 +358,24 @@ impl Service {
       acting: None,
       ..self.clone()
     }
+  }
+
+  /// Whether `item` stands in the room the calls are held to; every item does where they are held to none.
+  pub fn reaches(&self, item: &Value) -> bool {
+    self.room.is_none_or(|room| room_of(item) == Some(room))
+  }
+
+  /// `item` where the calls reach it, else the refusal naming it.
+  pub fn held(&self, item: Value) -> Result<Value, Refused> {
+    if self.reaches(&item) {
+      return Ok(item);
+    }
+
+    let id = item.get("id").and_then(Value::as_i64).unwrap_or(0);
+
+    Err(Refused::unanswered(format!(
+      "item #{id} is not of this room, and this agent works the items of its own room alone"
+    )))
   }
 
   fn authorized(&self, request: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
@@ -657,19 +678,31 @@ pub async fn item_named(service: &Service, said: &str) -> Result<Value, Refused>
   let trimmed = said.trim();
 
   if let Ok(id) = trimmed.trim_start_matches('#').parse::<i64>() {
-    return get(service, &format!("/items/{id}"), &[]).await;
+    return service.held(get(service, &format!("/items/{id}"), &[]).await?);
   }
 
   let found = get(service, "/items", &[("q", trimmed.to_owned()), ("limit", "50".to_owned())]).await?;
   let items = found.get("items").and_then(Value::as_array).cloned().unwrap_or_default();
   let unfinished = |item: &&Value| !finished(item);
+  let reached: Vec<&Value> = items.iter().filter(|item| service.reaches(item)).collect();
 
-  items
+  reached
     .iter()
+    .copied()
     .find(unfinished)
-    .or_else(|| items.first())
+    .or_else(|| reached.first().copied())
     .cloned()
     .ok_or_else(|| Refused::unanswered(format!("there is no item {said:?} in the queue")))
+}
+
+// The room an item was asked in, by agency's rule (its `queue::orderer::room_of`): its `roomId`, else the room its
+// `scope` names.
+fn room_of(item: &Value) -> Option<i64> {
+  item["roomId"]
+    .as_i64()
+    .or_else(|| item["scope"].as_str().and_then(|scope| scope.trim().parse().ok()))
+    .or_else(|| item["scope"].as_i64())
+    .filter(|room| *room != 0)
 }
 
 /// Whether an item stands in one of the final states, `done`, `dropped` or `merged`.

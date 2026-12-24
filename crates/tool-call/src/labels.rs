@@ -54,9 +54,18 @@ impl Named {
 
         Ok(vec![item.get("id").and_then(Value::as_i64).unwrap_or(0)])
       }
-      Self::Several(ids) => Ok(ids.clone()),
+      Self::Several(ids) => {
+        if service.room.is_some() {
+          for id in ids {
+            item_named(service, &id.to_string()).await?;
+          }
+        }
+
+        Ok(ids.clone())
+      }
       Self::Waiting(label) => {
         let mut ids: Vec<i64> = Vec::new();
+        let mut after = None;
 
         // Every page is read, so a label carried by more items than one call changes is said, never left silent.
         loop {
@@ -66,24 +75,19 @@ impl Named {
             ("limit", MOST.to_string()),
           ];
 
-          if let Some(last) = ids.last() {
-            query.push(("after", last.to_string()));
+          if let Some(last) = after {
+            query.push(("after", i64::to_string(&last)));
           }
 
           let page = get(service, "/items", &query).await?;
-          let read: Vec<i64> = page
-            .get("items")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(|item| item.get("id").and_then(Value::as_i64))
-            .collect();
+          let read = page.get("items").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+          let id_of = |item: &Value| item.get("id").and_then(Value::as_i64);
           let more = page.get("more").and_then(Value::as_bool).unwrap_or(false);
-          let ended = read.is_empty();
 
-          ids.extend(read);
+          after = read.iter().filter_map(id_of).next_back();
+          ids.extend(read.iter().filter(|item| service.reaches(item)).filter_map(id_of));
 
-          if !more || ended {
+          if !more || after.is_none() {
             break;
           }
         }

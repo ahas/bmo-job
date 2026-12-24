@@ -21,6 +21,28 @@ pub async fn agent_account(receiver: &Service, agent: &str) -> Result<i64, Refus
     .ok_or_else(|| Refused::unanswered(format!("the receiver named no account the agent {agent} acts as")))
 }
 
+// The receiver's refusals naming an agent that is no supervisor of an account, so held to no room.
+const HELD_TO_NONE: [&str; 3] = ["unknown-supervisor", "units-supervisor", "no-owner-account"];
+
+/// The one room the session's agent is held to, as the receiver names it in `room` beside the account the agent
+/// acts as; none for an agent held to none. Refused where the receiver does not say.
+pub async fn held_room(session: &Session) -> Result<Option<i64>, Refused> {
+  let Some(agent) = turn_agent(session) else { return Ok(None) };
+  let receiver = receiver_service(session).map_err(Refused::unanswered)?;
+
+  match get(&receiver, "/acting-account", &[("supervisor", agent)]).await {
+    Ok(said) => match &said["room"] {
+      Value::Null => Ok(None),
+      room => room
+        .as_i64()
+        .map(Some)
+        .ok_or_else(|| Refused::unanswered(format!("the receiver named {room} as a room, which is none"))),
+    },
+    Err(why) if HELD_TO_NONE.iter().any(|code| why.is(code)) => Ok(None),
+    Err(why) => Err(why),
+  }
+}
+
 /// The account a session's run acts as, and why the receiver did not name it, where it was asked and refused or
 /// did not answer.
 #[derive(Clone, Debug, Default)]

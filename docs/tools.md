@@ -25,6 +25,11 @@
   finished, not set aside, not merged away. `all` reads every state, `pending` the drafts that await a
   person's approval, `held` what is set aside, `merged` what was merged away, and `chat` one room, by the
   item's scope.
+- **An agent held to one room works that room's items alone.** A `bmo` entry reads the room from the receiver's
+  `GET /acting-account` of the call's agent (`room`, a number, absent or null for an agent held to none): a list
+  answers the room's items only, and an entry naming an item of another room or of none, a merge into one among
+  them, is refused. An item's room is its `roomId`, else the room its `scope` names. The entry is refused where
+  the receiver does not say, a name it holds no supervisor account for being held to none.
 - **`worker/todo_show`** and **`bmo/todo_show`** read one item: its number, or the title of one that is
   not finished. By default it answers as a person reads it, a few lines of text; with `json` it answers the same
   reading as the JSON object of lines `{"lines": [...]}` — the same entries, within the same budget and folded the

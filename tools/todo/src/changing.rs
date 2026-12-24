@@ -220,6 +220,14 @@ async fn change_one(
     .map_err(tool_call::Refused::unanswered)?;
 
   let item = tool_call::item_named(service, &one).await?;
+
+  // A merge writes onto the item merged into as well, so that one has to be reached too.
+  if let Some(into) = change.merged_into
+    && service.room.is_some()
+  {
+    tool_call::item_named(service, &into.to_string()).await?;
+  }
+
   let mut lines = tool_call::item_changes::change(service, &item, change).await?;
 
   if let Some(merge) = merge {
