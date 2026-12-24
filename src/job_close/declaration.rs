@@ -99,6 +99,13 @@ pub(super) struct Declaration {
 pub(super) struct CheckTable {
   #[serde(default)]
   pub(super) base_libraries: Vec<String>,
+  #[serde(default)]
+  pub(super) shared_versions: Option<SharedVersions>,
+}
+
+#[derive(Deserialize)]
+pub(super) struct SharedVersions {
+  pub(super) repository: String,
 }
 
 #[derive(Deserialize)]

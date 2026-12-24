@@ -1,6 +1,6 @@
 //! A close of several checkouts (docs/cli.md, 「Several checkouts in one close」): every checkout read before
 //! anything is checked, one check over them all through the testbed's check over several checkouts, the pushes
-//! ordered by base libraries, and each repository's pair written as its push lands.
+//! ordered by base libraries and shared versions, and each repository's pair written as its push lands.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -34,6 +34,13 @@ struct Repo {
 }
 
 fn repo(name: &str, deploys: bool, base_libraries: &[&str]) -> Repo {
+  let libraries: Vec<String> = base_libraries.iter().map(|library| format!("\"{library}\"")).collect();
+
+  repo_declaring(name, deploys, &format!("[check]\nbase_libraries = [{}]\n", libraries.join(", ")))
+}
+
+// The same checkout, its declaration closing with the `check` tables given.
+fn repo_declaring(name: &str, deploys: bool, check: &str) -> Repo {
   let repo = tempfile::tempdir().expect("a repository");
   let deploy_root = tempfile::tempdir().expect("a deploy root");
 
@@ -45,14 +52,10 @@ fn repo(name: &str, deploys: bool, base_libraries: &[&str]) -> Repo {
   } else {
     "\n[deploy]\nlink = \"deploy\"\n".to_owned()
   };
-  let libraries: Vec<String> = base_libraries.iter().map(|library| format!("\"{library}\"")).collect();
 
   fs::write(
     repo.path().join("testbed.toml"),
-    format!(
-      "testbed = 0\nname = \"{name}\"\n{deploy}\n[check]\nbase_libraries = [{}]\n",
-      libraries.join(", ")
-    ),
+    format!("testbed = 0\nname = \"{name}\"\n{deploy}\n{check}"),
   )
   .expect("the declaration");
   git(repo.path(), &["add", "testbed.toml"]);
@@ -347,6 +350,26 @@ fn every_checkout_passing_is_pushed_base_library_first_and_each_pair_written() {
         "the-base: on main: {library_head} stands on origin/main, and this repository deploys nothing"
       ),
     ]
+  );
+}
+
+#[test]
+fn the_holder_of_the_shared_versions_is_pushed_before_the_repository_that_names_it() {
+  let data = tempfile::tempdir().expect("a data root");
+  let consumer =
+    repo_declaring("the-consumer", true, "[check.shared_versions]\nrepository = \"the-holder\"\n");
+  let holder = repo("the-holder", false, &[]);
+  let (testbed, _calls) = set_testbed_at(data.path(), PASSES);
+  let (closed, told) = close_of(&[&consumer, &holder], data.path(), &BTreeMap::new(), &testbed);
+
+  closed.expect("closed");
+
+  assert_eq!(
+    told.last(),
+    Some(&vec![
+      standing("the-holder", Standing::Off),
+      standing("the-consumer", Standing::WaitingBatch(consumer.head.clone())),
+    ])
   );
 }
 

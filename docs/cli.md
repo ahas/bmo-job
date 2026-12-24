@@ -232,7 +232,7 @@ flowchart TD
   C --> L[Every close line taken at once, each remote fetched]
   L -- a main moved --> M[Every close line let go]
   M --> R
-  L --> D[Pushed one by one, base libraries first]
+  L --> D[Pushed one by one, base libraries and shared versions first]
   D -- a push refused --> Z[Stops there, the pushed ones stay]
   D --> E[Each repository's entry written after its push]
   Z --> G[Every close line let go]
@@ -278,9 +278,10 @@ flowchart TD
   falling silent says, for each checkout, whether it stands as the close found it. A refusal of any kind once the
   first check has started moves every entry the close wrote `testing` back to the permission it came from, the
   whole set named in the order the change goes live.
-- **The pushes follow the base libraries.** A checkout whose repository another checkout's `testbed.toml` lists in
-  `[check] base_libraries` is pushed before that checkout; the rest go in the order given. Declarations naming one
-  another in a ring are refused before anything is checked.
+- **The pushes follow the base libraries and the shared versions.** A checkout whose repository another checkout's
+  `testbed.toml` lists in `[check] base_libraries` or names as `[check.shared_versions] repository` is pushed
+  before that checkout; the rest go in the order given. Declarations naming one another in a ring are refused
+  before anything is checked.
 - **Each repository's entry is written once its push lands:** `waiting-batch` with its commit, or taken off where
   its repository has no deploy tree, so in a close of a repository that deploys and one that does not only the
   first waits. Every such writing names the whole set, each repository at where it then stands and all in the

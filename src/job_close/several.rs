@@ -1,4 +1,4 @@
-//! One close of several checkouts: one check for them all, and their pushes in the order of their base libraries.
+//! One close of several checkouts: one check for them all, and their pushes in the order their declarations ask.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -49,7 +49,7 @@ pub struct Checkouts<'a> {
 /// first and every refusal said at once, what the item waits on in a repository none of these checkouts is of said
 /// as left unclosed, those with commits to push rebased and one check run over those that owe one outside their
 /// close lines, then, the lines held together and every main still where it was checked, each pushed in the order
-/// their base libraries ask, after which the consumers' locks are brought up for those pushed. `tell` is handed
+/// their declarations ask, after which the consumers' locks are brought up for those pushed. `tell` is handed
 /// each repository's standing as it moves, several at once where they move together. What comes back is what the
 /// close says of every checkout, each line opening with its repository, and what the locks' update said.
 pub fn close_checkouts(
@@ -256,16 +256,15 @@ fn left_unclosed(waiting: &BTreeMap<String, String>, covered: &[String]) -> Opti
 }
 
 // The order the checkouts that owe a check are pushed in, as indexes into `owes`: a checkout whose repository
-// another's declaration lists among its base libraries before that one, the rest in the order given. Declarations
-// naming one another in a ring are refused.
+// another's declaration names as a base library or as its shared versions' holder before that one, the rest in the
+// order given. Declarations naming one another in a ring are refused.
 fn push_order(owes: &[(String, Prepared)]) -> Result<Vec<usize>, String> {
-  let libraries: Vec<Vec<String>> =
-    owes.iter().map(|(_, prepared)| base_libraries(&prepared.root)).collect();
+  let ahead: Vec<Vec<String>> = owes.iter().map(|(_, prepared)| pushed_ahead(&prepared.root)).collect();
   let ready = |at: usize, placed: &[usize]| {
     owes
       .iter()
       .enumerate()
-      .filter(|(other, (repository, _))| *other != at && libraries[at].contains(repository))
+      .filter(|(other, (repository, _))| *other != at && ahead[at].contains(repository))
       .all(|(other, _)| placed.contains(&other))
   };
   let mut order: Vec<usize> = Vec::with_capacity(owes.len());
@@ -278,7 +277,7 @@ fn push_order(owes: &[(String, Prepared)]) -> Result<Vec<usize>, String> {
           (0..owes.len()).filter(|at| !order.contains(at)).map(|at| owes[at].0.as_str()).collect();
 
         return Err(format!(
-          "{} list one another in [check] base_libraries, so no one of them can be pushed first; mend their testbed.toml and close again",
+          "{} name one another in [check] base_libraries or [check.shared_versions] repository, so no one of them can be pushed first; mend their testbed.toml and close again",
           ring.join(", ")
         ));
       }
@@ -288,13 +287,15 @@ fn push_order(owes: &[(String, Prepared)]) -> Result<Vec<usize>, String> {
   Ok(order)
 }
 
-// The repositories the checkout's declaration lists in `[check] base_libraries`; none where it lists none or
-// does not read.
-fn base_libraries(root: &Path) -> Vec<String> {
-  declaration(root)
-    .and_then(|declaration| declaration.check)
-    .map(|check| check.base_libraries)
-    .unwrap_or_default()
+// The repositories the checkout's declaration names in `[check] base_libraries` and
+// `[check.shared_versions] repository`; none where it names none or does not read.
+fn pushed_ahead(root: &Path) -> Vec<String> {
+  let Some(check) = declaration(root).and_then(|declaration| declaration.check) else {
+    return Vec::new();
+  };
+  let holder = check.shared_versions.map(|shared| shared.repository);
+
+  check.base_libraries.into_iter().chain(holder).collect()
 }
 
 /// The line bmo-testbed's check over several checkouts opens each failed repository's line with.
