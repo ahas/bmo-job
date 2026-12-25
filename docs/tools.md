@@ -5,7 +5,7 @@
 - **The service provides three tools to the tool host,** each a folder under `tools/` with its `tool.toml`,
   the executable it runs and the schemas its entries name: `todo`, the queue's readings, its filing, the words
   added to a row, its labels and its approval, and the changes of items, queues, holds and leases; `state`, the chat agent's readings of what runs, a room's job runs
-  and a room's archived messages; and `launch`, a research sent out and an item's work moved
+  and a room's archived messages; and `launch`, an item's work moved
   to another agent or model.
 - **Each is declared in the tool host's manifest format,** protocol 1, and placed and registered by this
   repository's deployment (docs/deploy.md). The host reads every manifest alike and knows no entry by name.
@@ -178,16 +178,9 @@
   its holder and reason. A held item is opened again, a note on the item says what moved, by whom and why, and the
   answer says where the item stands. It launches nothing: an open item waits for its next launch, the
   supervisor's, and a draft for its approval first.
-- **`search`** asks the `research/run` entry the session holds, on the call's own socket back into the host,
-  with the question it asks, the language its document and narration come in, and the room the result is told
-  to. The language is `ko` or `en` where the caller names one, else the question's script: Korean where it holds
-  Hangul, English otherwise. A page named by `import` is asked for whole. The research's result comes back to
-  the room when it ends; the call answers at once with the run's id and state.
 
 ## What is not here
 
 - **The word-chain game and the waits are other units' tools.** The word-chain service places
   `bmo/word_chain_start` and `bmo/word_chain_stop`, and the receiver places `bmo/wait`, so this repository
   declares none of them.
-- **A web research is the research unit's,** reached through the entry above; a page fetched directly
-  is the explorer's `web/web_fetch`. This tool launches the research and does not fetch a page itself.

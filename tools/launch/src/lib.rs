@@ -1,19 +1,14 @@
-//! The chat agent's launching entries for the tool host (the chat agent's `bmo` namespace): a research sent out,
-//! whose result comes back to the room, asked of the `research/run` entry the session holds, on the call's own
-//! socket back into the host; and an item's work moved to another agent, model or role on the owner's word
-//! (`tool_call::reassign`).
+//! The chat agent's launching entry for the tool host (the chat agent's `bmo` namespace): an item's work moved to
+//! another agent, model or role on the owner's word (`tool_call::reassign`).
 
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use tool_call::reassign::{Move, Reach, reassign};
-use tool_call::{
-  Answer, Handed, agency_service, call_back, entry_name, job_service, result_failed, result_structured,
-  result_text, turn_agent, turn_room,
-};
+use tool_call::{Answer, Handed, agency_service, entry_name, job_service};
 
 /// The entries this executable answers, as its manifest declares them.
-pub const ENTRIES: [&str; 2] = ["search", "job_reassign"];
+pub const ENTRIES: [&str; 1] = ["job_reassign"];
 
 /// An item's work moved.
 #[derive(Debug, Deserialize)]
@@ -61,128 +56,13 @@ impl ReassignArgs {
   }
 }
 
-/// A research sent out.
-#[derive(Debug, Default, Deserialize)]
-pub struct SearchArgs {
-  #[serde(default)]
-  pub query: Option<String>,
-  #[serde(default)]
-  pub import: Option<String>,
-  #[serde(default)]
-  pub demand: Option<String>,
-  #[serde(default)]
-  pub period: Option<String>,
-  #[serde(default)]
-  pub region: Option<String>,
-  #[serde(default)]
-  pub shape: Option<String>,
-  #[serde(default)]
-  pub language: Option<String>,
-  #[serde(default)]
-  pub exclude: Option<String>,
-  #[serde(default)]
-  pub chat: Option<i64>,
-}
-
-/// The question a search asks: its words, or the page an import brings in.
-pub fn question_of(args: &SearchArgs) -> Result<String, String> {
-  match (args.query.as_deref().map(str::trim), args.import.as_deref().map(str::trim)) {
-    (Some(query), _) if !query.is_empty() => Ok(query.to_owned()),
-    (_, Some(import)) if !import.is_empty() => Ok(format!("Bring the page at {import} in whole.")),
-    _ => Err("nothing was asked: give query, the question, or import, the address to bring in".to_owned()),
-  }
-}
-
-/// The options a search hands the research, from the shape, span, region and sources it names.
-pub fn options_of(args: &SearchArgs) -> Option<String> {
-  let parts: Vec<String> = [
-    ("shape", args.shape.as_deref()),
-    ("period", args.period.as_deref()),
-    ("region", args.region.as_deref()),
-    ("exclude", args.exclude.as_deref()),
-    ("demand", args.demand.as_deref()),
-  ]
-  .into_iter()
-  .filter_map(|(name, value)| {
-    value
-      .map(str::trim)
-      .filter(|value| !value.is_empty())
-      .map(|value| format!("{name}: {value}"))
-  })
-  .collect();
-
-  if parts.is_empty() { None } else { Some(parts.join("; ")) }
-}
-
-/// The language a search's document and narration come in: the one it names, else the question's script.
-pub fn language_of(args: &SearchArgs, query: &str) -> &'static str {
-  match args.language.as_deref().map(str::trim) {
-    Some("ko") => "ko",
-    Some("en") => "en",
-    _ if has_hangul(query) => "ko",
-    _ => "en",
-  }
-}
-
-fn has_hangul(text: &str) -> bool {
-  text.chars().any(|c| matches!(u32::from(c), 0xAC00..=0xD7A3 | 0x1100..=0x11FF))
-}
-
-/// The `research/run` call a search makes: the question, its language, the room, and the asker and options where it
-/// names them.
-pub fn ask_of(args: &SearchArgs, query: String, room: i64, asker: Option<String>) -> Value {
-  let language = language_of(args, &query);
-  let mut ask = json!({ "query": query, "language": language, "roomId": room });
-  if let Some(asker) = asker {
-    ask["asker"] = json!(asker);
-  }
-  if let Some(options) = options_of(args) {
-    ask["options"] = json!(options);
-  }
-  ask
-}
-
-/// The entries: a research sent out.
+/// The entry: an item's work moved.
 pub async fn answer(handed: &Handed) -> Answer {
-  let name = entry_name(&handed.entry);
-  if !ENTRIES.contains(&name) {
+  if entry_name(&handed.entry) != "job_reassign" {
     return Answer::refusal(format!("this executable holds no entry {}", handed.entry));
   }
 
-  match name {
-    "search" => search(handed).await,
-    "job_reassign" => job_reassign(handed).await,
-    other => Answer::refusal(format!("this executable holds no entry {other}")),
-  }
-}
-
-async fn search(handed: &Handed) -> Answer {
-  let args: SearchArgs = match serde_json::from_value(handed.arguments.clone()) {
-    Ok(args) => args,
-    Err(why) => return Answer::refusal(format!("search: {why}")),
-  };
-  let query = match question_of(&args) {
-    Ok(query) => query,
-    Err(why) => return Answer::refusal(why),
-  };
-  let Some(room) = args.chat.or_else(|| turn_room(&handed.session)) else {
-    return Answer::refusal(
-      "this call names no room for the result: give chat, the room's id, or make it in a turn that answers one",
-    );
-  };
-  let Some(socket) = handed.callback.as_deref() else {
-    return Answer::refusal("this call was handed no call-back socket, so the research cannot be asked");
-  };
-  let ask = ask_of(&args, query, room, turn_agent(&handed.session));
-
-  match call_back(socket, "research/run", ask).await {
-    Ok(result) if result_failed(&result) => Answer::refusal(result_text(&result)),
-    Ok(result) => match result_structured(&result) {
-      Some(value) => Answer::structured(value),
-      None => Answer::text(result_text(&result)),
-    },
-    Err(why) => Answer::refusal(why),
-  }
+  job_reassign(handed).await
 }
 
 // The move made for the session record's holder, the supervisor the host issued the session for.

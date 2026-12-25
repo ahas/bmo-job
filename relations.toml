@@ -104,48 +104,6 @@ why = "The receiver lists the open items."
 
 # The units that file into the service or ask through it.
 
-[[relation]]
-subject = "service:review"
-relation = "editor"
-object = "job/item:*"
-why = "The review files an item into a queue for each pull request it examines and writes its reviews."
-
-[[relation]]
-subject = "service:review"
-relation = "editor"
-object = "job/service:root"
-why = "The review reads what the service as a whole holds, as its caller does today."
-
-[[relation]]
-subject = "service:research"
-relation = "editor"
-object = "job/item:*"
-why = "The research files its repair items into the todo queue."
-
-[[relation]]
-subject = "service:work"
-relation = "editor"
-object = "job/item:*"
-why = "The work service files an item, changes it and adds its notes."
-
-[[relation]]
-subject = "service:work"
-relation = "editor"
-object = "job/service:root"
-why = "The work service subscribes to the service's events."
-
-[[relation]]
-subject = "service:node"
-relation = "editor"
-object = "job/item:*"
-why = "A node's hosted tool puts a question to the owner for an approval and reads its answer."
-
-[[relation]]
-subject = "service:node"
-relation = "editor"
-object = "job/service:root"
-why = "The question a node's tool asks names no item, so it and its replies are judged on the service."
-
 # no relation: a person's own raise makes the person the item's owner, and every item and queue the service keeps
 # stands as an object of its own as it is made; the service writes `(user:<account>, owner, job/item:<id>)` itself, under
 # its key, which the account service allows for objects of `job/` alone.
@@ -165,16 +123,22 @@ why = "The question a node's tool asks names no item, so it and its replies are 
 # no relation: no call asks as `system:root` for `job/service:root`: a unit's calls on it stand on the `service:` lines
 #   above, and a platform administrator holds it by the store's own rules.
 
-# --- #4922
+# What a service that attaches may ask for (bmo-app-sdk's docs/attach.md, 「Rights a service asks」).
 
 [[relation]]
-subject = "service:project"
+subject = "service:?"
 relation = "editor"
 object = "job/item:*"
-why = "The project unit files the items of its projects, changes and drops them, writes their notes and reads the items and questions standing on them."
+why = "A service that asks for it files, changes and closes items and writes their notes."
 
 [[relation]]
-subject = "service:project"
+subject = "service:?"
 relation = "editor"
 object = "job/queue:*"
-why = "The project unit holds and releases the queue of each of its projects."
+why = "A service that asks for it reads, orders, holds and releases queues."
+
+[[relation]]
+subject = "service:?"
+relation = "editor"
+object = "job/service:root"
+why = "A service that asks for it reads and follows what the service holds as a whole, and asks questions of no item."

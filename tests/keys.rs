@@ -41,8 +41,17 @@ async fn keyed() -> Service {
   ] {
     service.accounts.know_key(key, namespace);
   }
-  for line in declared::designed().expect("the relations read") {
+  let designed = declared::designed().expect("the relations read");
+  for line in &designed {
     service.accounts.give(&line.subject, &line.relation, &line.object);
+  }
+  // The project unit is attached: the core gives it what it states itself, among the open lines.
+  for object in ["job/item:*", "job/queue:*"] {
+    let open = |line: &bmo_app_service::Designed| {
+      line.subject == "service:?" && line.relation == "editor" && line.object == object
+    };
+    assert!(designed.iter().any(open), "{object} is open to an attached service");
+    service.accounts.give("service:project", "editor", object);
   }
   service
 }

@@ -45,7 +45,7 @@ fn every_subject_is_one_a_declaration_takes() {
       .split_once('/')
       .is_some_and(|(namespace, kept)| !namespace.is_empty() && kept.contains(':'));
     assert!(
-      service || object || matches!(subject, "public:anyone" | "user:*" | "system:root"),
+      service || object || matches!(subject, "service:?" | "public:anyone" | "user:*" | "system:root"),
       "{line:?} names a subject a declaration never takes"
     );
   }
@@ -57,5 +57,22 @@ fn a_whole_kind_takes_only_the_relations_a_kind_takes() {
     if line.object.ends_with(":*") {
       assert!(KIND_WIDE.contains(&line.relation.as_str()), "{line:?}");
     }
+  }
+}
+
+// One line missing stops every attached service that asks for it at once.
+#[test]
+fn every_right_an_attached_service_may_ask_for_is_open() {
+  let lines = declared::designed().expect("the relations read");
+
+  for (relation, object) in
+    [("editor", "job/item:*"), ("editor", "job/queue:*"), ("editor", "job/service:root")]
+  {
+    assert!(
+      lines
+        .iter()
+        .any(|line| line.subject == "service:?" && line.relation == relation && line.object == object),
+      "{relation} {object} is not open"
+    );
   }
 }
