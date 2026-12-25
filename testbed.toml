@@ -14,7 +14,7 @@ quick = ["layout", "dependencies", "cargo-profile", "shared-versions", "personal
 language_ledger = "docs/language-ledger.json"
 # The one address docs/PERSONAL-DATA.md allows.
 personal_data_allowed = ["dev@ahas.io"]
-base_libraries = ["bmo-app-transport", "bmo-chat", "bmo-chat-client", "bmo-app-service", "bmo-ui"]
+base_libraries = ["bmo-app-call", "bmo-app-openapi", "bmo-app-testing", "bmo-app-transport", "bmo-text", "bmo-chat", "bmo-chat-client", "bmo-app-service", "bmo-ui"]
 
 # The repository whose root holds the shared versions the manifests and the lock hold to.
 [check.shared_versions]

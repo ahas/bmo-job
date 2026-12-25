@@ -126,13 +126,6 @@ pub fn access() -> Access {
 /// Where every test's clock starts.
 pub const START: i64 = 1_700_000_000_000;
 
-/// Directories no check reads: build output, git's own and installed packages.
-const SKIPPED: [&str; 3] = ["target", ".git", "node_modules"];
-
-pub fn is_skipped(name: &str) -> bool {
-  SKIPPED.contains(&name)
-}
-
 /// Delivery that retries at once and moves to failing after three failures, so no test waits on its backoff; a
 /// failing subscription rests an hour, so only a test that sets its pace sees it tried again.
 pub fn quick_delivery() -> DeliveryPolicy {

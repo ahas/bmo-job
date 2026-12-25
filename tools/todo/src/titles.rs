@@ -2,6 +2,7 @@
 //! worker's in the worker's language, each read out of the translations the gate keeps by the title's digest.
 //! The reading never asks the gate's translator, and waits for the gate no longer than its bound.
 
+use bmo_text::english::foreign;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
@@ -109,29 +110,4 @@ impl Titles for Kept {
 /// hex.
 pub fn digest(text: &str) -> String {
   format!("{:x}", Sha256::digest(text.as_bytes()))
-}
-
-/// Whether a text holds a letter outside the Latin script, and so has a translation to show: the gate keeps none
-/// for a text it leaves as written.
-pub fn foreign(text: &str) -> bool {
-  text.chars().any(|letter| letter.is_alphabetic() && !latin(letter))
-}
-
-// Whether a letter is one of the Latin script's: the basic letters, the Latin-1 and extended blocks, the phonetic
-// and modifier letters written beside them, and the Latin ligatures.
-fn latin(letter: char) -> bool {
-  matches!(
-    letter,
-    'a'..='z'
-      | 'A'..='Z'
-      | '\u{AA}'
-      | '\u{B5}'
-      | '\u{BA}'
-      | '\u{C0}'..='\u{2FF}'
-      | '\u{1D00}'..='\u{1DBF}'
-      | '\u{1E00}'..='\u{1EFF}'
-      | '\u{2C60}'..='\u{2C7F}'
-      | '\u{A720}'..='\u{A7FF}'
-      | '\u{FB00}'..='\u{FB06}'
-  )
 }

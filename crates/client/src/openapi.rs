@@ -2,7 +2,7 @@
 //! adds its tools and its entry to it, so the committed `docs/openapi.json` is made by the plugin's
 //! `openapi_json` (docs/api.md).
 
-use schemars::Schema;
+use bmo_app_openapi::narrowed_query;
 use schemars::generate::{SchemaGenerator, SchemaSettings};
 use serde_json::{Map, Value, json};
 
@@ -142,7 +142,7 @@ fn operation(route: &Route, generator: &mut SchemaGenerator) -> Value {
     }));
   }
   if let Some(query) = route.query {
-    parameters.extend(query_parameters(query(generator)));
+    parameters.extend(narrowed_query(query(generator)));
   }
 
   let mut responses = Map::new();
@@ -188,43 +188,5 @@ pub(crate) fn path_parameters(path: &str) -> Vec<String> {
     .split('/')
     .filter_map(|segment| segment.strip_prefix('{').and_then(|rest| rest.strip_suffix('}')))
     .map(str::to_owned)
-    .collect()
-}
-
-/// A query object's properties as query parameters, each taking its property's description, and a nullable
-/// type written as the type alone, since a query has no null.
-fn query_parameters(query: Schema) -> Vec<Value> {
-  let query = query.to_value();
-  let required: Vec<&str> = query
-    .get("required")
-    .and_then(Value::as_array)
-    .into_iter()
-    .flatten()
-    .filter_map(Value::as_str)
-    .collect();
-  let Some(properties) = query.get("properties").and_then(Value::as_object) else {
-    return Vec::new();
-  };
-  properties
-    .iter()
-    .map(|(name, schema)| {
-      let mut schema = schema.as_object().cloned().unwrap_or_default();
-      let description = schema.remove("description");
-      if let Some(Value::Array(types)) = schema.get("type") {
-        let types: Vec<Value> =
-          types.iter().filter(|kind| kind.as_str() != Some("null")).cloned().collect();
-        let single = if types.len() == 1 { types[0].clone() } else { Value::Array(types) };
-        schema.insert("type".into(), single);
-      }
-      let mut parameter = Map::new();
-      parameter.insert("name".into(), json!(name));
-      parameter.insert("in".into(), json!("query"));
-      parameter.insert("required".into(), json!(required.contains(&name.as_str())));
-      if let Some(description) = description {
-        parameter.insert("description".into(), description);
-      }
-      parameter.insert("schema".into(), Value::Object(schema));
-      Value::Object(parameter)
-    })
     .collect()
 }

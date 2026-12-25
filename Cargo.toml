@@ -15,6 +15,14 @@ publish = false
 axum = { version = "0.8.9", features = ["macros", "multipart", "ws"] }
 # The road between units of one machine: the socket beside a port.
 bmo-app-transport = { path = "../../base/app-sdk/crates/transport" }
+# The parts of the API document and of a tool's schema.
+bmo-app-openapi = { path = "../../base/app-sdk/crates/openapi" }
+# The one line asked of a call's socket.
+bmo-app-call = { path = "../../base/app-sdk/crates/call" }
+# The deployment's mode step the tests run.
+bmo-app-testing = { path = "../../base/app-sdk/crates/testing" }
+# The English test a title is shown by.
+bmo-text = { path = "../../base/text" }
 # The application SDK's service skeleton, a base library: the refusal every answer refuses in.
 bmo-app-service = { path = "../../base/app-sdk/crates/service" }
 bmo-job-client = { path = "crates/client" }
@@ -84,6 +92,7 @@ url.workspace = true
 # The request tests run the server on loopback over a scratch database, and stand a webhook receiver of their
 # own beside it; the plugin's tests drive the `bmo-job mcp` command over its pipes against that same server.
 axum.workspace = true
+bmo-app-testing.workspace = true
 jsonschema = { version = "0.58.6", default-features = false }
 libc.workspace = true
 regex.workspace = true

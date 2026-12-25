@@ -171,40 +171,6 @@ impl Server {
   }
 }
 
-fn collect_references(value: &Value, found: &mut Vec<String>) {
-  match value {
-    Value::Object(object) => {
-      if let Some(Value::String(reference)) = object.get("$ref") {
-        found.push(reference.clone());
-      }
-      object.values().for_each(|value| collect_references(value, found));
-    }
-    Value::Array(values) => values.iter().for_each(|value| collect_references(value, found)),
-    _ => {}
-  }
-}
-
-/// The names under `$defs` are exactly those a `$ref` outside `$defs` reaches, directly or through other definitions.
-fn assert_definitions_used(tool: &Value, side: &str, schema: &Value) {
-  let definitions = schema["$defs"].as_object().cloned().unwrap_or_default();
-  let mut outside = schema.clone();
-  outside.as_object_mut().expect("an object").remove("$defs");
-  let mut pending = Vec::new();
-  collect_references(&outside, &mut pending);
-  let mut reached = std::collections::BTreeSet::new();
-  while let Some(reference) = pending.pop() {
-    let name = reference
-      .strip_prefix("#/$defs/")
-      .unwrap_or_else(|| panic!("{tool} {side}: {reference} stays within $defs"));
-    assert!(definitions.contains_key(name), "{tool} {side}: {reference} has no definition");
-    if reached.insert(name.to_owned()) {
-      collect_references(&definitions[name], &mut pending);
-    }
-  }
-  let defined: std::collections::BTreeSet<String> = definitions.keys().cloned().collect();
-  assert_eq!(defined, reached, "{tool} {side}: definitions defined and definitions reached differ");
-}
-
 #[tokio::test]
 async fn the_server_lists_exactly_the_drafts_tools() {
   let service = Service::start().await;
@@ -223,9 +189,6 @@ async fn the_server_lists_exactly_the_drafts_tools() {
   for tool in tools {
     assert_eq!(tool["inputSchema"]["type"], "object", "{} takes an object", tool["name"]);
     assert_eq!(tool["outputSchema"]["type"], "object", "{} answers an object", tool["name"]);
-    for side in ["inputSchema", "outputSchema"] {
-      assert_definitions_used(&tool["name"], side, &tool[side]);
-    }
   }
   let templates = server.ask("resources/templates/list", json!({})).await;
   let uris: Vec<&str> = templates["resourceTemplates"]

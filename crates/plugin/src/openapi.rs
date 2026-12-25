@@ -1,21 +1,9 @@
 //! The service's OpenAPI document whole: the client's routes and types, with the harness entry under
 //! `x-harness` and the tools under `x-tools`. `docs/openapi.json` is this document as it is committed.
 
-use schemars::generate::{SchemaGenerator, SchemaSettings};
 use serde_json::{Value, json};
 
 use crate::tools::tools;
-
-/// A generator whose definitions stand at `definitions_path`.
-pub(crate) fn generator(definitions_path: &str) -> SchemaGenerator {
-  SchemaSettings::draft2020_12()
-    .for_serialize()
-    .with(|settings| {
-      settings.definitions_path = definitions_path.to_owned().into();
-      settings.meta_schema = None;
-    })
-    .into_generator()
-}
 
 /// The document as JSON.
 pub fn openapi() -> Value {

@@ -6,14 +6,13 @@
 //! field this crate does not read is ignored rather than refused, so a newer host neither breaks a call nor has
 //! to change every tool.
 
+use bmo_app_call::ask_line;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::net::UnixStream;
 
 pub mod acting;
 pub mod credential;
@@ -712,31 +711,7 @@ pub fn finished(item: &Value) -> bool {
 
 /// One entry called on the call's own socket back into the host, answered as the host answers a call.
 pub async fn call_back(socket: &Path, entry: &str, arguments: Value) -> Result<Value, String> {
-  let at = socket.display();
-  let stream = UnixStream::connect(socket)
-    .await
-    .map_err(|why| format!("{at} could not be reached: {why}"))?;
-  let (reading, mut writing) = stream.into_split();
-  let mut line = serde_json::to_string(&json!({ "kind": "call", "entry": entry, "arguments": arguments }))
-    .map_err(|why| format!("what was asked could not be written: {why}"))?;
-
-  line.push('\n');
-  writing
-    .write_all(line.as_bytes())
-    .await
-    .map_err(|why| format!("{at} could not be asked: {why}"))?;
-
-  let mut answer = String::new();
-  BufReader::new(reading)
-    .read_line(&mut answer)
-    .await
-    .map_err(|why| format!("{at} could not be read: {why}"))?;
-
-  if answer.trim().is_empty() {
-    return Err(format!("{at} answered nothing"));
-  }
-
-  serde_json::from_str(&answer).map_err(|why| format!("the answer of {at} does not read: {why}"))
+  ask_line(socket, &json!({ "kind": "call", "entry": entry, "arguments": arguments })).await
 }
 
 /// The text a tool result carries, joined from its content pieces.

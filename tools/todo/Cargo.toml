@@ -17,6 +17,8 @@ path = "src/main.rs"
 test = false
 
 [dependencies]
+# The English test a title is shown by.
+bmo-text.workspace = true
 tool-call = { path = "../../crates/tool-call" }
 # The instant a conversation entry was said at, read as a date with its offset named.
 chrono.workspace = true

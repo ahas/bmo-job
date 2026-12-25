@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use bmo_app_openapi::generated;
 use rmcp::model::{
   CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, ExperimentalCapabilities,
   Implementation, InitializeResult, JsonObject, ListResourceTemplatesResult, ListToolsResult,
@@ -11,12 +12,10 @@ use rmcp::model::{
 };
 use rmcp::service::{NotificationContext, RequestContext};
 use rmcp::{ErrorData, RoleServer, ServerHandler};
-use schemars::Schema;
-use schemars::generate::SchemaGenerator;
-use serde_json::{Map, Value};
+use schemars::generate::Contract;
+use serde_json::Value;
 
 use crate::harness::Harness;
-use crate::openapi::generator;
 use crate::tools::{JobTool, ToolFailure, tools};
 
 /// What the server tells a harness of itself when it starts.
@@ -58,37 +57,11 @@ impl JobServer {
 }
 
 fn listed(tool: &JobTool) -> Tool {
-  let input = generated(|generator| tool.input(generator));
-  let output = generated(|generator| tool.output(generator));
+  let input = generated(Contract::Serialize, |generator| tool.input(generator));
+  let output = generated(Contract::Serialize, |generator| tool.output(generator));
   let mut listed = Tool::new(tool.name, tool.description, input);
   listed.output_schema = Some(Arc::new(output));
   listed
-}
-
-/// The schema `make` writes, standing on its own with only the definitions it refers to.
-fn generated(make: impl FnOnce(&mut SchemaGenerator) -> Schema) -> JsonObject {
-  let mut generator = generator("/$defs");
-  let schema = make(&mut generator);
-  let definitions = generator.take_definitions(true);
-  standing_alone(schema, &definitions)
-}
-
-/// A schema made to stand on its own: an object at its root, with every definition it refers to beside it.
-fn standing_alone(schema: Schema, definitions: &Map<String, Value>) -> JsonObject {
-  let mut object = match schema.to_value() {
-    Value::Object(object) if object.contains_key("$ref") => {
-      let mut wrapped = Map::new();
-      wrapped.insert("allOf".into(), Value::Array(vec![Value::Object(object)]));
-      wrapped.insert("type".into(), "object".into());
-      wrapped
-    }
-    Value::Object(object) => object,
-    _ => unreachable!("every tool's input and output is an object"),
-  };
-  if !definitions.is_empty() {
-    object.insert("$defs".into(), Value::Object(definitions.clone()));
-  }
-  object
 }
 
 /// A resource the notifications name, as its template's kind and key.
