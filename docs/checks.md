@@ -63,8 +63,7 @@ instead, the section says so.
 ## The layout
 
 - **Only Cargo manifests at the root.** A manifest of any other build tool at the root fails.
-- **No directory named after its parent,** at any depth, the root's own name included. Build output, installed
-  packages and the git directory are skipped.
+- **No directory named after its parent** is the testbed's `layout` check's to hold.
 
 ## Dependencies
 

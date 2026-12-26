@@ -46,8 +46,8 @@ These rules hold every change to this repository.
 
 ## Layout
 
-- Only Cargo manifests at the root, and no directory named after its parent; the layout check in
-  `tests/` holds both.
+- Only Cargo manifests at the root, which `tests/layout.rs` holds, and no directory named after its parent,
+  which the testbed's `layout` check holds.
 - Tests live in `tests/`: the root package's in the root `tests/`, a crate's in its own `tests/`.
 
 ## The stages of a change
