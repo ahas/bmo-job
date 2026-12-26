@@ -74,5 +74,5 @@ instead, the section says so.
   resolves outside the root fails. A dependency taken from the workspace is checked where the workspace's
   shared table names it.
 - **No other unit's crate.** A dependency named `bmo-` something fails unless it is one of the base libraries
-  `bmo-app-transport`, `bmo-chat`, `bmo-chat-client`, `bmo-app-service` and `bmo-ui`, or a crate of this repository reached by a
-  path inside it. The name read is the package's own where a dependency renames it.
+  `bmo-app-call`, `bmo-app-openapi`, `bmo-app-testing`, `bmo-app-transport`, `bmo-chat`, `bmo-chat-client`,
+  `bmo-app-service`, `bmo-text` and `bmo-ui`, or a crate of this repository reached by a path inside it. The name read is the package's own where a dependency renames it.
