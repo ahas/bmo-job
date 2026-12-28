@@ -223,15 +223,20 @@ asked for it and who is to take it, the caller's scope and labels, its approvals
   by nobody for their words. Whoever hands them to a worker renders them in the worker's language, and whoever
   shows them to a person shows them as they stand.
 - **Only a rewrite changes them, and it is one act.** `POST /items/{itemId}/rewrites` takes `actorName` and any of
-  `background`, `goal`, `found` and `conversation` (the pieces this instruction adds, each an entry, in the order
-  they were said):
+  `background`, `goal`, `found`, `conversation` (the pieces this instruction adds, each an entry, in the order
+  they were said) and `removing` (the entries it takes out):
   - a background, a goal or a found given stands as the item's, and may not be blank; one left out stands where
     it stood, and none is ever cleared.
-  - the pieces given stand behind the conversation that stood.
+  - each of `removing` is `{messageId, at?}` and takes out of the conversation that stood every entry with that
+    number, said at `at` where it is named. A number or an `at` no entry carries is answered 400 `bad-request`, and
+    so is a number without `at` that entries of different times carry, the answer naming each one's speaker and
+    `at`. An entry whose `messageId` is null cannot be named. A refused rewrite changes nothing.
+  - the pieces given stand behind what is left of the conversation.
   - where a background, a goal or a found stood and this rewrite writes other words, those words, as they stood,
-    become one row of the item's rewrites with `actorName` and the time. A rewrite that adds conversation pieces alone,
+    become one row of the item's rewrites with `actorName` and the time. A rewrite that changes the conversation alone,
     or writes the same words again, supersedes nothing and writes no row.
-  - a request naming none of `background`, `goal`, `found` and `conversation` is answered 400 `bad-request`.
+  - a request naming none of `background`, `goal`, `found`, `conversation` and `removing` is answered 400
+    `bad-request`.
   - a rewrite of a `done`, `dropped` or `merged` item is answered 409 `conflict`: an ended item says what it says.
 - **A rewrite stops nothing and says so.** Its answer carries `runningWork: run-to-end` where the item stood
   leased before it, as a change of the item does (While leased): the words reach the item, and the stage under
@@ -240,7 +245,8 @@ asked for it and who is to take it, the caller's scope and labels, its approvals
 - **The rewrites answer on their own route and nowhere else.** `GET /items/{itemId}/rewrites` answers them, oldest
   first, each `id`, `itemId`, `background`, `goal`, `found`, `actorName` and `at`. No read a job is launched from answers
   them: not the item, not its page, not `item.changed`, and not a `waitMs` read of any of them. They are the
-  record of how an item came to say what it says, for whoever reads it, and are never words told a worker.
+  record of how an item came to say what it says, for whoever reads it, and are never words told a worker. The
+  entries `removing` takes out are kept nowhere.
 - **No lease holds any of the three fixed.** `frozen` takes `title`, `brief`, `queueName`, `priority`, `position`,
   `assigneeName`, `requesterName` and `scope` and no other field (Leases), so a goal is rewritten freely while the
   item's work runs on it.
@@ -436,7 +442,7 @@ to an item past `draft` is recorded beside the others and moves nothing.
 | `GET /items/{itemId}` | One item, its three texts whole and its rewrites nowhere |
 | `PATCH /items` | Changes the labels of several items at once, `ids` (1 to 200 item numbers) and `labels`, a merge of label keys: a key given a value is set to it, a key given null is taken off, and every other key stands. Each item changes as `PATCH /items/{itemId}` changing its labels alone would, a leased one as "While leased" says, and one refused does not hold back the rest. Answers 200 with `changed`, the items as they now stand, and `refused`, each `itemId`, `code`, `error` and, where it has them, `whoMay` and `next`, as that item's own change would have been refused |
 | `PATCH /items/{itemId}` | Changes an item as a merge patch: `state` (`draft` withdraws its approval, above), `approval` (`at`, which is the time of the change where left out; the caller is the token's), `mergedInto`, `title`, `brief` (an old row's text, above), `queueName`, `priority`, `position`, `assigneeName`, `requesterName`, `scope`, `labels`, `reason` (with a move to `held`, above), `noticesOff` (above). A nullable field set to null is cleared. A change naming `background`, `goal` or `conversation` is answered 400 `bad-request`, `next` saying to rewrite the item (Its three texts, above). A label value new or changed off its key's list is answered 422 `label_value_unknown` (Label values). A leased item changes as "While leased" (above) says |
-| `POST /items/{itemId}/rewrites` | Rewrites the item's own words in one act (Its three texts, above): `actorName` required, `background`, `goal`, `found` and `conversation` (the pieces added) each optional, and at least one of those four required. The words it supersedes become one rewrite row, never answered again on the item. Answers 200 and the item as it now stands |
+| `POST /items/{itemId}/rewrites` | Rewrites the item's own words in one act (Its three texts, above): `actorName` required, `background`, `goal`, `found`, `conversation` (the pieces added) and `removing` (the entries taken out) each optional, and at least one of those five required. The words it supersedes become one rewrite row, never answered again on the item. Answers 200 and the item as it now stands |
 | `GET /items/{itemId}/rewrites` | The item's rewrites, oldest first: each `id`, `itemId`, `background`, `goal`, `found`, `actorName` and `at`. `waitMs` waits for one |
 
 A queue comes to stand with the first item raised or moved into it. A queue name is 1 to 64 letters, digits,

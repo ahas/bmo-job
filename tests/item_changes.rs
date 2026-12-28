@@ -6,8 +6,8 @@ use crate::support;
 use crate::support::{AT_ONCE, moved, raised};
 
 use bmo_job_client::{
-  ApprovalGiven, EventQuery, Item, ItemChange, ItemEvent, ItemQuery, ItemRewrite, ItemState, ItemsRelabel,
-  JobClient, LeaseAsk, NewItem, NewReport, ReportKind, RunningWork, WaitQuery,
+  ApprovalGiven, ConversationRemoval, EventQuery, Item, ItemChange, ItemEvent, ItemQuery, ItemRewrite,
+  ItemState, ItemsRelabel, JobClient, LeaseAsk, NewItem, NewReport, ReportKind, RunningWork, WaitQuery,
 };
 
 use support::{APPROVER, CALLER, CALLER_TOKEN, START, Service};
@@ -274,6 +274,7 @@ async fn a_rewrite_writes_the_new_words_and_keeps_the_old_as_one_row() {
         goal: Some("the goal the instruction rewrote".to_owned()),
         found: None,
         conversation: vec![support::piece(Some(2), "owner", Some(START + 20), "one more condition")],
+        removing: Vec::new(),
       },
     )
     .await
@@ -348,6 +349,102 @@ async fn a_rewrite_that_supersedes_nothing_writes_no_row() {
   assert_eq!(same.conversation.len(), 2, "the pieces stood behind the first");
   assert_eq!(same.goal.as_deref(), Some("the goal of the row"), "the goal says what it said");
   assert!(client.rewrites(item.id, &WaitQuery::default()).await.expect("read").items.is_empty());
+}
+
+fn removal(message_id: i64, at: Option<i64>) -> ConversationRemoval {
+  ConversationRemoval { message_id, at }
+}
+
+/// An item whose conversation holds message 1 once and message 2 twice, as two rooms number their own.
+fn mixed() -> NewItem {
+  NewItem {
+    conversation: vec![
+      support::piece(Some(1), "owner", Some(START), "asked at the start"),
+      support::piece(Some(2), "owner", Some(START + 10), "one more condition"),
+      support::piece(Some(2), "passer-by", Some(START + 20), "hello"),
+    ],
+    ..raised("build", "the row")
+  }
+}
+
+#[tokio::test]
+async fn a_rewrite_takes_out_the_entries_named_and_keeps_them_nowhere() {
+  let service = Service::start().await;
+  let client = service.client();
+  let item = client.create_item(&mixed()).await.expect("raised");
+  let taken = |removing| ItemRewrite {
+    actor_name: "chat-agent".to_owned(),
+    removing,
+    ..ItemRewrite::default()
+  };
+
+  let without_one = client
+    .rewrite_item(item.id, &taken(vec![removal(2, Some(START + 20))]))
+    .await
+    .expect("taken out");
+
+  assert_eq!(
+    without_one.conversation,
+    [
+      support::entry(Some(1), "owner", START, "asked at the start"),
+      support::entry(Some(2), "owner", START + 10, "one more condition"),
+    ]
+  );
+  assert_eq!(without_one.goal, item.goal);
+  assert!(client.rewrites(item.id, &WaitQuery::default()).await.expect("read").items.is_empty());
+
+  let replaced = client
+    .rewrite_item(
+      item.id,
+      &ItemRewrite {
+        conversation: vec![support::piece(Some(2), "owner", Some(START + 30), "said again")],
+        ..taken(vec![removal(2, None)])
+      },
+    )
+    .await
+    .expect("taken out and added");
+
+  assert_eq!(
+    replaced.conversation,
+    [
+      support::entry(Some(1), "owner", START, "asked at the start"),
+      support::entry(Some(2), "owner", START + 30, "said again"),
+    ]
+  );
+}
+
+#[tokio::test]
+async fn a_removal_that_names_no_one_entry_is_refused_and_changes_nothing() {
+  let service = Service::start().await;
+  let client = service.client();
+  let item = client.create_item(&mixed()).await.expect("raised");
+
+  for (named, says) in [
+    (removal(9, None), "no message 9".to_owned()),
+    (removal(1, Some(START + 10)), "no message 1".to_owned()),
+    (removal(2, None), format!("owner at {}, passer-by at {}", START + 10, START + 20)),
+  ] {
+    let refused = client
+      .rewrite_item(
+        item.id,
+        &ItemRewrite {
+          actor_name: "chat-agent".to_owned(),
+          goal: Some("words that must not land".to_owned()),
+          removing: vec![removal(1, None), named],
+          ..ItemRewrite::default()
+        },
+      )
+      .await
+      .expect_err("no one entry named");
+
+    assert_eq!((refused.status(), refused.code()), (Some(400), Some("bad-request")));
+    assert!(refused.to_string().contains(&says), "{refused}");
+  }
+
+  let stood = client.item(item.id).await.expect("read");
+
+  assert_eq!(stood.conversation, item.conversation);
+  assert_eq!(stood.goal, item.goal);
 }
 
 /// A rewrite of an item under way writes its words and stops nothing: the stage under way runs to its end.

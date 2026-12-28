@@ -1,9 +1,10 @@
 //! An item's own three texts and the one act that writes them (docs/api.md, Items, 「Its three texts」): the
-//! rewrite, which sets the background and goal, adds the conversation pieces an instruction brought, and keeps the
-//! words it superseded as one row no job is ever launched from.
+//! rewrite, which sets the background and goal, takes conversation entries out and adds the pieces an instruction
+//! brought, and keeps the background and goal it superseded as one row no job is ever launched from.
 
 use bmo_job_client::{
-  ConversationEntry, ConversationPiece, Item, ItemRewrite, ItemState, Page, Rewrite, RunningWork,
+  ConversationEntry, ConversationPiece, ConversationRemoval, Item, ItemRewrite, ItemState, Page, Rewrite,
+  RunningWork,
 };
 use sqlx::Row;
 use sqlx::sqlite::SqliteRow;
@@ -45,6 +46,50 @@ pub(crate) fn refuse_text_change(named: bool) -> Result<(), Refusal> {
        and not by a change of the item.",
     )
     .next("Rewrite the item through POST /items/{itemId}/rewrites."),
+  )
+}
+
+/// The conversation without the entries `removing` names, each resolved against the conversation as it stood.
+fn without(
+  stood: &[ConversationEntry],
+  removing: &[ConversationRemoval],
+) -> Result<Vec<ConversationEntry>, Refusal> {
+  let names = |removal: &ConversationRemoval, entry: &ConversationEntry| {
+    entry.message_id == Some(removal.message_id) && removal.at.is_none_or(|at| at == entry.at)
+  };
+
+  for removal in removing {
+    let named: Vec<_> = stood.iter().filter(|entry| names(removal, entry)).collect();
+    let Some(first) = named.first() else {
+      let at = removal.at.map(|at| format!(" said at {at}")).unwrap_or_default();
+
+      return Err(Refusal::bad_request(format!(
+        "The conversation holds no message {}{at}.",
+        removal.message_id
+      )));
+    };
+
+    if named.iter().any(|entry| entry.at != first.at) {
+      let entries: Vec<_> =
+        named.iter().map(|entry| format!("{} at {}", entry.speaker_name, entry.at)).collect();
+
+      return Err(
+        Refusal::bad_request(format!(
+          "Several entries carry the message number {}: {}.",
+          removal.message_id,
+          entries.join(", ")
+        ))
+        .next("Name the entry's `at` beside its `messageId`."),
+      );
+    }
+  }
+
+  Ok(
+    stood
+      .iter()
+      .filter(|entry| !removing.iter().any(|removal| names(removal, entry)))
+      .cloned()
+      .collect(),
   )
 }
 
@@ -92,7 +137,8 @@ async fn supersede(
 
 impl Store {
   /// Rewrites the item's own words in one act: the texts and the conversation go in one
-  /// transaction, and the background and goal this takes out of the item become one rewrite row. The answer
+  /// transaction, and the background and goal this takes out of the item become one rewrite row, while the
+  /// conversation entries it takes out are kept nowhere. The answer
   /// says what the change does to the work a lease stands for, which is that it runs on to its end.
   pub async fn rewrite_item(
     &self,
@@ -106,13 +152,19 @@ impl Store {
       goal,
       found,
       conversation,
+      removing,
     } = rewrite;
     filled("actorName", &actor_name)?;
 
-    if background.is_none() && goal.is_none() && found.is_none() && conversation.is_empty() {
+    if background.is_none()
+      && goal.is_none()
+      && found.is_none()
+      && conversation.is_empty()
+      && removing.is_empty()
+    {
       return Err(Refusal::bad_request(
-        "A rewrite writes the item's own words: name a background, a goal, what was found or the conversation \
-         pieces to add.",
+        "A rewrite writes the item's own words: name a background, a goal, what was found, or the conversation \
+         pieces to add or take out.",
       ));
     }
 
@@ -158,9 +210,8 @@ impl Store {
       item.found = Some(found);
     }
 
-    if !conversation.is_empty() {
-      item.conversation.extend(pieces_into(conversation, now));
-    }
+    item.conversation = without(&item.conversation, &removing)?;
+    item.conversation.extend(pieces_into(conversation, now));
 
     // Only words that stood are superseded: an item raised with no background and no goal, or a rewrite that
     // writes the same words again, leaves no row behind.

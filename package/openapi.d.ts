@@ -579,6 +579,19 @@ export interface components {
             text: string;
         };
         /**
+         * @description The entries a rewrite takes out of an item's conversation: those carrying this number, said at `at` where it is
+         *     named.
+         */
+        ConversationRemoval: {
+            /**
+             * Format: int64
+             * @description Epoch milliseconds, the entry's `at`; needed where entries of different times carry the number.
+             */
+            at?: number | null;
+            /** Format: int64 */
+            messageId: number;
+        };
+        /**
          * @description A refusal or failure: a code for a machine, one English sentence for a person, and where there is one to say,
          *     who may do what was refused and the step the caller takes instead.
          */
@@ -881,8 +894,8 @@ export interface components {
             whoMay?: string | null;
         };
         /**
-         * @description A rewrite of an item: its new texts and the conversation pieces this instruction adds, written in one act. At
-         *     least one of `background`, `goal` and `conversation` is required.
+         * @description A rewrite of an item: its new texts, what was found, and the conversation entries it takes out and adds, written
+         *     in one act. At least one of `background`, `goal`, `found`, `conversation` and `removing` is required.
          */
         ItemRewrite: {
             /** @description Who writes it, kept on the rewrite the words go into. */
@@ -895,6 +908,8 @@ export interface components {
             found?: string | null;
             /** @description The item's goal as it now stands; left out, the one that stood stands. */
             goal?: string | null;
+            /** @description The entries taken out of the conversation that stood, before `conversation` is added behind it. */
+            removing?: components["schemas"]["ConversationRemoval"][];
         };
         /**
          * @description Where an item stands in its life.

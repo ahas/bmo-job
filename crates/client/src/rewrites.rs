@@ -64,8 +64,19 @@ pub struct Rewrite {
   pub at: i64,
 }
 
-/// A rewrite of an item: its new texts and the conversation pieces this instruction adds, written in one act. At
-/// least one of `background`, `goal` and `conversation` is required.
+/// The entries a rewrite takes out of an item's conversation: those carrying this number, said at `at` where it is
+/// named.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ConversationRemoval {
+  pub message_id: i64,
+  /// Epoch milliseconds, the entry's `at`; needed where entries of different times carry the number.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub at: Option<i64>,
+}
+
+/// A rewrite of an item: its new texts, what was found, and the conversation entries it takes out and adds, written
+/// in one act. At least one of `background`, `goal`, `found`, `conversation` and `removing` is required.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ItemRewrite {
@@ -83,4 +94,7 @@ pub struct ItemRewrite {
   /// The pieces added behind the conversation that stood, in the order they were said.
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   pub conversation: Vec<ConversationPiece>,
+  /// The entries taken out of the conversation that stood, before `conversation` is added behind it.
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub removing: Vec<ConversationRemoval>,
 }
