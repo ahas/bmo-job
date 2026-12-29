@@ -91,7 +91,7 @@ async fn a_goal_is_set_changed_and_deleted_and_its_items_stand_on() {
     .into_iter()
     .map(|goal| goal.id)
     .collect();
-  assert_eq!(ids, [goal.id.clone()]);
+  assert_eq!(ids, std::slice::from_ref(&goal.id));
 
   client.delete_goal(&goal.id).await.expect("deleted");
   let gone = client.goal(&goal.id, &GoalRead::default()).await.expect_err("gone");
