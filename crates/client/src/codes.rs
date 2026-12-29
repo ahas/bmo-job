@@ -36,6 +36,10 @@ pub enum Code {
   QueueNotOpen,
   NotTheAddressee,
   LabelValueUnknown,
+  UnknownGoal,
+  NotInGoal,
+  GoalDone,
+  PlacedByPerson,
   ReasonRequired,
   ReasonWithoutHold,
   StandingRequired,
@@ -65,6 +69,10 @@ impl Code {
       Self::QueueNotOpen => "queue-not-open",
       Self::NotTheAddressee => "not-the-addressee",
       Self::LabelValueUnknown => "label_value_unknown",
+      Self::UnknownGoal => "unknown-goal",
+      Self::NotInGoal => "not-in-goal",
+      Self::GoalDone => "goal-done",
+      Self::PlacedByPerson => "placed-by-person",
       Self::ReasonRequired => "reason_required",
       Self::ReasonWithoutHold => "reason_without_hold",
       Self::StandingRequired => "standing_required",
@@ -84,7 +92,7 @@ impl Code {
       Self::Unauthorized => 401,
       Self::NotTheAddressee | Self::CloseSupervisor | Self::Forbidden => 403,
       Self::NoRoute | Self::NotFound => 404,
-      Self::Conflict | Self::ItemFrozen | Self::CloseOrdered => 409,
+      Self::Conflict | Self::ItemFrozen | Self::CloseOrdered | Self::PlacedByPerson => 409,
       Self::Gone => 410,
       Self::UnknownItem
       | Self::NotAChoice
@@ -92,6 +100,9 @@ impl Code {
       | Self::NoRecommendation
       | Self::QueueNotOpen
       | Self::LabelValueUnknown
+      | Self::UnknownGoal
+      | Self::NotInGoal
+      | Self::GoalDone
       | Self::StandingRequired
       | Self::RecordKept => 422,
       Self::Failed => 500,

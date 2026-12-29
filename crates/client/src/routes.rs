@@ -7,7 +7,9 @@ use serde_json::Value;
 
 use crate::codes::Code;
 use crate::events::{Event, EventQuery, NewEvent};
-use crate::goals::{Goal, GoalChange, GoalQuery, GoalRead, GoalWhole, NewGoal};
+use crate::goals::{
+  Goal, GoalChange, GoalMoves, GoalQuery, GoalRead, GoalWhole, NewGoal, UnsortedItem, UnsortedQuery,
+};
 use crate::health::Health;
 use crate::items::{Close, ClosesMove, Item, ItemChange, ItemQuery, ItemsRelabel, ItemsRelabeled, NewItem};
 use crate::label_values::{LabelValues, LabelValuesBody, LabelValuesQuery};
@@ -220,7 +222,7 @@ pub fn routes() -> Vec<Route> {
       None,
       Some(referred::<NewItem>),
       vec![json::<Item>(201, "The item raised.")],
-      &[BadRequest, UnknownItem, LabelValueUnknown],
+      &[BadRequest, UnknownItem, LabelValueUnknown, UnknownGoal, NotInGoal, GoalDone],
     ),
     route(
       Patch,
@@ -271,6 +273,9 @@ pub fn routes() -> Vec<Route> {
         ItemFrozen,
         UnknownItem,
         LabelValueUnknown,
+        UnknownGoal,
+        NotInGoal,
+        GoalDone,
       ],
     ),
     route(
@@ -678,6 +683,32 @@ pub fn routes() -> Vec<Route> {
     ),
     route(Delete, "/goals/{goalId}", "deleteGoalsByGoalId", "goals", "Delete a goal; its items stand on.")
       .with(None, None, vec![empty("The goal is deleted.")], &[NotFound]),
+    route(
+      Post,
+      "/goal-moves",
+      "createGoalMoves",
+      "goals",
+      "Move several items to one goal, or off every goal; each is answered as moved or refused.",
+    )
+    .with(
+      None,
+      Some(referred::<GoalMoves>),
+      vec![json::<ItemsRelabeled>(200, "The items moved and those refused.")],
+      &[BadRequest],
+    ),
+    route(
+      Get,
+      "/unsorted-items",
+      "listUnsortedItems",
+      "goals",
+      "The items of one list, a scope's or an account's, standing under no goal.",
+    )
+    .with(
+      Some(object::<UnsortedQuery>),
+      None,
+      vec![json::<Page<UnsortedItem>>(200, "The items.")],
+      &[BadRequest],
+    ),
   ]
 }
 

@@ -149,3 +149,42 @@ pub struct GoalWhole {
   pub set_at: i64,
   pub changed_at: i64,
 }
+
+/// A move of several items to one goal.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GoalMoves {
+  /// 1 to 200 items, each once.
+  pub ids: Vec<i64>,
+  /// A goal's id, `none` for items found to fit no goal, or null to take them off every goal. It may not be left
+  /// out.
+  #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+  pub goal: Option<Option<String>>,
+  /// Whether a person decided the move; only such a move changes a place a person decided.
+  #[serde(default)]
+  pub by_person: bool,
+}
+
+/// The list whose unsorted items are asked for: a scope's or an account's, the person's own where a call made for
+/// one names neither.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UnsortedQuery {
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub scope: Option<String>,
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub account: Option<i64>,
+  /// The states to answer, comma-separated; every state where left out.
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub state: Option<String>,
+}
+
+/// An item of a list standing under no goal.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UnsortedItem {
+  pub id: i64,
+  pub title: String,
+  pub state: ItemState,
+  pub assignee_name: Option<String>,
+}

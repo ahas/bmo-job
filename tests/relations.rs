@@ -8,9 +8,9 @@ use crate::support::{OWNER, STRANGER, build_item};
 use std::collections::BTreeMap;
 
 use bmo_job_client::{
-  ApprovalGiven, ApprovalKind, GoalChange, GoalQuery, GoalRead, GoalState, GoalWhole, ItemChange,
+  ApprovalGiven, ApprovalKind, GoalChange, GoalMoves, GoalQuery, GoalRead, GoalState, GoalWhole, ItemChange,
   ItemQuery, ItemState, ItemsRelabel, NewGoal, NewItem, NewQuestion, QuestionQuery, QuestionRecommendation,
-  QueueQuery, WaitQuery,
+  QueueQuery, UnsortedQuery, WaitQuery,
 };
 
 use bmo_job::relations::Relations;
@@ -274,4 +274,36 @@ async fn a_person_reaches_only_their_own_goals() {
   service.client().create_goal(&unwritten).await.expect_err("its owner cannot be written");
   service.accounts.set_down(false);
   assert_eq!(service.client().goals(&GoalQuery::default()).await.expect("listed").items.len(), 1);
+}
+
+#[tokio::test]
+async fn a_person_moves_only_items_they_edit_and_sees_only_unsorted_items_they_view() {
+  let service = Service::start().await;
+  let owner = service.person(OWNER);
+  let mine = owner.create_item(&build_item("weed the beds")).await.expect("raised");
+  let theirs = service
+    .person(STRANGER)
+    .create_item(&build_item("paint the door"))
+    .await
+    .expect("raised");
+
+  let moves = GoalMoves {
+    ids: vec![mine.id, theirs.id],
+    goal: Some(Some("none".to_owned())),
+    by_person: true,
+  };
+  let answered = owner.move_to_goal(&moves).await.expect("answered");
+  assert_eq!(answered.changed.iter().map(|item| item.id).collect::<Vec<_>>(), [mine.id]);
+  assert_eq!(
+    answered.refused.iter().map(|one| (one.item_id, one.code.as_str())).collect::<Vec<_>>(),
+    [(theirs.id, "forbidden")]
+  );
+
+  let list = UnsortedQuery {
+    account: Some(STRANGER),
+    ..UnsortedQuery::default()
+  };
+  assert!(owner.unsorted_items(&list).await.expect("listed").items.is_empty());
+  let own = service.person(STRANGER).unsorted_items(&UnsortedQuery::default()).await.expect("listed");
+  assert_eq!(own.items.iter().map(|item| item.id).collect::<Vec<_>>(), [theirs.id]);
 }

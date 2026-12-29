@@ -568,6 +568,37 @@
         ],
         "type": "object"
       },
+      "GoalMoves": {
+        "additionalProperties": false,
+        "description": "A move of several items to one goal.",
+        "properties": {
+          "byPerson": {
+            "default": false,
+            "description": "Whether a person decided the move; only such a move changes a place a person decided.",
+            "type": "boolean"
+          },
+          "goal": {
+            "description": "A goal's id, `none` for items found to fit no goal, or null to take them off every goal. It may not be left\nout.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ids": {
+            "description": "1 to 200 items, each once.",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids",
+          "byPerson"
+        ],
+        "type": "object"
+      },
       "GoalPage": {
         "description": "One page of a list, and whether anything stands past its last member.",
         "properties": {
@@ -3238,6 +3269,53 @@
         ],
         "type": "string"
       },
+      "UnsortedItem": {
+        "description": "An item of a list standing under no goal.",
+        "properties": {
+          "assigneeName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ItemState"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "state",
+          "assigneeName"
+        ],
+        "type": "object"
+      },
+      "UnsortedItemPage": {
+        "description": "One page of a list, and whether anything stands past its last member.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/UnsortedItem"
+            },
+            "type": "array"
+          },
+          "more": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items",
+          "more"
+        ],
+        "type": "object"
+      },
       "WaitOutcome": {
         "description": "How a wait of a hold ended.",
         "oneOf": [
@@ -3393,6 +3471,51 @@
         "summary": "A process of the service's own publishes an event.",
         "tags": [
           "events"
+        ],
+        "x-codes": [
+          "unauthorized",
+          "forbidden",
+          "access-unchecked",
+          "bad-request"
+        ]
+      }
+    },
+    "/goal-moves": {
+      "post": {
+        "operationId": "createGoalMoves",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Acting"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoalMoves"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemsRelabeled"
+                }
+              }
+            },
+            "description": "The items moved and those refused."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Move several items to one goal, or off every goal; each is answered as moved or refused.",
+        "tags": [
+          "goals"
         ],
         "x-codes": [
           "unauthorized",
@@ -3957,7 +4080,10 @@
           "access-unchecked",
           "bad-request",
           "unknown-item",
-          "label_value_unknown"
+          "label_value_unknown",
+          "unknown-goal",
+          "not-in-goal",
+          "goal-done"
         ]
       }
     },
@@ -4060,7 +4186,10 @@
           "conflict",
           "item-frozen",
           "unknown-item",
-          "label_value_unknown"
+          "label_value_unknown",
+          "unknown-goal",
+          "not-in-goal",
+          "goal-done"
         ]
       }
     },
@@ -6131,6 +6260,67 @@
           "not-found",
           "conflict",
           "gone"
+        ]
+      }
+    },
+    "/unsorted-items": {
+      "get": {
+        "operationId": "listUnsortedItems",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Acting"
+          },
+          {
+            "in": "query",
+            "name": "account",
+            "required": false,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The states to answer, comma-separated; every state where left out.",
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnsortedItemPage"
+                }
+              }
+            },
+            "description": "The items."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "The items of one list, a scope's or an account's, standing under no goal.",
+        "tags": [
+          "goals"
+        ],
+        "x-codes": [
+          "unauthorized",
+          "forbidden",
+          "access-unchecked",
+          "bad-request"
         ]
       }
     }

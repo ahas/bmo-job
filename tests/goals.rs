@@ -7,7 +7,8 @@ use crate::support::build_item;
 use std::collections::BTreeMap;
 
 use bmo_job_client::{
-  EventQuery, Goal, GoalChange, GoalProgress, GoalQuery, GoalRead, GoalState, GoalWhole, NewGoal, NewItem,
+  EventQuery, Goal, GoalChange, GoalMoves, GoalProgress, GoalQuery, GoalRead, GoalState, GoalWhole, ItemChange,
+  ItemState, NewGoal, NewItem, UnsortedQuery,
 };
 
 use support::Service;
@@ -138,4 +139,187 @@ async fn a_goal_written_whole_keeps_its_id_and_times_and_again_changes_nothing()
   };
   let refused = client.put_goal("0a1b2c", &elsewhere).await.expect_err("another list's");
   assert_eq!(refused.code(), Some("conflict"));
+}
+
+const LIST: &str = "project:7";
+
+fn labelled(labels: &[(&str, &str)]) -> BTreeMap<String, String> {
+  labels.iter().map(|(key, value)| ((*key).to_owned(), (*value).to_owned())).collect()
+}
+
+fn filed(labels: &[(&str, &str)]) -> NewItem {
+  NewItem {
+    scope: Some(LIST.to_owned()),
+    labels: labelled(labels),
+    ..build_item("a piece of the work")
+  }
+}
+
+fn relabelled(labels: &[(&str, &str)]) -> ItemChange {
+  ItemChange {
+    labels: Some(labelled(labels)),
+    ..ItemChange::default()
+  }
+}
+
+async fn goal_of(service: &Service, item: i64) -> Option<String> {
+  service.client().item(item).await.expect("read").labels.get("goal").cloned()
+}
+
+fn state(state: GoalState) -> GoalChange {
+  GoalChange {
+    state: Some(state),
+    ..GoalChange::default()
+  }
+}
+
+#[tokio::test]
+async fn a_new_goal_label_is_refused_where_the_item_may_not_stand_under_it() {
+  let service = Service::start().await;
+  let client = service.client();
+  client.create_item(&filed(&[("goal", "anything")])).await.expect("a list with no goal judges nothing");
+
+  let mut new = new_goal(LIST, "Mend the roof");
+  new.repositories = vec!["house".into()];
+  let goal = client.create_goal(&new).await.expect("set");
+  let elsewhere = client.create_goal(&new_goal("project:8", "Another list's")).await.expect("set");
+
+  let refused = client.create_item(&filed(&[("goal", &elsewhere.id)])).await.expect_err("not its list");
+  assert_eq!(refused.code(), Some("unknown-goal"));
+  let outside = NewItem {
+    assignee_name: Some("garden".into()),
+    ..filed(&[("goal", &goal.id)])
+  };
+  assert_eq!(client.create_item(&outside).await.expect_err("another repository").code(), Some("not-in-goal"));
+
+  let item = client.create_item(&filed(&[("goal", &goal.id)])).await.expect("raised");
+  let loose = client.create_item(&filed(&[("goal", "none")])).await.expect("none is not judged");
+  client.change_goal(&goal.id, &state(GoalState::Done)).await.expect("done");
+  client
+    .change_item(item.id, &relabelled(&[("goal", &goal.id), ("note", "kept")]))
+    .await
+    .expect("an unchanged label is not judged");
+  let late = client
+    .change_item(loose.id, &relabelled(&[("goal", &goal.id)]))
+    .await
+    .expect_err("a done goal");
+  assert_eq!(late.code(), Some("goal-done"));
+}
+
+#[tokio::test]
+async fn a_follow_up_takes_the_goal_of_the_item_it_was_raised_from() {
+  let service = Service::start().await;
+  let client = service.client();
+  let goal = client.create_goal(&new_goal(LIST, "Mend the roof")).await.expect("set");
+  let next = client.create_goal(&new_goal(LIST, "Paint it")).await.expect("set");
+  let raised = |from: i64, labels: &[(&str, &str)]| NewItem {
+    raised_by: Some(from),
+    ..filed(labels)
+  };
+
+  let source = client.create_item(&filed(&[("goal", &goal.id)])).await.expect("raised");
+  let follow = client.create_item(&raised(source.id, &[])).await.expect("raised");
+  assert_eq!(follow.labels.get("goal"), Some(&goal.id));
+
+  let late = client.create_item(&filed(&[])).await.expect("raised");
+  let child = client.create_item(&raised(late.id, &[])).await.expect("raised");
+  let grandchild = client.create_item(&raised(child.id, &[])).await.expect("raised");
+  let other = client.create_item(&raised(late.id, &[("goal", &next.id)])).await.expect("raised");
+  let fits_none = client.create_item(&raised(late.id, &[("goal", "none")])).await.expect("raised");
+  let taken_off = client.create_item(&raised(late.id, &[("goal-by", "person")])).await.expect("raised");
+  client.change_item(late.id, &relabelled(&[("goal", &goal.id)])).await.expect("put under");
+
+  for (item, expected) in [
+    (child.id, Some(goal.id.as_str())),
+    (grandchild.id, Some(goal.id.as_str())),
+    (other.id, Some(next.id.as_str())),
+    (fits_none.id, Some("none")),
+    (taken_off.id, None),
+  ] {
+    assert_eq!(goal_of(&service, item).await.as_deref(), expected);
+  }
+}
+
+#[tokio::test]
+async fn a_move_keeps_a_person_s_placing_and_one_refusal_holds_back_no_other() {
+  let service = Service::start().await;
+  let client = service.client();
+  let goal = client.create_goal(&new_goal(LIST, "Mend the roof")).await.expect("set");
+  let placed = client.create_item(&filed(&[("goal-by", "person")])).await.expect("raised");
+  let free = client.create_item(&filed(&[])).await.expect("raised");
+  let moves = |ids: Vec<i64>, goal: Option<&str>, by_person| GoalMoves {
+    ids,
+    goal: Some(goal.map(str::to_owned)),
+    by_person,
+  };
+
+  let answered = client
+    .move_to_goal(&moves(vec![placed.id, 999, free.id], Some(&goal.id), false))
+    .await
+    .expect("answered");
+  assert_eq!(answered.changed.iter().map(|item| item.id).collect::<Vec<_>>(), [free.id]);
+  assert_eq!(
+    answered.refused.iter().map(|one| one.code.as_str()).collect::<Vec<_>>(),
+    ["placed-by-person", "not-found"]
+  );
+  let unknown = client.move_to_goal(&moves(vec![free.id], Some("gone"), false)).await.expect("answered");
+  assert_eq!(unknown.refused[0].code, "unknown-goal");
+
+  let by_person = client.move_to_goal(&moves(vec![placed.id], Some(&goal.id), true)).await.expect("moved");
+  assert_eq!(by_person.changed[0].labels.get("goal-by").map(String::as_str), Some("person"));
+  let off = client.move_to_goal(&moves(vec![placed.id], None, true)).await.expect("moved");
+  assert_eq!(off.changed[0].labels.get("goal"), None);
+  let unnamed = GoalMoves {
+    ids: vec![free.id],
+    ..GoalMoves::default()
+  };
+  assert_eq!(client.move_to_goal(&unnamed).await.expect_err("no goal").code(), Some("bad-request"));
+}
+
+#[tokio::test]
+async fn the_unsorted_items_of_a_list_are_those_that_should_stand_under_a_goal() {
+  let service = Service::start().await;
+  let client = service.client();
+  let raise = async |labels: &[(&str, &str)]| client.create_item(&filed(labels)).await.expect("raised").id;
+  let goal = client.create_goal(&new_goal(LIST, "Mend the roof")).await.expect("set");
+  let gone = client.create_goal(&new_goal(LIST, "Dropped later")).await.expect("set");
+
+  let unnamed = raise(&[]).await;
+  let under = raise(&[("goal", &goal.id)]).await;
+  let orphaned = raise(&[("goal", &gone.id), ("goal-by", "person")]).await;
+  raise(&[("goal", "none")]).await;
+  raise(&[("goal-by", "person")]).await;
+  client.delete_goal(&gone.id).await.expect("deleted");
+  client.change_goal(&goal.id, &state(GoalState::Done)).await.expect("done");
+  service.clock.advance(1);
+  let after = client.create_item(&filed(&[])).await.expect("raised").id;
+  let query = UnsortedQuery {
+    scope: Some(LIST.into()),
+    ..UnsortedQuery::default()
+  };
+  let ids = async |query: &UnsortedQuery| {
+    let page = client.unsorted_items(query).await.expect("listed");
+    page.items.into_iter().map(|item| item.id).collect::<Vec<_>>()
+  };
+  assert_eq!(ids(&query).await, [unnamed, orphaned, after]);
+  let done_before_it_was_raised = GoalWhole {
+    scope: Some(LIST.into()),
+    account: None,
+    title: goal.title,
+    why: goal.why,
+    due_at: None,
+    state: GoalState::Done,
+    position: goal.position,
+    repositories: Vec::new(),
+    set_by: goal.set_by,
+    set_at: goal.set_at,
+    changed_at: goal.set_at - 1,
+  };
+  client.put_goal(&goal.id, &done_before_it_was_raised).await.expect("written");
+  assert_eq!(ids(&query).await, [unnamed, under, orphaned, after]);
+  let held = UnsortedQuery {
+    state: Some(ItemState::Held.to_string()),
+    ..query
+  };
+  assert!(ids(&held).await.is_empty());
 }

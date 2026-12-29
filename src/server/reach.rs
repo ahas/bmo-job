@@ -3,7 +3,8 @@
 //! key only where the account service says the unit holds it, or, acting for a person, acts for them and they hold
 //! it. A call naming one item, or a question or lease of one, needs viewer on that item to read and editor to change
 //! it; a call naming a goal or a queue needs the same on that goal or queue; the item, goal, question and queue lists are
-//! narrowed by their routes to what the person views, a raise, a new goal and a relabel are judged by theirs, and a
+//! narrowed by their routes to what the person views, a raise, a new goal, a relabel and a move between goals are
+//! judged by theirs, the unsorted items are narrowed as the lists are, and a
 //! unit that names no person holds the relation on every item, goal or queue for them; binding a scope's room needs editor on every item;
 //! every other call needs viewer or editor on the service. A call made under a token of the settings that names no
 //! person passes as it came.
@@ -148,6 +149,14 @@ async fn need(app: &App, method: &Method, path: &str) -> Result<Need, Refusal> {
       what: "the queues",
     },
     ("goals", None, _) if matches!(*method, Method::GET | Method::POST) => Need::Route {
+      object: GOALS_OBJECT,
+      what: "the goals",
+    },
+    ("goal-moves", None, _) if *method == Method::POST => Need::Route {
+      object: GOALS_OBJECT,
+      what: "the goals",
+    },
+    ("unsorted-items", None, _) if *method == Method::GET => Need::Route {
       object: GOALS_OBJECT,
       what: "the goals",
     },

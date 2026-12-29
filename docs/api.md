@@ -12,9 +12,10 @@ executes: it launches no process or run and registers nothing anywhere. It makes
 the address a subscriber registered, and a question to the account service of whether a person holds a relation,
 or a relation written there when a person's item is raised (Access). Who a member belongs to is opaque to it: `scope`,
 `assigneeName`, `requesterName`, `holderName`, `askerName` and `actorName` are the caller's strings, and `labels`
-the caller's metadata, none of which it reads but for two things: an item raised with a label the settings name
-unattended opens at once (Items, "Unattended labels"), and a label key a caller published a list of values for
-takes only a value on that list (Label values).
+the caller's metadata, none of which it reads but for three things: an item raised with a label the settings name
+unattended opens at once (Items, "Unattended labels"), a label key a caller published a list of values for
+takes only a value on that list (Label values), and `goal`, with `goal-by` beside it, places an item under a
+goal (Goals).
 The names it does not take from a body are the caller's the request's bearer names: who gave an approval
 (Items, "Approvals"), who changed an item as its events tell it (Events), who held an item and who switched its
 notices off (Items, "Held, and why" and "Notices switched off"), and who holds a lease (Leases).
@@ -84,6 +85,7 @@ notices off (Items, "Held, and why" and "Notices switched off"), and who holds a
   `viewer` on, each listing only the items they view. `GET /items` and `GET /questions` for a person answer only the items,
   and the questions of the items, the person holds `viewer` on, and `GET /queues` only the queues they hold
   `viewer` on; `GET /items?open=1` needs `viewer` on the service; `PATCH /items` changes each item the person holds `editor` on and refuses the rest as `forbidden`.
+  `POST /goal-moves` moves in the same way, and `GET /unsorted-items` answers only the items the person views.
 - **An item belongs to the account its work is for.** `account` is fixed when it is raised: the raise's own
   `account`, else the person the call is made for, else the account of the item it is raised from, else none,
   the platform's own work. The service writes that person as the item's `owner` in the account service before the
@@ -520,6 +522,37 @@ the goal's `id` in its `goal` label.
 | `PATCH /goals/{goalId}` | Changes `title`, `why`, `dueAt` (null takes it off), `state`, `position` or `repositories` (the whole choice) |
 | `PUT /goals/{goalId}` | Writes a goal whole under the id and times given, as one carried over from elsewhere. The same one written again changes nothing and tells nothing; an id standing in another list is answered 409 `conflict`. A call made for a person is answered 403 `forbidden` |
 | `DELETE /goals/{goalId}` | Deletes it. Its items keep their label and stand on their own |
+| `POST /goal-moves` | Moves 1 to 200 items (`ids`, each once) to `goal`: a goal's id, `none` for items that fit no goal, or null to take them off; a request leaving `goal` out is answered 400 `bad-request`. Answers 200 with `changed` and `refused`, each item judged by itself |
+| `GET /unsorted-items` | The unsorted items of one list, `scope` or `account` (the person's own where a call made for one names neither), narrowed by `state` (comma-separated): each `id`, `title`, `state` and `assigneeName` |
+
+### What may stand under a goal
+
+A `goal` label newly set or changed, by a raise or a change, is judged in this order:
+
+- the goal stands in the item's own list, else 422 `unknown-goal`;
+- a goal that chose repositories covers the item's `assigneeName` and each one of its `repositories` label
+  (comma-separated), else 422 `not-in-goal`;
+- a `done` goal takes no item still to end, else 422 `goal-done`.
+
+`none`, a label left as it was, and an item whose list holds no goal are not judged.
+
+### Follow-ups
+
+An item raised from another (Items, "Raised from an item") and naming no goal takes that item's goal, as it is
+raised and whenever the other is put under a goal, and hands it to its own follow-ups in turn. It takes none
+where it may not stand under that goal, the goal is `done`, it is `dropped` or `merged`, or a person placed it.
+
+### A person's placing
+
+`goal-by` set to `person` says a person decided where the item stands. A move made with `byPerson` true writes it,
+any other move takes it off and is refused as 409 `placed-by-person` where it stands. The placing holds while the
+goal it names stays in the list, and where it names none.
+
+### Unsorted items
+
+An item is unsorted where it names no goal or one its list does not hold, or has not ended and was raised after
+its `done` goal was last changed. A `dropped` or `merged` item, one labelled `none` and one a person placed are
+not.
 
 ## Notes
 

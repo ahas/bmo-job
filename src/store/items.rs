@@ -10,6 +10,8 @@ use sqlx::sqlite::SqliteRow;
 use sqlx::{QueryBuilder, Row, Sqlite};
 
 use super::events::{EventKeys, emit};
+use super::goal_rules::{Standing, inherit, inherited, pass_on, refuse_goal_label};
+use super::goals::GoalList;
 use super::hold_waits::{settle_waits_on, waits_given};
 use super::label_values::refuse_unknown_label_values;
 use super::leases::{end_standing_lease, held_lease_item, leased_withdrawal, refuse_frozen_change};
@@ -352,11 +354,11 @@ impl Store {
     let now = self.now();
     let mut tx = self.begin().await?;
     let raised_by = raised_from(&mut tx, new.raised_by, caller).await?;
-    let raiser_owner = match raised_by {
-      Some(id) => item_at(&mut tx, id).await?.account,
+    let source = match raised_by {
+      Some(id) => Some(item_at(&mut tx, id).await?),
       None => None,
     };
-    let owner = new.account.or(caller.acting).or(raiser_owner);
+    let owner = new.account.or(caller.acting).or(source.as_ref().and_then(|source| source.account));
     let opening = match (caller.acting, unattended) {
       (Some(person), _) if owner == Some(person) => Opening::OwnersWord(person),
       (_, Some(label)) => Opening::Unattended(label),
@@ -378,6 +380,19 @@ impl Store {
       set_wait_reason(&mut labels, REASON_RAISED);
     }
     refuse_unknown_label_values(&mut tx, None, &labels).await?;
+    let list = GoalList::of_item(new.scope.as_deref(), owner);
+    let standing = Standing {
+      list: list.as_ref(),
+      assignee: new.assignee_name.as_deref(),
+      labels: &labels,
+      state: opening.state(),
+    };
+    refuse_goal_label(&mut tx, None, standing).await?;
+    if let Some(source) = &source
+      && let Some(goal) = inherited(&mut tx, &source.labels, standing).await?
+    {
+      inherit(&mut labels, goal);
+    }
     ensure_queue(&mut tx, &new.queue_name, now).await?;
     let position: i64 =
       sqlx::query_scalar("SELECT COALESCE(MAX(position), 0) + 1 FROM items WHERE queue_name = $1")
@@ -673,6 +688,8 @@ impl Store {
     apply_words(&mut tx, &mut item, words, now).await?;
     refuse_frozen_change(&mut tx, &before, &item).await?;
     refuse_unknown_label_values(&mut tx, Some(&before.labels), &item.labels).await?;
+    let list = GoalList::of_item(item.scope.as_deref(), item.account);
+    refuse_goal_label(&mut tx, Some(&before.labels), Standing::of(&item, list.as_ref())).await?;
     match change.notices_off {
       Some(Some(off)) => {
         reason_given(&off.reason)?;
@@ -739,6 +756,7 @@ impl Store {
     save_item(&mut tx, &item).await?;
     told_changed(&mut tx, now, &item, previous, caller.name.as_deref()).await?;
     settle_waits_on(&mut tx, now, &item).await?;
+    pass_on(&mut tx, now, &item, &before.labels).await?;
     self.commit(tx).await?;
 
     // The work a lease stood for runs on to its end, unless this change is its close (docs/api.md, Items, "While

@@ -22,6 +22,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/goal-moves": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Move several items to one goal, or off every goal; each is answered as moved or refused. */
+        post: operations["createGoalMoves"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/goals": {
         parameters: {
             query?: never;
@@ -472,6 +489,23 @@ export interface paths {
         patch: operations["changeSubscriptionsBySubscriptionId"];
         trace?: never;
     };
+    "/unsorted-items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The items of one list, a scope's or an account's, standing under no goal. */
+        get: operations["listUnsortedItems"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export interface webhooks {
     "subscription-event": {
@@ -743,6 +777,21 @@ export interface components {
             };
             state: components["schemas"]["ItemState"];
             title: string;
+        };
+        /** @description A move of several items to one goal. */
+        GoalMoves: {
+            /**
+             * @description Whether a person decided the move; only such a move changes a place a person decided.
+             * @default false
+             */
+            byPerson: boolean;
+            /**
+             * @description A goal's id, `none` for items found to fit no goal, or null to take them off every goal. It may not be left
+             *     out.
+             */
+            goal?: string | null;
+            /** @description 1 to 200 items, each once. */
+            ids: number[];
         };
         /** @description One page of a list, and whether anything stands past its last member. */
         GoalPage: {
@@ -1826,6 +1875,19 @@ export interface components {
          * @enum {string}
          */
         SubscriptionState: "active" | "paused" | "failing";
+        /** @description An item of a list standing under no goal. */
+        UnsortedItem: {
+            assigneeName: string | null;
+            /** Format: int64 */
+            id: number;
+            state: components["schemas"]["ItemState"];
+            title: string;
+        };
+        /** @description One page of a list, and whether anything stands past its last member. */
+        UnsortedItemPage: {
+            items: components["schemas"]["UnsortedItem"][];
+            more: boolean;
+        };
         /** @description How a wait of a hold ended. */
         WaitOutcome: "met" | "unreachable";
     };
@@ -1908,6 +1970,34 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Event"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createGoalMoves: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the caller's own: a token of the settings passes as it is, and a unit's key reaches what the unit holds. Named, it reaches only what the account service relates that person to, for a unit's key one the unit acts for, and is refused forbidden otherwise. */
+                "Acting-Account"?: components["parameters"]["Acting"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GoalMoves"];
+            };
+        };
+        responses: {
+            /** @description The items moved and those refused. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemsRelabeled"];
                 };
             };
             default: components["responses"]["Error"];
@@ -3370,6 +3460,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Subscription"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listUnsortedItems: {
+        parameters: {
+            query?: {
+                account?: number;
+                scope?: string;
+                /** @description The states to answer, comma-separated; every state where left out. */
+                state?: string;
+            };
+            header?: {
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the caller's own: a token of the settings passes as it is, and a unit's key reaches what the unit holds. Named, it reaches only what the account service relates that person to, for a unit's key one the unit acts for, and is refused forbidden otherwise. */
+                "Acting-Account"?: components["parameters"]["Acting"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The items. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnsortedItemPage"];
                 };
             };
             default: components["responses"]["Error"];

@@ -10,11 +10,11 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, patch, post, put};
 use bmo_job_client::{
-  ClosesMove, Goal, GoalChange, GoalQuery, GoalRead, GoalWhole, Health, ItemChange, ItemsRelabel,
+  ClosesMove, Goal, GoalChange, GoalMoves, GoalQuery, GoalRead, GoalWhole, Health, ItemChange, ItemsRelabel,
   ItemsRelabeled, LabelValuesBody, LabelValuesQuery, LeaseAsk, LeaseQuery, LeaseRenewal, LeaseWait,
   NewEvent, NewGoal, NewHold, NewItem, NewNote, NewQuestion, NewReply, NewReport, NewReview,
   NewSubscription, Page, PageQuery, QuestionChange, QuestionQuery, QueueChange, QueueQuery, ReviewQuery,
-  ScopeDeletion, ScopeRoom, SubscriptionChange, SubscriptionQuery, WaitQuery,
+  ScopeDeletion, ScopeRoom, SubscriptionChange, SubscriptionQuery, UnsortedQuery, WaitQuery,
 };
 use serde::Serialize;
 use tokio::time::Instant;
@@ -30,6 +30,7 @@ use crate::relations::{
 };
 use crate::store::{Store, refused, wait_span};
 use bmo_job_client::Code;
+use bmo_job_client::ItemRefused;
 use bmo_job_client::ItemRewrite;
 
 type Answer = Result<Response, Refusal>;
@@ -97,6 +98,8 @@ pub(super) fn routes() -> Router<App> {
       "/subscriptions/{subscriptionId}",
       get(subscription).patch(change_subscription).delete(unsubscribe),
     )
+    .route("/goal-moves", post(move_to_goal))
+    .route("/unsorted-items", get(unsorted_items))
     .route("/scopes/{scope}", get(scope).delete(delete_scope))
     .route("/scopes/{scope}/room", put(set_scope_room))
 }
@@ -333,6 +336,22 @@ async fn delete_goal(State(app): State<App>, InPath(goal_id): InPath<String>) ->
   none()
 }
 
+/// The items of `ids` the person of `account` may change, and each other one refused as forbidden.
+async fn editable(app: &App, account: i64, ids: &[i64]) -> Result<(Vec<i64>, Vec<ItemRefused>), Refusal> {
+  let asked: Vec<Option<i64>> = ids.iter().copied().map(Some).collect();
+  let edits = held(app, account, EDITOR, &asked).await?;
+  let mut allowed = Vec::new();
+  let mut denied = Vec::new();
+  for (id, edits) in ids.iter().copied().zip(edits) {
+    if edits {
+      allowed.push(id);
+    } else {
+      denied.push(refused(id, forbidden(account, EDITOR, &item_object(id), &format!("item {id}"))));
+    }
+  }
+  Ok((allowed, denied))
+}
+
 // A person's relabel changes only the items they hold editor on; each other one is refused as forbidden.
 async fn relabel_items(
   State(app): State<App>,
@@ -342,17 +361,7 @@ async fn relabel_items(
   let Some(account) = caller.acting else {
     return ok(app.store.relabel_items(relabel, &caller).await?);
   };
-  let asked: Vec<Option<i64>> = relabel.ids.iter().copied().map(Some).collect();
-  let edits = held(&app, account, EDITOR, &asked).await?;
-  let mut allowed = Vec::new();
-  let mut denied = Vec::new();
-  for (id, edits) in relabel.ids.iter().copied().zip(edits) {
-    if edits {
-      allowed.push(id);
-    } else {
-      denied.push(refused(id, forbidden(account, EDITOR, &item_object(id), &format!("item {id}"))));
-    }
-  }
+  let (allowed, denied) = editable(&app, account, &relabel.ids).await?;
   if allowed.is_empty() && !denied.is_empty() {
     return ok(ItemsRelabeled {
       changed: Vec::new(),
@@ -363,6 +372,44 @@ async fn relabel_items(
   let mut answered = app.store.relabel_items(relabel, &caller).await?;
   answered.refused.extend(denied);
   ok(answered)
+}
+
+// A person moves only the items they hold editor on, as with a relabel.
+async fn move_to_goal(
+  State(app): State<App>,
+  Extension(caller): Extension<Caller>,
+  InBody(mut moves): InBody<GoalMoves>,
+) -> Answer {
+  let Some(account) = caller.acting else {
+    return ok(app.store.move_to_goal(moves, &caller).await?);
+  };
+  let (allowed, denied) = editable(&app, account, &moves.ids).await?;
+  if allowed.is_empty() && !denied.is_empty() {
+    return ok(ItemsRelabeled {
+      changed: Vec::new(),
+      refused: denied,
+    });
+  }
+  moves.ids = allowed;
+  let mut answered = app.store.move_to_goal(moves, &caller).await?;
+  answered.refused.extend(denied);
+  ok(answered)
+}
+
+// The whole list is read before it is narrowed to what the person views.
+async fn unsorted_items(
+  State(app): State<App>,
+  Extension(caller): Extension<Caller>,
+  InQuery(mut query): InQuery<UnsortedQuery>,
+) -> Answer {
+  if query.scope.is_none() && query.account.is_none() {
+    query.account = caller.acting;
+  }
+  let page = Page {
+    items: app.store.unsorted_items(&query).await?,
+    more: false,
+  };
+  ok(viewed(&app, &caller, page, |item| Some(item.id)).await?)
 }
 
 async fn change_item(

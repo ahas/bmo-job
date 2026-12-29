@@ -73,7 +73,8 @@ pub use codes::{Code, ErrorBody};
 pub use events::{Event, EventKind, EventQuery, NewEvent};
 pub use fields::Labels;
 pub use goals::{
-  Goal, GoalChange, GoalItem, GoalProgress, GoalQuery, GoalRead, GoalState, GoalWhole, NewGoal,
+  Goal, GoalChange, GoalItem, GoalMoves, GoalProgress, GoalQuery, GoalRead, GoalState, GoalWhole, NewGoal,
+  UnsortedItem, UnsortedQuery,
 };
 pub use health::Health;
 pub use items::{

@@ -4,6 +4,7 @@
 
 mod closes;
 mod events;
+mod goal_rules;
 mod goals;
 mod hold_waits;
 mod items;

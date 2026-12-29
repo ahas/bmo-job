@@ -15,7 +15,7 @@ use crate::access::Caller;
 use crate::refusal::Refusal;
 
 /// The label of an item that names its goal.
-const GOAL_LABEL: &str = "goal";
+pub(super) const GOAL_LABEL: &str = "goal";
 
 const GOAL_COLUMNS: &str =
   "id, scope, account, title, why, due_at, state, position, repositories, set_by, set_at, changed_at";
@@ -30,7 +30,7 @@ pub(crate) enum GoalList {
 impl GoalList {
   /// The list an item belongs to: its scope's where the scope is written `<service>:<id>`, else its account's,
   /// and none for an item with neither.
-  fn of_item(scope: Option<&str>, account: Option<i64>) -> Option<Self> {
+  pub(super) fn of_item(scope: Option<&str>, account: Option<i64>) -> Option<Self> {
     let serviced = |scope: &&str| {
       scope.split_once(':').is_some_and(|(service, _)| {
         service.starts_with(|c: char| c.is_ascii_lowercase())
@@ -43,12 +43,20 @@ impl GoalList {
     }
   }
 
-  fn of_goal(goal: &Goal) -> Option<Self> {
+  pub(super) fn of_goal(goal: &Goal) -> Option<Self> {
     goal.scope.clone().map(Self::Scope).or(goal.account.map(Self::Account))
   }
 
+  /// The list as the `scope` and `account` columns of a goal hold it.
+  pub(super) fn columns(&self) -> (Option<&str>, Option<i64>) {
+    match self {
+      Self::Scope(scope) => (Some(scope), None),
+      Self::Account(account) => (None, Some(*account)),
+    }
+  }
+
   /// The list a body names, which is exactly one of a scope and an account.
-  fn named(scope: Option<&str>, account: Option<i64>) -> Result<Self, Refusal> {
+  pub(super) fn named(scope: Option<&str>, account: Option<i64>) -> Result<Self, Refusal> {
     match (scope, account) {
       (Some(scope), None) => {
         filled("scope", scope)?;
@@ -115,7 +123,7 @@ fn goal_from(row: &SqliteRow) -> Result<Goal, Refusal> {
   })
 }
 
-async fn find_goal(tx: &mut Tx, id: &str) -> Result<Option<Goal>, Refusal> {
+pub(super) async fn find_goal(tx: &mut Tx, id: &str) -> Result<Option<Goal>, Refusal> {
   sqlx::query(&format!("SELECT {GOAL_COLUMNS} FROM goals WHERE id = $1"))
     .bind(id)
     .fetch_optional(&mut **tx)

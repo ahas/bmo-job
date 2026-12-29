@@ -11,7 +11,9 @@ use url::Url;
 
 use crate::codes::ErrorBody;
 use crate::events::{Event, EventQuery, NewEvent};
-use crate::goals::{Goal, GoalChange, GoalQuery, GoalRead, GoalWhole, NewGoal};
+use crate::goals::{
+  Goal, GoalChange, GoalMoves, GoalQuery, GoalRead, GoalWhole, NewGoal, UnsortedItem, UnsortedQuery,
+};
 use crate::health::Health;
 use crate::items::{Close, ClosesMove, Item, ItemChange, ItemQuery, ItemsRelabel, ItemsRelabeled, NewItem};
 use crate::label_values::{LabelValues, LabelValuesBody, LabelValuesQuery};
@@ -487,6 +489,16 @@ impl JobClient {
   /// Writes a goal whole under `id`; writing the same one again changes nothing.
   pub async fn put_goal(&self, id: &str, goal: &GoalWhole) -> Result<Goal, ClientFailure> {
     self.answer(self.request(reqwest::Method::PUT, &["goals", id]).json(goal)).await
+  }
+
+  /// Moves several items to one goal, answering those moved and those refused.
+  pub async fn move_to_goal(&self, moves: &GoalMoves) -> Result<ItemsRelabeled, ClientFailure> {
+    self.answer(self.post(&["goal-moves"]).json(moves)).await
+  }
+
+  /// The items of one list standing under no goal.
+  pub async fn unsorted_items(&self, query: &UnsortedQuery) -> Result<Page<UnsortedItem>, ClientFailure> {
+    self.answer(self.get(&["unsorted-items"]).query(query)).await
   }
 
   /// Deletes a goal; the items naming it stand on.
