@@ -65,9 +65,13 @@ fn a_whole_kind_takes_only_the_relations_a_kind_takes() {
 fn every_right_an_attached_service_may_ask_for_is_open() {
   let lines = declared::designed().expect("the relations read");
 
-  for (relation, object) in
-    [("editor", "job/item:*"), ("editor", "job/queue:*"), ("editor", "job/service:root")]
-  {
+  for (relation, object) in [
+    ("editor", "job/item:*"),
+    ("editor", "job/queue:*"),
+    ("editor", "job/goal:*"),
+    ("editor", "job/service:root"),
+    ("act_for", "job/user:*"),
+  ] {
     assert!(
       lines
         .iter()

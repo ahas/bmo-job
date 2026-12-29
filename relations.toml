@@ -62,20 +62,6 @@ relation = "act_for"
 object = "job/user:*"
 why = "A hosted entry of a session acts for the person of the session's account, and the person's own relations judge it."
 
-# The project unit: the goals of its projects and of the people it acts for.
-
-[[relation]]
-subject = "service:project"
-relation = "editor"
-object = "job/goal:*"
-why = "The project unit sets, changes and deletes the goals of its projects and reads them."
-
-[[relation]]
-subject = "service:project"
-relation = "act_for"
-object = "job/user:*"
-why = "A person's goals reached through the project unit are judged by the person's own relations."
-
 # The console: a person's screens, and the deployment's own reads that name no person.
 
 [[relation]]
@@ -156,3 +142,15 @@ subject = "service:?"
 relation = "editor"
 object = "job/service:root"
 why = "A service that asks for it reads and follows what the service holds as a whole, and asks questions of no item."
+
+[[relation]]
+subject = "service:?"
+relation = "editor"
+object = "job/goal:*"
+why = "A service that asks for it sets, changes and deletes goals and reads them."
+
+[[relation]]
+subject = "service:?"
+relation = "act_for"
+object = "job/user:*"
+why = "A service that asks for it calls for a person, whose own relations judge each call."
