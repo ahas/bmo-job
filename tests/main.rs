@@ -15,6 +15,7 @@ mod item_cli;
 mod items;
 mod job_ask;
 mod job_close;
+mod job_close_ahead;
 mod job_close_checkouts;
 mod keys;
 mod label_values;

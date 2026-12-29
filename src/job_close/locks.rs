@@ -34,6 +34,7 @@ pub(super) fn bring_up_locks(steps: &Steps, from: &Path, landed: &[Landed]) -> V
   if let Err(end) = ran {
     let why = match end {
       StepEnd::Hung(why) => why,
+      StepEnd::Cut => "the update of consumers' locks was cut short".to_owned(),
       StepEnd::Failed(why) => match kept.last() {
         Some(last) if lines.is_empty() => format!("{why}; its last line: {last}"),
         _ => why,

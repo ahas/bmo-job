@@ -1,12 +1,16 @@
-//! The close lines a close stands in (docs/cli.md, 「`bmo-job job close`」 and 「Several checkouts in one
-//! close」): bmo-testbed's `close-line` verb started for every checkout with commits to push, waited on until it
-//! says every line is held, and kept running with its standard input open until the close lets the lines go.
+//! The close lines a close stands in while it checks (docs/cli.md, 「`bmo-job job close`」): bmo-testbed's
+//! `close-queue` verb, started for every checkout with commits to push and spoken with a JSON object to a line
+//! (bmo-testbed's `docs/boundary.md`, 「`close-queue`」). The verb leaves the lines once its standard input ends.
 
+use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::mpsc;
-use std::time::Duration;
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, TryRecvError};
+use std::time::{Duration, Instant};
+
+use serde::Deserialize;
+use serde_json::json;
 
 /// The variable a close's check is handed, so its seats stand next after the front
 /// (bmo-testbed's `docs/testbed.md`, 「Next after the front」).
@@ -15,135 +19,209 @@ pub const NEXT_VARIABLE: &str = "BMO_TESTBED_NEXT";
 /// How long the verb is given to end once its standard input is closed, before it is killed.
 const LET_GO_WITHIN: Duration = Duration::from_secs(10);
 
-/// The code bmo-testbed ends with where the harness it waited for went away before the turn came.
+/// The code bmo-testbed ends with where the harness it waited for went away.
 const HARNESS_GONE: i32 = 75;
 
-/// The line on the verb's standard input that says the close landed (bmo-testbed's `docs/boundary.md`,
-/// 「`close-line`」).
-const LANDED: &[u8] = b"done\n";
-
-/// The close lines held: the verb's process, which lets every line go once its standard input closes. Dropped, it
-/// closes that input and waits for the verb to end, killing it where it has not ended within `LET_GO_WITHIN`.
-/// Dropped without `landed`, each checkout's place in its line is kept for its next close.
-pub struct HeldLines {
-  child: Option<Child>,
-  input: Option<ChildStdin>,
+/// What a close stands on in one checkout: the commit of the close just ahead, or the remote's main where
+/// `commit` is none.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Onto {
+  pub checkout: PathBuf,
+  pub commit: Option<String>,
+  /// The checkout of the close that commit is in.
+  pub from: Option<PathBuf>,
+  /// The repositories the closes ahead hold.
+  pub also_holds: Vec<String>,
 }
 
-impl HeldLines {
-  /// Tells the verb the close landed, then lets the lines go.
-  pub fn landed(mut self) {
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Told {
+  Onto(Onto),
+  Clear(bool),
+  Held(bool),
+}
+
+// A line of the verb's standard output, or of its standard error.
+enum Heard {
+  Wrote(String),
+  Said(String),
+}
+
+/// A close's place in its lines: what the verb has told so far, and the words the close answers with.
+pub struct CloseQueue {
+  child: Child,
+  input: Option<ChildStdin>,
+  hearing: Receiver<Heard>,
+  ontos: BTreeMap<PathBuf, Onto>,
+  held: bool,
+  clear: bool,
+  last: String,
+}
+
+impl CloseQueue {
+  /// Stands the checkouts at `roots` in their lines, the verb run in `from`.
+  pub fn start(testbed: &Path, from: &Path, roots: &[PathBuf]) -> Result<Self, String> {
+    let mut command = Command::new(testbed);
+
+    command.arg("close-queue").current_dir(from);
+    for root in roots {
+      command.arg("--checkout").arg(root);
+    }
+
+    let mut child = command
+      .stdin(Stdio::piped())
+      .stdout(Stdio::piped())
+      .stderr(Stdio::piped())
+      .spawn()
+      .map_err(|why| format!("the close line could not be asked for: {why}"))?;
+    let (heard, hearing) = mpsc::channel();
+
+    if let Some(stdout) = child.stdout.take() {
+      let heard = heard.clone();
+
+      std::thread::spawn(move || {
+        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+          let _ = heard.send(Heard::Wrote(line));
+        }
+      });
+    }
+    if let Some(stderr) = child.stderr.take() {
+      std::thread::spawn(move || {
+        for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+          let _ = heard.send(Heard::Said(line));
+        }
+      });
+    }
+
+    Ok(Self {
+      input: child.stdin.take(),
+      child,
+      hearing,
+      ontos: BTreeMap::new(),
+      held: false,
+      clear: false,
+      last: String::new(),
+    })
+  }
+
+  /// Waits, on no clock, for the next thing the verb says and takes it in, handing `say` each line it says of
+  /// where it stands. Refused with what it said once it has ended.
+  pub fn hear(&mut self, say: &dyn Fn(&str)) -> Result<(), String> {
+    match self.hearing.recv() {
+      Ok(heard) => self.take(heard, say),
+      Err(_) => Err(self.ended()),
+    }
+  }
+
+  /// Takes in everything the verb has said by now.
+  pub fn catch_up(&mut self, say: &dyn Fn(&str)) -> Result<(), String> {
+    loop {
+      match self.hearing.try_recv() {
+        Ok(heard) => self.take(heard, say)?,
+        Err(TryRecvError::Empty) => return Ok(()),
+        Err(TryRecvError::Disconnected) => return Err(self.ended()),
+      }
+    }
+  }
+
+  /// What the close was last told to stand on in the checkout at `root`.
+  pub fn onto(&self, root: &Path) -> Option<&Onto> {
+    self.ontos.get(root)
+  }
+
+  /// Whether every line is held for the check last said to have passed.
+  pub fn held(&self) -> bool {
+    self.held
+  }
+
+  /// Whether every close that was ahead as this one stood aside has left.
+  pub fn clear(&self) -> bool {
+    self.clear
+  }
+
+  /// The checkout at `root` stands on `commit`, its check still to pass.
+  pub fn stands(&mut self, root: &Path, commit: &str) {
+    self.held = false;
+    self.tell(&json!({ "stands": { "checkout": root, "commit": commit } }));
+  }
+
+  /// The check passed. A `held` said before these words answers an earlier check and is dropped.
+  pub fn checked(&mut self, say: &dyn Fn(&str)) -> Result<(), String> {
+    self.catch_up(say)?;
+    self.held = false;
+    self.tell(&json!({ "checked": true }));
+    Ok(())
+  }
+
+  /// The close leaves its lines; it stands again, at the back, by saying what it stands on.
+  pub fn aside(&mut self) {
+    self.ontos.clear();
+    self.held = false;
+    self.clear = false;
+    self.tell(&json!({ "aside": true }));
+  }
+
+  // A verb already gone reads nothing, which its ended outputs tell.
+  fn tell(&mut self, words: &serde_json::Value) {
     if let Some(input) = self.input.as_mut() {
-      // A verb already gone holds no line and reads nothing.
-      let _ = input.write_all(LANDED);
+      let _ = writeln!(input, "{words}").and_then(|()| input.flush());
+    }
+  }
+
+  fn take(&mut self, heard: Heard, say: &dyn Fn(&str)) -> Result<(), String> {
+    match heard {
+      Heard::Said(line) => {
+        say(&line);
+        self.last = line;
+      }
+      Heard::Wrote(line) => match serde_json::from_str(&line) {
+        Ok(Told::Onto(onto)) => {
+          self.ontos.insert(onto.checkout.clone(), onto);
+        }
+        Ok(Told::Clear(clear)) => self.clear = clear,
+        Ok(Told::Held(held)) => self.held = held,
+        Err(why) => return Err(format!("the close line's words do not read ({why}): {line}")),
+      },
+    }
+
+    Ok(())
+  }
+
+  fn ended(&mut self) -> String {
+    drop(self.input.take());
+
+    let last = &self.last;
+
+    match self.child.wait().ok().and_then(|status| status.code()) {
+      Some(HARNESS_GONE) => {
+        format!("the harness this close runs in is gone before its close line came: {last}")
+      }
+      Some(code) => format!("the close line could not be held, the testbed ending with {code}: {last}"),
+      None => format!("the close line could not be held, the testbed ended by a signal: {last}"),
     }
   }
 }
 
-impl Drop for HeldLines {
+impl Drop for CloseQueue {
   fn drop(&mut self) {
     drop(self.input.take());
 
-    let Some(mut child) = self.child.take() else { return };
-    let pid = child.id();
-    let (ended, waited) = mpsc::channel();
+    let until = Instant::now() + LET_GO_WITHIN;
 
-    std::thread::spawn(move || {
-      let _ = ended.send(child.wait());
-    });
-
-    if waited.recv_timeout(LET_GO_WITHIN).is_err() {
-      // SAFETY: a signal to the verb this close started, still unwaited, so its pid is not yet reused.
-      unsafe { libc::kill(pid as i32, libc::SIGKILL) };
-      let _ = waited.recv();
-    }
-  }
-}
-
-// What the verb's two outputs tell while the close waits: a line it says of where it stands, that every line is
-// held, or that an output has ended.
-enum Heard {
-  Said(String),
-  Held,
-  Ended,
-}
-
-/// Holds the close line of every checkout at `roots` through the testbed's `close-line` verb, run in `from`,
-/// waiting however long the lines take and handing `say` every line the verb says of where it stands. The verb
-/// orders the lines itself. Refused with what the verb said where it ended before every line was held.
-pub fn hold_lines(
-  testbed: &Path,
-  from: &Path,
-  roots: &[&PathBuf],
-  say: &dyn Fn(&str),
-) -> Result<HeldLines, String> {
-  let mut command = Command::new(testbed);
-
-  command.arg("close-line").current_dir(from);
-  for root in roots {
-    command.arg("--checkout").arg(root);
-  }
-
-  let mut child = command
-    .stdin(Stdio::piped())
-    .stdout(Stdio::piped())
-    .stderr(Stdio::piped())
-    .spawn()
-    .map_err(|why| format!("the close line could not be asked for: {why}"))?;
-  let (heard, hearing) = mpsc::channel();
-
-  if let Some(stdout) = child.stdout.take() {
-    let heard = heard.clone();
-
-    std::thread::spawn(move || {
-      let mut lines = BufReader::new(stdout).lines();
-      let first = lines.next();
-
-      let _ = heard.send(if matches!(first, Some(Ok(_))) { Heard::Held } else { Heard::Ended });
-      lines.for_each(drop);
-    });
-  }
-  if let Some(stderr) = child.stderr.take() {
-    let heard = heard.clone();
-
-    std::thread::spawn(move || {
-      for line in BufReader::new(stderr).lines().map_while(Result::ok) {
-        let _ = heard.send(Heard::Said(line));
+    // Both outputs ending is the verb ending.
+    loop {
+      match self.hearing.recv_timeout(until.saturating_duration_since(Instant::now())) {
+        Ok(_) => {}
+        Err(RecvTimeoutError::Disconnected) => break,
+        Err(RecvTimeoutError::Timeout) => {
+          let _ = self.child.kill();
+          break;
+        }
       }
-
-      let _ = heard.send(Heard::Ended);
-    });
-  }
-  drop(heard);
-
-  let input = child.stdin.take();
-  let mut last = String::new();
-
-  // The wait has no clock: it ends once the lines are held, or once the verb has ended without holding them.
-  for told in hearing.iter() {
-    match told {
-      Heard::Said(line) => {
-        say(&line);
-        last = line;
-      }
-      Heard::Held => {
-        return Ok(HeldLines {
-          child: Some(child),
-          input,
-        });
-      }
-      Heard::Ended => {}
     }
+
+    let _ = self.child.wait();
   }
-
-  drop(input);
-  let code = child.wait().ok().and_then(|status| status.code());
-
-  Err(match code {
-    Some(HARNESS_GONE) => {
-      format!("the harness this close runs in is gone before its close line came: {last}")
-    }
-    Some(code) => format!("the close line could not be held, the testbed ending with {code}: {last}"),
-    None => format!("the close line could not be held, the testbed ended by a signal: {last}"),
-  })
 }

@@ -10,13 +10,20 @@ use super::git::git;
 use super::several::FAILED_REPOSITORY_LINE;
 use super::{Prepared, Steps};
 use crate::close_line::NEXT_VARIABLE;
-use crate::close_watch::{StepEnd, run_step_kept};
+use crate::close_watch::{StepEnd, run_step_cut};
 
 /// How a check names a log of its own, and how a failing one names the copy it kept apart.
 const LOG_MARKS: [&str; 2] = ["failing log kept: ", "log: "];
 
 /// The folder of the data root a check's own logs stand under.
 const LOG_FOLDER: &str = "testbed";
+
+/// How a check ended short of passing.
+pub(super) enum CheckEnd {
+  /// The close ended it, as what it checked is no longer what would land.
+  Cut,
+  Failed(String),
+}
 
 // The testbed's check of every checkout, each since its own base, run in `from` and watched. One that does not
 // pass says the repositories and steps the check named as failed, else its last line; one the close ended for
@@ -29,7 +36,8 @@ pub(super) fn check(
   steps: &Steps,
   owes: &[(&str, &Prepared)],
   several: bool,
-) -> Result<(), String> {
+  cut: &mut dyn FnMut() -> bool,
+) -> Result<(), CheckEnd> {
   let found: Vec<Option<String>> =
     owes.iter().map(|(_, prepared)| checkout_state(&prepared.root)).collect();
   let mut command = Command::new(steps.testbed);
@@ -40,33 +48,31 @@ pub(super) fn check(
   }
 
   let what = if several { "the combined check" } else { "the static check" };
-  let (ran, kept) = run_step_kept(command, what, &steps.clocks, &steps.running, steps.say);
+  let (ran, kept) = run_step_cut(command, what, &steps.clocks, &steps.running, steps.say, cut);
 
   ran.map_err(|end| {
-    with_logs(
-      match end {
-        StepEnd::Failed(why) => failed_steps(why, &kept),
-        StepEnd::Hung(why) => {
-          let stands: Vec<String> = owes
-            .iter()
-            .zip(&found)
-            .map(|((repository, prepared), found)| {
-              let against = checkout_against(&prepared.root, found.as_deref());
+    let why = match end {
+      StepEnd::Cut => return CheckEnd::Cut,
+      StepEnd::Failed(why) => failed_steps(why, &kept),
+      StepEnd::Hung(why) => {
+        let stands: Vec<String> = owes
+          .iter()
+          .zip(&found)
+          .map(|((repository, prepared), found)| {
+            let against = checkout_against(&prepared.root, found.as_deref());
 
-              match several {
-                true => format!("{repository}: {against}"),
-                false => against,
-              }
-            })
-            .collect();
+            match several {
+              true => format!("{repository}: {against}"),
+              false => against,
+            }
+          })
+          .collect();
 
-          format!("{why}; {}", stands.join("; "))
-        }
-      },
-      &kept,
-      data_root,
-      from,
-    )
+        format!("{why}; {}", stands.join("; "))
+      }
+    };
+
+    CheckEnd::Failed(with_logs(why, &kept, data_root, from))
   })
 }
 

@@ -11,7 +11,6 @@ use super::standing::{Closing, Standing, Stands};
 use super::{
   ALREADY_DEPLOYED, JobCloseArgs, Landing, Prepared, Reading, Steps, Took, opening, read_checkout,
 };
-use crate::close_line::HeldLines;
 use crate::same_repository;
 
 /// The checkouts a close of several is named, each at its top level as git names it, a path read from `from`;
@@ -47,8 +46,8 @@ pub struct Checkouts<'a> {
 
 /// Closes every checkout a job changed in one close (docs/cli.md, 「Several checkouts in one close」): each read
 /// first and every refusal said at once, what the item waits on in a repository none of these checkouts is of said
-/// as left unclosed, those with commits to push rebased and one check run over those that owe one outside their
-/// close lines, then, the lines held together and every main still where it was checked, each pushed in the order
+/// as left unclosed, those with commits to push stood in their close lines and rebased onto the closes ahead, one check
+/// run over those that owe one, then, the lines held together and every main where it was checked, each pushed in the order
 /// their declarations ask, after which the consumers' locks are brought up for those pushed. `tell` is handed
 /// each repository's standing as it moves, several at once where they move together. What comes back is what the
 /// close says of every checkout, each line opening with its repository, and what the locks' update said.
@@ -197,8 +196,7 @@ pub fn close_checkouts(
   }
 
   if let Some(held) = held {
-    // A close stopped at a push keeps its places in the lines.
-    landing.let_go(held, if refused.is_some() { drop } else { HeldLines::landed });
+    landing.let_go(held);
   }
 
   let locks = bring_up_locks(steps, checkouts.from, &landed);

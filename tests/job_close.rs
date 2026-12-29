@@ -138,7 +138,7 @@ pub(crate) fn main_of(remote: &Path) -> String {
 }
 
 // A second clone of the remote with a commit of its own, not yet pushed.
-fn other_clone(remote: &Path) -> tempfile::TempDir {
+pub(crate) fn other_clone(remote: &Path) -> tempfile::TempDir {
   let other = tempfile::tempdir().expect("another clone");
 
   git(other.path(), &["clone", "-q", &remote.display().to_string(), "."]);
@@ -199,16 +199,36 @@ pub(crate) fn executable(path: &Path, body: &str) {
   );
 }
 
-// A testbed stand-in: its `close-line` holds as the real verb does, `before` run first, then one line said and the
-// lines held until its standard input ends, each hold, each line it is told and its letting go written to the file
-// `held_lines` reads; its `dependents` writes the last of those lines and its own words to the file `locks_asked`
-// reads, and runs `$0.locks-then` where a test wrote one, else says nothing and passes; every other verb runs
-// `body`.
+// A testbed stand-in: its `close-queue` tells each checkout to stand on main, answers each `checked` with `held`
+// once `before` has run, and writes its words, each `held` and its leaving to the file `held_lines` reads; its
+// `dependents` writes the last of those lines and its own words to the file `locks_asked` reads, and runs
+// `$0.locks-then` where a test wrote one, else says nothing and passes; every other verb runs `body`.
 pub(crate) fn testbed_stand_in(path: &Path, before: &str, body: &str) {
+  let queue = r#"if [ "$1" = close-queue ]; then
+  echo "$@" >> "$0.lines"
+  shift
+  while [ $# -ge 2 ]; do
+    printf '{"onto":{"checkout":"%s","commit":null,"from":null,"alsoHolds":[]}}\n' "$2"
+    shift 2
+  done
+  while IFS= read -r said; do
+    case "$said" in
+      '{"checked"'*)
+        BEFORE
+        echo held >> "$0.lines"
+        echo '{"held":true}';;
+    esac
+  done
+  echo 'let go' >> "$0.lines"
+  exit 0
+fi
+"#
+  .replace("BEFORE", if before.is_empty() { ":" } else { before });
+
   executable(
     path,
     &format!(
-      "#!/bin/sh\nif [ \"$1\" = close-line ]; then\n  echo \"$@\" >> \"$0.lines\"\n  :\n  {before}\n  echo 'close line: holding'\n  cat >> \"$0.lines\"\n  echo 'let go' >> \"$0.lines\"\n  exit 0\nfi\nif [ \"$1\" = dependents ]; then\n  tail -n 1 \"$0.lines\" >> \"$0.locks\"\n  echo \"$@\" >> \"$0.locks\"\n  [ ! -f \"$0.locks-then\" ] || . \"$0.locks-then\"\n  exit 0\nfi\n{body}"
+      "#!/bin/sh\n{queue}if [ \"$1\" = dependents ]; then\n  tail -n 1 \"$0.lines\" >> \"$0.locks\"\n  echo \"$@\" >> \"$0.locks\"\n  [ ! -f \"$0.locks-then\" ] || . \"$0.locks-then\"\n  exit 0\nfi\n{body}"
     ),
   );
 }
@@ -269,7 +289,7 @@ fn testbed_at(dir: &Path) -> (PathBuf, PathBuf) {
   (path, calls)
 }
 
-// A testbed stand-in whose every verb but `close-line` fails.
+// A testbed stand-in whose every verb but `close-queue` fails.
 fn failing_testbed_at(dir: &Path) -> PathBuf {
   let path = dir.join("bmo-testbed-failing");
 
@@ -343,16 +363,16 @@ fn said_close(
 
 // A checkout whose first commit stands on its remote's main and is recorded live, and whose second is the job's
 // own, not yet pushed.
-struct Closable {
-  repo: tempfile::TempDir,
-  data: tempfile::TempDir,
+pub(crate) struct Closable {
+  pub(crate) repo: tempfile::TempDir,
+  pub(crate) data: tempfile::TempDir,
   _deploy_root: tempfile::TempDir,
-  remote: tempfile::TempDir,
-  base: String,
-  head: String,
+  pub(crate) remote: tempfile::TempDir,
+  pub(crate) base: String,
+  pub(crate) head: String,
 }
 
-fn closable() -> Closable {
+pub(crate) fn closable() -> Closable {
   let repo = tempfile::tempdir().expect("a repository");
   let data = tempfile::tempdir().expect("a data root");
   let deploy_root = tempfile::tempdir().expect("a deploy root");
@@ -675,9 +695,9 @@ fn a_log_a_check_named_by_a_relative_path_is_read_from_where_the_testbed_keeps_i
   );
 }
 
-// The check runs before the close line is taken, its seats standing next, and the line holds the push alone.
+// The close stands in its line before its check, whose seats stand next, and pushes once the line is held.
 #[test]
-fn a_close_checks_outside_its_close_line_and_holds_it_to_push() {
+fn a_close_stands_in_its_line_checks_and_pushes_once_the_line_is_held() {
   let closable = closable();
   let testbed = closable.data.path().join("bmo-testbed");
   let lines = closable.data.path().join("bmo-testbed.lines");
@@ -694,20 +714,20 @@ fn a_close_checks_outside_its_close_line_and_holds_it_to_push() {
   assert_eq!(
     held_lines(&testbed),
     [
+      format!("close-queue --checkout {}", closable.repo.path().display()),
       "check next=1".to_owned(),
-      format!("close-line --checkout {}", git(closable.repo.path(), &["rev-parse", "--show-toplevel"])),
+      "held".to_owned(),
       "push".to_owned(),
-      "done".to_owned(),
       "let go".to_owned(),
     ]
   );
   assert_eq!(main_of(closable.remote.path()), closable.head);
 }
 
-// Another close lands while this one waits for its line: the line is let go, the commit is rebased onto that main
-// and checked since it outside the line, and only then pushed.
+// A push that stands in no line moves main before the lines are held: the close keeps its place, rebases onto that
+// main, checks since it, and only then pushes.
 #[test]
-fn a_main_moved_while_the_close_waited_for_its_line_is_checked_again_outside_it() {
+fn a_main_pushed_from_outside_the_line_is_checked_again_before_the_push() {
   let closable = closable();
   let other = other_clone(closable.remote.path());
   let testbed = closable.data.path().join("bmo-testbed");
@@ -729,7 +749,7 @@ fn a_main_moved_while_the_close_waited_for_its_line_is_checked_again_outside_it(
     .map(|line| line.split(' ').next().unwrap_or_default().to_owned())
     .collect();
 
-  assert_eq!(held, ["check", "close-line", "let", "check", "close-line", "done", "let"]);
+  assert_eq!(held, ["close-queue", "check", "held", "check", "held", "let"]);
   assert_eq!(git(closable.repo.path(), &["rev-parse", "HEAD^"]), moved);
   assert_eq!(main_of(closable.remote.path()), rebased);
   assert_eq!(
@@ -745,49 +765,6 @@ fn a_main_moved_while_the_close_waited_for_its_line_is_checked_again_outside_it(
     "{lines:?}"
   );
   assert_eq!(told, vec![Standing::Testing, Standing::WaitingBatch(rebased)]);
-}
-
-// Main moves under each of three checks: the fourth check keeps the line, so the close lands.
-#[test]
-fn a_close_pushed_past_three_times_keeps_its_line_through_its_check() {
-  let closable = closable();
-  let other = other_clone(closable.remote.path());
-  let testbed = closable.data.path().join("bmo-testbed");
-
-  testbed_stand_in(
-    &testbed,
-    "",
-    &format!(
-      "echo check >> \"$0.lines\"\n[ \"$(grep -c '^check' \"$0.lines\")\" -gt 3 ] && exit 0\n{}\n",
-      lands_elsewhere(other.path())
-    ),
-  );
-
-  run_close(closable.repo.path(), closable.data.path(), "Land the second page", None, &testbed)
-    .expect("closed");
-
-  let held: Vec<String> = held_lines(&testbed)
-    .into_iter()
-    .map(|line| line.split(' ').next().unwrap_or_default().to_owned())
-    .collect();
-
-  assert_eq!(
-    held,
-    [
-      "check",
-      "close-line",
-      "let",
-      "check",
-      "close-line",
-      "let",
-      "check",
-      "close-line",
-      "check",
-      "done",
-      "let"
-    ]
-  );
-  assert_eq!(main_of(closable.remote.path()), git(closable.repo.path(), &["rev-parse", "HEAD"]));
 }
 
 // A commit made in the checkout while the close checks was never examined: the checked commit alone is pushed.
@@ -843,7 +820,7 @@ fn a_rebase_that_conflicts_is_aborted_and_refuses_the_close_naming_the_path() {
   assert_eq!(git(closable.repo.path(), &["status", "--porcelain=v1", "--untracked-files=no"]), "");
   assert!(!calls.exists(), "nothing is checked");
   assert_eq!(told, vec![]);
-  assert_eq!(held_lines(&testbed), Vec::<String>::new());
+  assert_eq!(held_lines(&testbed).last().map(String::as_str), Some("let go"));
 }
 
 // A checkout holding uncommitted changes to tracked files is not rebased.
@@ -876,7 +853,7 @@ fn a_close_whose_harness_is_gone_before_its_line_came_is_refused_with_what_the_t
 
   executable(
     &testbed,
-    "#!/bin/sh\n[ \"$1\" = close-line ] || exit 0\necho 'close line: the harness is gone' >&2\nexit 75\n",
+    "#!/bin/sh\n[ \"$1\" = close-queue ] || exit 0\necho 'close line: the harness is gone' >&2\nexit 75\n",
   );
 
   let (closed, told) =
@@ -886,7 +863,7 @@ fn a_close_whose_harness_is_gone_before_its_line_came_is_refused_with_what_the_t
     closed.expect_err("no line"),
     "the harness this close runs in is gone before its close line came: close line: the harness is gone"
   );
-  assert_eq!(told, vec![Standing::Testing, Standing::GivenUp]);
+  assert_eq!(told, vec![]);
   assert_eq!(main_of(closable.remote.path()), closable.base);
 }
 
@@ -909,10 +886,6 @@ fn a_push_main_refuses_after_the_check_ends_the_close_with_the_way_to_close_agai
   );
   assert_eq!(told, vec![Standing::Testing, Standing::GivenUp]);
   assert_eq!(main_of(closable.remote.path()), closable.base);
-  assert!(
-    !held_lines(&testbed).contains(&"done".to_owned()),
-    "a close that pushed nothing keeps its place"
-  );
 }
 
 #[test]

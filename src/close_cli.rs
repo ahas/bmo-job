@@ -116,6 +116,7 @@ async fn closed(args: JobCloseArgs, item_number: Option<i64>) -> u8 {
   let running_now = running.clone();
   let owed = Owed::default();
   let owed_now = owed.clone();
+  let roots = vec![root.clone()];
   let close = tokio::task::spawn_blocking(move || {
     let steps = job_close::Steps {
       testbed: Path::new("bmo-testbed"),
@@ -129,7 +130,7 @@ async fn closed(args: JobCloseArgs, item_number: Option<i64>) -> u8 {
     })
   });
 
-  awaited(close, running, item, stop(), move || owed.left()).await
+  awaited(close, (running, roots), item, stop(), move || owed.left()).await
 }
 
 // Where the item's closes stand, as the close reads them before it touches a checkout: the record and the hand,
@@ -179,6 +180,7 @@ async fn closed_checkouts(args: JobCloseArgs, item_number: Option<i64>, paths: V
   let running_now = running.clone();
   let owed = Owed::default();
   let owed_now = owed.clone();
+  let stopped_roots = roots.clone();
   let close = tokio::task::spawn_blocking(move || {
     let steps = job_close::Steps {
       testbed: Path::new("bmo-testbed"),
@@ -197,7 +199,7 @@ async fn closed_checkouts(args: JobCloseArgs, item_number: Option<i64>, paths: V
     })
   });
 
-  awaited(close, running, item, stop(), move || owed.left()).await
+  awaited(close, (running, stopped_roots), item, stop(), move || owed.left()).await
 }
 
 // Each repository's standing the item does not carry yet, or carries as `testing`: kept before its write and let
@@ -244,11 +246,12 @@ impl Owed {
 }
 
 // A close run to its end, or to the run's stop: told to stop, the run has no wait left in it: the step it runs is
-// ended with everything under it, what `left` names is written once, each repository still `testing` off, and
-// the close's own thread ends with the process rather than going on to write after it.
+// ended with everything under it, the checkouts are taken off the commits of the closes ahead, what `left` names
+// is written once, each repository still `testing` off, and the close's own thread ends with the process rather
+// than going on to write after it.
 async fn awaited(
   close: tokio::task::JoinHandle<Result<Vec<String>, String>>,
-  running: Running,
+  (running, roots): (Running, Vec<PathBuf>),
   item: Option<(JobClient, i64, bool)>,
   stop: Stop,
   left: impl FnOnce() -> Vec<Stands>,
@@ -272,9 +275,20 @@ async fn awaited(
       }
     },
     () = stop => {
-      let ended = tokio::task::spawn_blocking(move || running.take_down(&job_close::Clocks::default()))
-        .await
-        .unwrap_or_default();
+      let ended = tokio::task::spawn_blocking(move || {
+        let ended = running.take_down(&job_close::Clocks::default());
+        let _moving = running.moving();
+
+        for root in &roots {
+          if let Err(why) = job_close::restore(root) {
+            eprintln!("job-close: {why}");
+          }
+        }
+
+        ended
+      })
+      .await
+      .unwrap_or_default();
 
       if !ended.is_empty() {
         eprintln!("job-close: ended what the step was running: {}", ended.join("; "));

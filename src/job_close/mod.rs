@@ -9,17 +9,18 @@ mod declaration;
 mod git;
 mod locks;
 mod refusals;
+mod rounds;
 mod several;
+mod stacked;
 mod standing;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::close_line::{HeldLines, hold_lines};
+use crate::close_line::CloseQueue;
 use crate::close_watch::{RealTime, Running, StepTime};
 
-use checks::check;
 pub use checks::local_log;
 pub use declaration::deployed_commit_of;
 use declaration::{declaration, names_deploy_tree};
@@ -31,6 +32,7 @@ use locks::bring_up_locks;
 pub use refusals::commits_refusal;
 use refusals::{message_refusal, reasons_refusal};
 pub use several::{Checkouts, FAILED_REPOSITORY_LINE, checkout_roots, close_checkouts};
+pub use stacked::restore;
 use standing::refused_before;
 pub use standing::{
   ANSWER_WITHIN, Closing, STANDING_WITHIN, Standing, Stands, entry_of, keep_record, keep_standings,
@@ -122,13 +124,9 @@ pub struct JobCloseArgs {
   pub skip_suite: Option<String>,
 }
 
-/// How many times a close lets its lines go because a main moved under its check, before it keeps them through
-/// its next check.
-const PUSHED_PAST: usize = 3;
-
 /// Closes a job's change: checks what the job changed, pushes its commits onto the remote's main, and leaves the
-/// commit waiting there for its repository's batch deployment. A close with commits to push rebases and checks
-/// outside its repository's close line and holds the line to find main where it checked it and to push. The check
+/// commit waiting there for its repository's batch deployment. A close with commits to push stands in its
+/// repository's close line, rebases onto the closes ahead and checks while they do, and pushes once it is first. The check
 /// runs as `steps` says, watched. `closing` says where the item's record
 /// stands and whose hand closes, and a head the record does not permit is refused before anything is read. `tell`
 /// is handed where the close stands as it moves: testing once the check starts, waiting for the batch once the
@@ -226,6 +224,9 @@ fn read_checkout(
   repository: &str,
   closing: &Closing,
 ) -> Result<Reading, String> {
+  // A close that was killed may have left the checkout on another close's commits.
+  stacked::restore(root)?;
+
   let head =
     git(root, &["rev-parse", "HEAD"]).map_err(|why| format!("the checkout is on no commit: {why}"))?;
   let deploys = names_deploy_tree(root)?;
@@ -270,70 +271,6 @@ fn read_checkout(
     notes,
     deploys,
   }))
-}
-
-impl Prepared {
-  // The remote fetched again and, where its main no longer stands under `HEAD`, the job's commits rebased onto it,
-  // said in one line. A checkout whose `HEAD` is no longer the one the close read, or with uncommitted changes to
-  // tracked files, is not rebased, and a rebase that stops on a conflict is aborted, leaving the checkout as it
-  // was; all are refused.
-  fn onto_main(&mut self) -> Result<(), String> {
-    let main = fetched_main(&self.root)?;
-    let stands = git(&self.root, &["rev-parse", "HEAD"])?;
-
-    if stands != self.head {
-      return Err(format!(
-        "the checkout's HEAD moved from {} to {} while the close ran, so nothing more of it is checked or pushed; close again",
-        short_of(&self.head),
-        short_of(&stands)
-      ));
-    }
-
-    if !is_ancestor(&self.root, &main.tip, &self.head) {
-      let changed = git(&self.root, &["diff", "--name-only", "HEAD"])?;
-
-      if !changed.is_empty() {
-        let paths: Vec<&str> = changed.lines().collect();
-
-        return Err(format!(
-          "{} has moved on, and the checkout holds uncommitted changes to {}, so it is not rebased; commit them or put them aside and close again",
-          main.name(),
-          paths.join(", ")
-        ));
-      }
-
-      if let Err(why) = git(&self.root, &["rebase", "--quiet", &main.tip]) {
-        let conflicted = git(&self.root, &["diff", "--name-only", "--diff-filter=U"]).unwrap_or_default();
-        let _ = git(&self.root, &["rebase", "--abort"]);
-        let paths = conflicted.lines().collect::<Vec<_>>().join(", ");
-
-        return Err(format!(
-          "the rebase onto {} stopped on a conflict in {} and was aborted, the checkout left as it was ({why}); rebase by hand with {}, resolve it and close again",
-          main.name(),
-          if paths.is_empty() { "an unnamed path".to_owned() } else { paths },
-          main.bring_up()
-        ));
-      }
-
-      let moved_from = std::mem::replace(&mut self.head, git(&self.root, &["rev-parse", "HEAD"])?);
-
-      self.notes.push(format!(
-        "rebased: HEAD moved from {} onto {}, and stands on {}",
-        short_of(&moved_from),
-        main.name(),
-        short_of(&self.head)
-      ));
-    }
-
-    self.to_push = !is_ancestor(&self.root, &self.head, &main.tip);
-    if self.to_push {
-      self.base = main.tip.clone();
-      self.own = own_commits(&self.root, &self.base)?;
-    }
-    self.main = main;
-    self.deploys = names_deploy_tree(&self.root)?;
-    Ok(())
-  }
 }
 
 // A checked commit landed: pushed where main lacks it, with the lines the close says of it and where it then
@@ -400,10 +337,13 @@ impl Landing<'_> {
     self.now().saturating_duration_since(at)
   }
 
-  // The lines let go by `how`, their time held counted.
-  fn let_go(&mut self, lines: HeldLines, how: fn(HeldLines)) {
-    how(lines);
+  // The lines left, their time held counted.
+  fn let_go(&mut self, queue: CloseQueue) {
+    drop(queue);
+    self.count_held();
+  }
 
+  fn count_held(&mut self) {
     if let Some(since) = self.took.holding.take() {
       self.took.held += self.since(since);
     }
@@ -427,83 +367,6 @@ impl Landing<'_> {
       self.took.held.as_secs(),
       self.took.pushing.as_secs()
     )
-  }
-
-  // Every checkout with commits to push rebased and all of them checked outside their close lines, then the lines
-  // taken and each main read again: where every one stands as it was checked, the lines are answered held, for the
-  // pushes. Where one moved the lines are let go and the rest is done again, save after `PUSHED_PAST` times, when
-  // they are kept through the next check. `checking` is told once, before the first check.
-  fn checked_in_lines(
-    &mut self,
-    owes: &mut [Owed],
-    order: &[usize],
-    checking: &mut dyn FnMut(&[Owed]),
-  ) -> Result<Option<HeldLines>, String> {
-    let several = self.several;
-    let named = |repository: &str, why: String| match several {
-      true => format!("{repository}: {why}"),
-      false => why,
-    };
-    let mut held: Option<HeldLines> = None;
-    let mut pushed_past = 0;
-    let mut told = false;
-
-    loop {
-      for &at in order {
-        let (repository, prepared) = &mut owes[at];
-
-        if prepared.to_push {
-          prepared.onto_main().map_err(|why| named(repository, why))?;
-        }
-      }
-
-      if !told {
-        told = true;
-        checking(owes);
-      }
-
-      // The check reads the checkouts as they were given; their lines are asked for in push order.
-      let checked: Vec<(&str, &Prepared)> =
-        owes.iter().map(|(repository, prepared)| (repository.as_str(), prepared)).collect();
-
-      let began = self.now();
-
-      check(self.from, self.data_root, self.steps, &checked, self.several)?;
-      self.took.checking += self.since(began);
-      self.took.checks += 1;
-
-      let pushing = || order.iter().map(|&at| &owes[at]).filter(|(_, prepared)| prepared.to_push);
-      let roots: Vec<&PathBuf> = pushing().map(|(_, prepared)| &prepared.root).collect();
-
-      if held.is_some() || roots.is_empty() {
-        return Ok(held);
-      }
-
-      let asked = self.now();
-      let lines = hold_lines(self.steps.testbed, self.from, &roots, self.steps.say)?;
-
-      self.took.waiting += self.since(asked);
-      self.took.holding = Some(self.now());
-
-      let mut moved = false;
-
-      for (repository, prepared) in pushing() {
-        moved |=
-          fetched_main(&prepared.root).map_err(|why| named(repository, why))?.tip != prepared.main.tip;
-      }
-
-      if !moved {
-        return Ok(Some(lines));
-      }
-
-      pushed_past += 1;
-      // Where they are not kept, the lines are let go before the next round asks for them.
-      if pushed_past >= PUSHED_PAST {
-        held = Some(lines);
-      } else {
-        self.let_go(lines, drop);
-      }
-    }
   }
 }
 
@@ -552,7 +415,7 @@ fn merged(
   let (landed, standing) = landing.land(&prepared)?;
 
   if let Some(held) = held {
-    landing.let_go(held, HeldLines::landed);
+    landing.let_go(held);
   }
 
   lines.extend(landed);

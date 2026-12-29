@@ -299,8 +299,8 @@ fn every_checkout_passing_is_pushed_base_library_first_and_each_pair_written() {
   assert_eq!(
     held_lines(&testbed),
     [
-      format!("close-line --checkout {} --checkout {}", top(&library), top(&consumer)),
-      "done".to_owned(),
+      format!("close-queue --checkout {} --checkout {}", top(&library), top(&consumer)),
+      "held".to_owned(),
       "let go".to_owned()
     ],
     "one hold over both lines, asked in push order"
@@ -432,7 +432,7 @@ fn a_check_that_fails_pushes_nothing_takes_the_pairs_off_and_names_the_failed_re
     ],
     "the record's order is the order the change goes live, so the base library stands first"
   );
-  assert_eq!(held_lines(&testbed), Vec::<String>::new(), "a change that fails takes no line");
+  assert!(!held_lines(&testbed).contains(&"held".to_owned()), "a change that fails never holds its lines");
   assert_eq!(main_of(consumer.remote.path()), consumer.base);
   assert_eq!(main_of(library.remote.path()), library.base);
 }
@@ -465,10 +465,6 @@ fn a_refused_second_push_leaves_the_first_on_main_and_a_second_run_closes_the_re
     locks_asked(&testbed),
     ["let go".to_owned(), locks_of(&[(web.repo.path(), &web.base)])],
     "what landed before the refusal has its consumers' locks asked for, the line let go first"
-  );
-  assert!(
-    !held_lines(&testbed).contains(&"done".to_owned()),
-    "a close stopped at a push keeps its places"
   );
   assert_eq!(
     told,
@@ -522,7 +518,7 @@ fn a_refused_second_push_leaves_the_first_on_main_and_a_second_run_closes_the_re
 }
 
 // Another close lands on one repository's main while this close waits for its lines: every line is let go, that
-// checkout is rebased onto it, and the whole set is checked again before the lines are taken again.
+// checkout is rebased onto it, and the whole set is checked again, its places in the lines kept.
 #[test]
 fn a_main_moved_while_the_lines_were_waited_for_is_rebased_onto_and_checked_since() {
   let data = tempfile::tempdir().expect("a data root");
@@ -558,11 +554,15 @@ fn a_main_moved_while_the_lines_were_waited_for_is_rebased_onto_and_checked_sinc
       set_of(&[(&web, &web.base), (&api, &moved)])
     )
   );
-  let held = format!("close-line --checkout {} --checkout {}", top(&web), top(&api));
-
   assert_eq!(
     held_lines(&testbed),
-    [held.clone(), "let go".to_owned(), held, "done".to_owned(), "let go".to_owned()]
+    [
+      format!("close-queue --checkout {} --checkout {}", top(&web), top(&api)),
+      "held".to_owned(),
+      "held".to_owned(),
+      "let go".to_owned()
+    ],
+    "one place in the lines, kept through the second check"
   );
   assert!(
     lines.contains(&format!(
@@ -642,7 +642,7 @@ fn a_rebase_that_conflicts_in_one_checkout_refuses_the_close_before_anything_is_
   assert!(!calls.exists(), "nothing is checked");
   assert!(told.is_empty(), "no pair is written");
   assert_eq!(main_of(web.remote.path()), web.base);
-  assert_eq!(held_lines(&testbed), Vec::<String>::new());
+  assert_eq!(held_lines(&testbed).last().map(String::as_str), Some("let go"));
 }
 
 #[test]

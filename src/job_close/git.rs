@@ -170,6 +170,20 @@ fn followed_remote(root: &Path) -> String {
     .unwrap_or_else(|| "origin".to_owned())
 }
 
+// The commit of a close ahead brought into the checkout at `root` from the checkout `from` of that close, where
+// the two share no store of objects.
+pub(super) fn fetch_commit(root: &Path, from: Option<&Path>, commit: &str) -> Result<(), String> {
+  if git(root, &["cat-file", "-e", &format!("{commit}^{{commit}}")]).is_ok() {
+    return Ok(());
+  }
+
+  let from = from.ok_or_else(|| format!("the commit ahead, {}, is nowhere to be read", short_of(commit)))?;
+
+  remote_git(root, &["fetch", "--quiet", &from.to_string_lossy(), commit]).map(drop).map_err(|why| {
+    format!("the commit ahead, {}, could not be fetched from {}: {why}", short_of(commit), from.display())
+  })
+}
+
 // The checked `head` pushed onto the remote's main. A push the remote refuses, its main moved by a push that stood
 // in no close line here, says to close again, which rebases onto that main and checks it.
 pub(super) fn push(root: &Path, main: &Main, head: &str) -> Result<(), String> {

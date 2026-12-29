@@ -61,12 +61,14 @@ pub enum StepEnd {
   Failed(String),
   /// The close ended it for writing nothing: how long, its last line and what was still running.
   Hung(String),
+  /// The caller of `run_step_cut` asked for it to end.
+  Cut,
 }
 
 /// The step a close is running now, which a stop ends with everything under it. A step is started and held
 /// under one lock, so a stop either finds it held or comes first and keeps it from starting.
 #[derive(Clone, Debug, Default)]
-pub struct Running(Arc<Mutex<Holding>>);
+pub struct Running(Arc<Mutex<Holding>>, Arc<Mutex<()>>);
 
 // The leader of the step running now, and whether the close has been told to stop.
 #[derive(Debug, Default)]
@@ -94,6 +96,16 @@ impl Running {
     Ok(child)
   }
 
+  /// Held while a checkout is moved, so a stop puts checkouts back only between moves.
+  pub fn moving(&self) -> std::sync::MutexGuard<'_, ()> {
+    self.1.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+  }
+
+  /// Whether the close has been told to stop.
+  pub fn stopped(&self) -> bool {
+    self.holding().stopped
+  }
+
   fn release(&self) {
     self.holding().leader = None;
   }
@@ -118,11 +130,24 @@ impl Running {
 /// it ended it answers its last whole lines, oldest first, so a caller reads what a step that did not pass said of
 /// itself.
 pub fn run_step_kept(
+  command: Command,
+  what: &str,
+  clocks: &Clocks,
+  running: &Running,
+  say: &dyn Fn(&str),
+) -> (Result<(), StepEnd>, Vec<String>) {
+  run_step_cut(command, what, clocks, running, say, &mut || false)
+}
+
+/// `run_step_kept` for a step that may stop mattering: once `cut`, asked at each look, answers true, this step
+/// alone is ended with every process under it, and it is `Cut`.
+pub fn run_step_cut(
   mut command: Command,
   what: &str,
   clocks: &Clocks,
   running: &Running,
   say: &dyn Fn(&str),
+  cut: &mut dyn FnMut() -> bool,
 ) -> (Result<(), StepEnd>, Vec<String>) {
   let not_started = |why: std::io::Error| StepEnd::Failed(format!("{what} could not be started: {why}"));
   let heard = match HeardFile::make() {
@@ -164,6 +189,14 @@ pub fn run_step_kept(
       Ok(Some(status)) => break Some(status),
       Ok(None) => {}
       Err(_) => break None,
+    }
+
+    if cut() {
+      end_tree(leader, clocks);
+      let _ = child.wait();
+      running.release();
+
+      return (Err(StepEnd::Cut), kept_lines(&moved));
     }
 
     let quiet = quiet_for(&moved, &heard, time);
