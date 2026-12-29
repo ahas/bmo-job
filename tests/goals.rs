@@ -7,11 +7,11 @@ use crate::support::build_item;
 use std::collections::BTreeMap;
 
 use bmo_job_client::{
-  EventQuery, Goal, GoalChange, GoalMoves, GoalProgress, GoalQuery, GoalRead, GoalState, GoalWhole,
-  ItemChange, ItemState, NewGoal, NewItem, UnsortedQuery,
+  ApprovalGiven, EventQuery, Frozen, Goal, GoalChange, GoalMoves, GoalProgress, GoalQuery, GoalRead,
+  GoalState, GoalWhole, ItemChange, ItemState, LeaseAsk, NewGoal, NewItem, UnsortedQuery,
 };
 
-use support::Service;
+use support::{AT_ONCE, Service};
 
 fn new_goal(scope: &str, title: &str) -> NewGoal {
   NewGoal {
@@ -331,4 +331,73 @@ async fn the_unsorted_items_of_a_list_are_those_that_should_stand_under_a_goal()
     ..query
   };
   assert!(ids(&held).await.is_empty());
+}
+
+#[tokio::test]
+async fn a_person_s_move_of_an_item_and_its_follow_up_marks_both_as_placed() {
+  let service = Service::start().await;
+  let client = service.client();
+  let goal = client.create_goal(&new_goal(LIST, "Mend the roof")).await.expect("set");
+  let source = client.create_item(&filed(&[])).await.expect("raised");
+  let follow = NewItem {
+    raised_by: Some(source.id),
+    ..filed(&[])
+  };
+  let follow = client.create_item(&follow).await.expect("raised");
+
+  let moves = GoalMoves {
+    ids: vec![source.id, follow.id],
+    goal: Some(Some(goal.id)),
+    by_person: true,
+  };
+  let moved = client.move_to_goal(&moves).await.expect("moved");
+  let placed: Vec<_> = moved
+    .changed
+    .iter()
+    .map(|item| item.labels.get("goal-by").map(String::as_str))
+    .collect();
+  assert_eq!(placed, [Some("person"), Some("person")]);
+}
+
+#[tokio::test]
+async fn a_goal_label_a_lease_holds_fixed_is_neither_moved_nor_inherited() {
+  let service = Service::start().await;
+  let client = service.client();
+  let goal = client.create_goal(&new_goal(LIST, "Mend the roof")).await.expect("set");
+  let source = client.create_item(&filed(&[])).await.expect("raised");
+  let follow = NewItem {
+    raised_by: Some(source.id),
+    queue_name: "fixed".into(),
+    ..filed(&[])
+  };
+  let follow = client.create_item(&follow).await.expect("raised");
+  let approval = ItemChange {
+    approval: Some(ApprovalGiven::default()),
+    ..ItemChange::default()
+  };
+  service.approver().change_item(follow.id, &approval).await.expect("opened");
+  let ask = LeaseAsk {
+    queue_name: "fixed".into(),
+    holder_name: "taker".into(),
+    ttl_ms: 60_000,
+    frozen: Some(Frozen {
+      labels: vec!["goal".into()],
+      ..Frozen::default()
+    }),
+    ..LeaseAsk::default()
+  };
+  client.take_lease(&ask, &AT_ONCE).await.expect("answered").expect("a lease");
+
+  let moves = GoalMoves {
+    ids: vec![follow.id],
+    goal: Some(Some(goal.id.clone())),
+    by_person: true,
+  };
+  let answered = client.move_to_goal(&moves).await.expect("answered");
+  assert_eq!(answered.refused[0].code, "item-frozen");
+  client
+    .change_item(source.id, &relabelled(&[("goal", &goal.id)]))
+    .await
+    .expect("the source moves");
+  assert_eq!(goal_of(&service, follow.id).await, None);
 }

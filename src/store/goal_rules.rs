@@ -3,12 +3,16 @@
 
 use std::collections::VecDeque;
 
+use sqlx::{QueryBuilder, Sqlite};
+
 use bmo_job_client::{
   Code, GoalMoves, GoalState, Item, ItemState, ItemsRelabeled, Labels, UnsortedItem, UnsortedQuery,
 };
 
 use super::goals::{GOAL_LABEL, GoalList, find_goal};
 use super::items::{find_item, item_at, refused, save_item, told_changed};
+use super::label_values::refuse_unknown_label_values;
+use super::leases::refuse_frozen_change;
 use super::{OWN_NAME, Store, Tx, listed};
 use crate::access::Caller;
 use crate::refusal::Refusal;
@@ -162,8 +166,15 @@ pub(super) fn inherit(labels: &mut Labels, goal: String) {
 }
 
 /// Where the item `source` was newly put under a goal from what `before` held, puts the items raised from it that
-/// name none under it too, and theirs in turn.
-pub(super) async fn pass_on(tx: &mut Tx, now: i64, source: &Item, before: &Labels) -> Result<(), Refusal> {
+/// name none under it too, and theirs in turn. Those in `left` are moved by the same call and are left to it, and
+/// one whose lease holds the label fixed stays as it is.
+pub(super) async fn pass_on(
+  tx: &mut Tx,
+  now: i64,
+  source: &Item,
+  before: &Labels,
+  left: &[i64],
+) -> Result<(), Refusal> {
   if named_goal(&source.labels) == named_goal(before) {
     return Ok(());
   }
@@ -173,13 +184,18 @@ pub(super) async fn pass_on(tx: &mut Tx, now: i64, source: &Item, before: &Label
       .bind(source)
       .fetch_all(&mut **tx)
       .await?;
-    for id in raised {
+    for id in raised.into_iter().filter(|id| !left.contains(id)) {
       let mut item = item_at(tx, id).await?;
       let list = GoalList::of_item(item.scope.as_deref(), item.account);
       let Some(goal) = inherited(tx, &labels, Standing::of(&item, list.as_ref())).await? else {
         continue;
       };
+      let before = item.clone();
       inherit(&mut item.labels, goal);
+      match refuse_frozen_change(tx, &before, &item).await {
+        Err(refusal) if refusal.code == Code::ItemFrozen => continue,
+        judged => judged?,
+      }
       item.changed_at = now;
       save_item(tx, &item).await?;
       told_changed(tx, now, &item, item.state, Some(OWN_NAME)).await?;
@@ -199,12 +215,12 @@ impl Store {
     if moves.ids.is_empty() || moves.ids.len() > 200 || seen.len() != moves.ids.len() {
       return Err(Refusal::bad_request("ids names 1 to 200 items, each once."));
     }
-    let Some(goal) = moves.goal else {
+    let Some(goal) = &moves.goal else {
       return Err(Refusal::bad_request("A move names its goal, or null for none."));
     };
     let mut answered = ItemsRelabeled::default();
-    for id in moves.ids {
-      match self.move_one(id, goal.as_deref(), moves.by_person, caller).await {
+    for &id in &moves.ids {
+      match self.move_one(id, goal.as_deref(), &moves, caller).await {
         Ok(item) => answered.changed.push(item),
         Err(refusal) => answered.refused.push(refused(id, refusal)),
       }
@@ -216,19 +232,19 @@ impl Store {
     &self,
     id: i64,
     goal: Option<&str>,
-    by_person: bool,
+    moves: &GoalMoves,
     caller: &Caller,
   ) -> Result<Item, Refusal> {
     let now = self.now();
     let mut tx = self.begin().await?;
     let mut item = item_at(&mut tx, id).await?;
-    let before = item.labels.clone();
-    if before.get(GOAL_LABEL).map(String::as_str) == goal {
+    let before = item.clone();
+    if before.labels.get(GOAL_LABEL).map(String::as_str) == goal {
       return Ok(item);
     }
     let list = GoalList::of_item(item.scope.as_deref(), item.account);
     let standing = Standing::of(&item, list.as_ref());
-    if !by_person && placed_by_person(&mut tx, standing).await? {
+    if !moves.by_person && placed_by_person(&mut tx, standing).await? {
       return Err(
         Refusal::new(Code::PlacedByPerson, "A person decided where this item stands.")
           .who_may("A move made as a person's.")
@@ -242,15 +258,17 @@ impl Store {
       Some(goal) => item.labels.insert(GOAL_LABEL.to_owned(), goal.to_owned()),
       None => item.labels.remove(GOAL_LABEL),
     };
-    if by_person {
+    if moves.by_person {
       item.labels.insert(PLACED_BY_LABEL.to_owned(), PERSON.to_owned());
     } else {
       item.labels.remove(PLACED_BY_LABEL);
     }
+    refuse_frozen_change(&mut tx, &before, &item).await?;
+    refuse_unknown_label_values(&mut tx, Some(&before.labels), &item.labels).await?;
     item.changed_at = now;
     save_item(&mut tx, &item).await?;
     told_changed(&mut tx, now, &item, item.state, caller.name.as_deref()).await?;
-    pass_on(&mut tx, now, &item, &before).await?;
+    pass_on(&mut tx, now, &item, &before.labels, &moves.ids).await?;
     self.commit(tx).await?;
     Ok(item)
   }
@@ -262,22 +280,27 @@ impl Store {
     let states = listed("state", query.state.as_deref(), ItemState::parse)?;
     let (scope, account) = list.columns();
     let mut tx = self.begin().await?;
-    let ids: Vec<i64> = sqlx::query_scalar(
-      "SELECT id FROM items WHERE ($1 IS NULL OR scope = $1) AND ($2 IS NULL OR account = $2) \
-       ORDER BY priority, position, id",
-    )
-    .bind(scope)
-    .bind(account)
-    .fetch_all(&mut *tx)
-    .await?;
+    let mut select: QueryBuilder<Sqlite> = QueryBuilder::new("SELECT id FROM items WHERE ");
+    match scope {
+      Some(scope) => select.push("scope = ").push_bind(scope.to_owned()),
+      None => select.push("account = ").push_bind(account),
+    };
+    if !states.is_empty() {
+      select.push(" AND state IN (");
+      let mut list = select.separated(", ");
+      for state in &states {
+        list.push_bind(state.as_str());
+      }
+      select.push(")");
+    }
+    select.push(" ORDER BY priority, position, id");
+    let ids: Vec<i64> = select.build_query_scalar().fetch_all(&mut *tx).await?;
     let mut unsorted = Vec::new();
     for id in ids {
       let Some(item) = find_item(&mut tx, id).await? else {
         continue;
       };
-      if GoalList::of_item(item.scope.as_deref(), item.account).as_ref() != Some(&list)
-        || (!states.is_empty() && !states.contains(&item.state))
-      {
+      if GoalList::of_item(item.scope.as_deref(), item.account).as_ref() != Some(&list) {
         continue;
       }
       let standing = Standing::of(&item, Some(&list));

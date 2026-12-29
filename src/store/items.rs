@@ -756,7 +756,7 @@ impl Store {
     save_item(&mut tx, &item).await?;
     told_changed(&mut tx, now, &item, previous, caller.name.as_deref()).await?;
     settle_waits_on(&mut tx, now, &item).await?;
-    pass_on(&mut tx, now, &item, &before.labels).await?;
+    pass_on(&mut tx, now, &item, &before.labels, &[]).await?;
     self.commit(tx).await?;
 
     // The work a lease stood for runs on to its end, unless this change is its close (docs/api.md, Items, "While

@@ -540,7 +540,8 @@ A `goal` label newly set or changed, by a raise or a change, is judged in this o
 
 An item raised from another (Items, "Raised from an item") and naming no goal takes that item's goal, as it is
 raised and whenever the other is put under a goal, and hands it to its own follow-ups in turn. It takes none
-where it may not stand under that goal, the goal is `done`, it is `dropped` or `merged`, or a person placed it.
+where it may not stand under that goal, the goal is `done`, it is `dropped` or `merged`, a person placed it, or
+its lease holds the label fixed. One that `POST /goal-moves` names beside the other is left to its own move.
 
 ### A person's placing
 
