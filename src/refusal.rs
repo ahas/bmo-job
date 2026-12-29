@@ -89,6 +89,24 @@ impl From<serde_json::Error> for Refusal {
 
 impl IntoResponse for Refusal {
   fn into_response(self) -> Response {
-    bmo_app_service::refusal(self.status(), self.into())
+    answered(self.status(), self.into())
   }
+}
+
+/// The code and sentence of the refusal a response carries, for what reads a response on its way out.
+#[derive(Debug, Clone)]
+pub(crate) struct Refused {
+  pub code: String,
+  pub sentence: String,
+}
+
+/// The response of a refusal at `status`.
+pub(crate) fn answered(status: StatusCode, refusal: bmo_app_service::Refusal) -> Response {
+  let refused = Refused {
+    code: refusal.code.clone(),
+    sentence: refusal.error.clone(),
+  };
+  let mut response = bmo_app_service::refusal(status, refusal);
+  response.extensions_mut().insert(refused);
+  response
 }

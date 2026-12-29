@@ -240,6 +240,59 @@ async fn the_service_serves_by_its_settings_and_stops_on_a_signal() {
   drop(stream);
 }
 
+#[tokio::test]
+async fn an_unchecked_refusal_is_said_in_the_log_once_with_its_request_and_cause() {
+  let dir = tempfile::tempdir().expect("a scratch directory");
+  let token = written(dir.path(), "token", "served-token\n");
+  let accounts_token = written(dir.path(), "accounts", &format!("{ACCOUNTS_TOKEN}\n"));
+  let (accounts, _answering) = Accounts::start().await;
+  accounts.set_down(true);
+  let settings = format!(
+    "[server]\nlisten = \"127.0.0.1:0\"\ntoken_file = \"{}\"\n\
+     [accounts]\naddress = \"{}\"\ntoken_file = \"{}\"\n\
+     [database]\nurl = \"sqlite://{}?mode=rwc\"\n",
+    token.display(),
+    accounts.url,
+    accounts_token.display(),
+    dir.path().join("job.db").display()
+  );
+  let settings = written(dir.path(), "settings.toml", &settings);
+  std::fs::create_dir(dir.path().join("env")).expect("the data root's env folder");
+  written(dir.path(), "env/platform-mode", "console\n");
+  let mut child = Command::new(env!("CARGO_BIN_EXE_bmo-job"))
+    .arg("serve")
+    .env("BMO_JOB_SETTINGS", &settings)
+    .env("BMO_DATA_DIR", dir.path())
+    .stdout(Stdio::piped())
+    .stderr(Stdio::piped())
+    .kill_on_drop(true)
+    .spawn()
+    .expect("the service starts");
+  let url = tokio::time::timeout(PATIENCE, listening(&mut child))
+    .await
+    .expect("the service comes up");
+
+  let unit = JobClient::new(&url, "a-unit-key").expect("a client");
+  let mut cause = String::new();
+  for _ in 0..2 {
+    let refused = unit.item(1).await.expect_err("the key is not judged");
+    assert_eq!((refused.status(), refused.code()), (Some(503), Some("access-unchecked")));
+    cause = refused.to_string();
+  }
+
+  let pid = i32::try_from(child.id().expect("the service runs")).expect("a pid");
+  // The signal goes to the one process this test started.
+  assert_eq!(unsafe { libc::kill(pid, libc::SIGTERM) }, 0);
+  let ended = tokio::time::timeout(PATIENCE, child.wait_with_output())
+    .await
+    .expect("the service stops")
+    .expect("its output");
+  let said = String::from_utf8(ended.stderr).expect("text");
+  let lines: Vec<&str> = said.lines().filter(|line| line.contains("GET /items/1 ")).collect();
+  assert_eq!(lines.len(), 1, "{said}");
+  assert!(cause.contains("caller check") && lines[0].contains("caller check"), "{cause}\n{said}");
+}
+
 // The address the service says it listens on, read from its standard output, which is read on to its end
 // after; a service that ends before it says one fails the test at once, what it wrote on its standard error
 // standing in the test's output.

@@ -244,10 +244,16 @@ impl Relations {
       .await
       .and_then(reqwest::Response::error_for_status)
       .map_err(|error| {
-        unchecked(&format!("The account service did not answer a relation check: {error}."))
+        unchecked(&format!(
+          "The account service did not answer a relation check: {}.",
+          with_causes(&error)
+        ))
       })?;
     let answer: Allowed = answer.json().await.map_err(|error| {
-      unchecked(&format!("The account service's answer to a check does not read: {error}."))
+      unchecked(&format!(
+        "The account service's answer to a check does not read: {}.",
+        with_causes(&error)
+      ))
     })?;
     if answer.allowed.len() != asked.len() {
       return Err(unchecked("The account service answered a different number of checks than were asked."));
@@ -334,7 +340,7 @@ impl Relations {
       .json(tuple)
       .send()
       .await
-      .map_err(|error| Unwritten::Unchecked(refused(&error.to_string())))?;
+      .map_err(|error| Unwritten::Unchecked(refused(&with_causes(&error))))?;
     let Err(error) = answer.error_for_status_ref() else {
       return Ok(true);
     };
@@ -344,7 +350,7 @@ impl Relations {
     {
       return Err(Unwritten::NoSubject(refused(&error)));
     }
-    Err(Unwritten::Unchecked(refused(&error.to_string())))
+    Err(Unwritten::Unchecked(refused(&with_causes(&error))))
   }
 }
 
@@ -364,6 +370,18 @@ impl Reach {
       None => call,
     }
   }
+}
+
+/// The error and every cause beneath it, in one line: the client's own words leave out why a call failed.
+fn with_causes(error: &reqwest::Error) -> String {
+  let mut words = error.to_string();
+  let mut cause = std::error::Error::source(error);
+  while let Some(error) = cause {
+    words.push_str(": ");
+    words.push_str(&error.to_string());
+    cause = error.source();
+  }
+  words
 }
 
 fn unchecked(sentence: &str) -> Refusal {

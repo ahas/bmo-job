@@ -21,20 +21,22 @@ use tokio::sync::watch;
 use bmo_job_client::ACTING_HEADER;
 
 use crate::access::Access;
-use crate::refusal::Refusal;
+use crate::refusal::{Refusal, Refused};
 use crate::relations::Relations;
 use crate::settings::Unattended;
 use crate::store::Store;
+use crate::unanswered::Unanswered;
 
 /// What every route stands on: the store, the tokens a request may carry and the callers they name, the account
-/// service's relations, the labels whose raised items open by themselves, and the signal that the service is
-/// stopping, on which every open stream ends.
+/// service's relations, the labels whose raised items open by themselves, the unchecked refusals the log has
+/// said, and the signal that the service is stopping, on which every open stream ends.
 #[derive(Debug, Clone)]
 pub struct App {
   pub store: Store,
   access: Arc<Access>,
   relations: Arc<Relations>,
   unattended: Arc<Unattended>,
+  unanswered: Arc<Unanswered>,
   stopping: Arc<watch::Sender<bool>>,
 }
 
@@ -45,6 +47,7 @@ impl App {
       access: Arc::new(access),
       relations: Arc::new(Relations::none()),
       unattended: Arc::new(Unattended::default()),
+      unanswered: Arc::default(),
       stopping: Arc::new(watch::channel(false).0),
     }
   }
@@ -82,7 +85,22 @@ pub fn router(app: App) -> Router {
     .method_not_allowed_fallback(no_route)
     .layer(middleware::from_fn_with_state(app.clone(), reach::reach))
     .layer(middleware::from_fn_with_state(app.clone(), bearer))
+    .layer(middleware::from_fn_with_state(app.clone(), say_unchecked))
     .with_state(app)
+}
+
+/// Says in the log each request refused because the account service did not answer, a continuing cause once.
+async fn say_unchecked(State(app): State<App>, request: Request, next: Next) -> Response {
+  let method = request.method().clone();
+  let path = request.uri().path().to_owned();
+  let response = next.run(request).await;
+  if let Some(refused) = response.extensions().get::<Refused>()
+    && refused.code == Code::AccessUnchecked.as_str()
+    && app.unanswered.takes(&refused.sentence, app.store.now())
+  {
+    eprintln!("bmo-job: {method} {path} was refused as {}: {}", refused.code, refused.sentence);
+  }
+  response
 }
 
 async fn no_route() -> Refusal {

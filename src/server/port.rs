@@ -14,7 +14,7 @@ use serde_json::{Map, Value};
 use super::App;
 use super::extract::{InBody, InPath, InQuery};
 use crate::access::Caller;
-use crate::refusal::Refusal;
+use crate::refusal::{Refusal, answered};
 
 /// Who the owner's answer and talk are written as: the port speaks for them.
 const OWNER: &str = "owner";
@@ -46,7 +46,7 @@ impl From<Refusal> for PortError {
 
 impl IntoResponse for PortError {
   fn into_response(self) -> Response {
-    bmo_app_service::refusal(self.status, self.refusal)
+    answered(self.status, self.refusal)
   }
 }
 

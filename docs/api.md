@@ -49,7 +49,8 @@ notices off (Items, "Held, and why" and "Notices switched off"), and who holds a
   `job/health:root`. A unit that names the person it acts for in `Acting-Account` needs `act_for` on that person,
   `job/user:*` for every person, and the person holds the
   relation, never the unit's own. A call whose key is not judged, the account service not answering, is
-  answered 503 `access-unchecked`. A unit that is a member of `job/role:supervisor` speaks as the supervisor of the
+  answered 503 `access-unchecked`. The service's log says each request answered `access-unchecked`, a unit's or a
+  person's, with its method, path and cause, and says a cause that continues once, until five minutes pass without it. A unit that is a member of `job/role:supervisor` speaks as the supervisor of the
   work in the changes it makes, as a caller marked `supervises` does. The caller's name is the unit's namespace.
   Standalone mode and a console mode that names no account service take no key.
 - **The service's own design is declared as relations.** `relations.toml` at the root, compiled into the binary,

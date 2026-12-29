@@ -12,6 +12,7 @@ use bmo_job_client::{
   QuestionQuery, QuestionRecommendation, QueueQuery, WaitQuery,
 };
 
+use bmo_job::relations::Relations;
 use support::Service;
 
 fn owned_by(title: &str, account: i64) -> NewItem {
@@ -198,4 +199,18 @@ async fn a_person_files_for_another_account_only_with_editor_on_the_service() {
     .await
     .expect("filed");
   assert_eq!((filed.state, filed.account), (ItemState::Draft, Some(STRANGER)));
+}
+
+#[tokio::test]
+async fn a_check_nobody_answers_says_the_cause_beneath_the_call() {
+  let closed = std::net::TcpListener::bind("127.0.0.1:0").expect("a loopback port");
+  let address = format!("http://{}", closed.local_addr().expect("its address"));
+  drop(closed);
+
+  let refused = Relations::at(&address, support::ACCOUNTS_TOKEN)
+    .holds(OWNER, "viewer", "job/item:1".to_owned())
+    .await
+    .expect_err("nothing listens");
+
+  assert!(refused.sentence.contains("Connection refused"), "{}", refused.sentence);
 }
