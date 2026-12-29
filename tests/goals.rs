@@ -7,8 +7,8 @@ use crate::support::build_item;
 use std::collections::BTreeMap;
 
 use bmo_job_client::{
-  EventQuery, Goal, GoalChange, GoalMoves, GoalProgress, GoalQuery, GoalRead, GoalState, GoalWhole, ItemChange,
-  ItemState, NewGoal, NewItem, UnsortedQuery,
+  EventQuery, Goal, GoalChange, GoalMoves, GoalProgress, GoalQuery, GoalRead, GoalState, GoalWhole,
+  ItemChange, ItemState, NewGoal, NewItem, UnsortedQuery,
 };
 
 use support::Service;
@@ -177,7 +177,10 @@ fn state(state: GoalState) -> GoalChange {
 async fn a_new_goal_label_is_refused_where_the_item_may_not_stand_under_it() {
   let service = Service::start().await;
   let client = service.client();
-  client.create_item(&filed(&[("goal", "anything")])).await.expect("a list with no goal judges nothing");
+  client
+    .create_item(&filed(&[("goal", "anything")]))
+    .await
+    .expect("a list with no goal judges nothing");
 
   let mut new = new_goal(LIST, "Mend the roof");
   new.repositories = vec!["house".into()];
@@ -190,7 +193,10 @@ async fn a_new_goal_label_is_refused_where_the_item_may_not_stand_under_it() {
     assignee_name: Some("garden".into()),
     ..filed(&[("goal", &goal.id)])
   };
-  assert_eq!(client.create_item(&outside).await.expect_err("another repository").code(), Some("not-in-goal"));
+  assert_eq!(
+    client.create_item(&outside).await.expect_err("another repository").code(),
+    Some("not-in-goal")
+  );
 
   let item = client.create_item(&filed(&[("goal", &goal.id)])).await.expect("raised");
   let loose = client.create_item(&filed(&[("goal", "none")])).await.expect("none is not judged");
@@ -227,7 +233,10 @@ async fn a_follow_up_takes_the_goal_of_the_item_it_was_raised_from() {
   let other = client.create_item(&raised(late.id, &[("goal", &next.id)])).await.expect("raised");
   let fits_none = client.create_item(&raised(late.id, &[("goal", "none")])).await.expect("raised");
   let taken_off = client.create_item(&raised(late.id, &[("goal-by", "person")])).await.expect("raised");
-  client.change_item(late.id, &relabelled(&[("goal", &goal.id)])).await.expect("put under");
+  client
+    .change_item(late.id, &relabelled(&[("goal", &goal.id)]))
+    .await
+    .expect("put under");
 
   for (item, expected) in [
     (child.id, Some(goal.id.as_str())),

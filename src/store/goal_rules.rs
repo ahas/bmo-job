@@ -78,12 +78,11 @@ async fn may_stand_under(tx: &mut Tx, goal: &str, item: Standing<'_>, ended: boo
 
 async fn holds_goals(tx: &mut Tx, list: &GoalList) -> Result<bool, Refusal> {
   let (scope, account) = list.columns();
-  let held =
-    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM goals WHERE scope IS $1 AND account IS $2)")
-      .bind(scope)
-      .bind(account)
-      .fetch_one(&mut **tx)
-      .await?;
+  let held = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM goals WHERE scope IS $1 AND account IS $2)")
+    .bind(scope)
+    .bind(account)
+    .fetch_one(&mut **tx)
+    .await?;
   Ok(held)
 }
 
@@ -149,7 +148,9 @@ pub(super) async fn inherited(
   }
   match may_stand_under(tx, goal, item, false).await {
     Ok(()) => Ok(Some(goal.to_owned())),
-    Err(refusal) if matches!(refusal.code, Code::UnknownGoal | Code::NotInGoal | Code::GoalDone) => Ok(None),
+    Err(refusal) if matches!(refusal.code, Code::UnknownGoal | Code::NotInGoal | Code::GoalDone) => {
+      Ok(None)
+    }
     Err(failed) => Err(failed),
   }
 }

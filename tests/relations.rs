@@ -8,9 +8,9 @@ use crate::support::{OWNER, STRANGER, build_item};
 use std::collections::BTreeMap;
 
 use bmo_job_client::{
-  ApprovalGiven, ApprovalKind, GoalChange, GoalMoves, GoalQuery, GoalRead, GoalState, GoalWhole, ItemChange,
-  ItemQuery, ItemState, ItemsRelabel, NewGoal, NewItem, NewQuestion, QuestionQuery, QuestionRecommendation,
-  QueueQuery, UnsortedQuery, WaitQuery,
+  ApprovalGiven, ApprovalKind, GoalChange, GoalMoves, GoalQuery, GoalRead, GoalState, GoalWhole,
+  ItemChange, ItemQuery, ItemState, ItemsRelabel, NewGoal, NewItem, NewQuestion, QuestionQuery,
+  QuestionRecommendation, QueueQuery, UnsortedQuery, WaitQuery,
 };
 
 use bmo_job::relations::Relations;
@@ -304,6 +304,10 @@ async fn a_person_moves_only_items_they_edit_and_sees_only_unsorted_items_they_v
     ..UnsortedQuery::default()
   };
   assert!(owner.unsorted_items(&list).await.expect("listed").items.is_empty());
-  let own = service.person(STRANGER).unsorted_items(&UnsortedQuery::default()).await.expect("listed");
+  let own = service
+    .person(STRANGER)
+    .unsorted_items(&UnsortedQuery::default())
+    .await
+    .expect("listed");
   assert_eq!(own.items.iter().map(|item| item.id).collect::<Vec<_>>(), [theirs.id]);
 }
