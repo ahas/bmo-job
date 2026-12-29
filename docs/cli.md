@@ -48,17 +48,16 @@ flowchart TD
   C -- yes --> D[Commit messages read]
   C -- no --> E[Range from the record]
   E --> F[Commit messages read]
-  D -- nothing to push --> G[Check since the base]
-  F --> G
-  D -- commits to push --> L[Stood in the close line]
+  F --> G[Check since the base]
+  D --> L[Stood in the close line]
   L --> R[HEAD rebased onto the close ahead, else onto main]
-  R --> C[Check since what it stands on]
-  C -- what it stands on changed --> R
-  C -- failed over a close ahead --> S[Stands aside until those ahead left]
+  R --> K1[Check since what it stands on]
+  K1 -- what it stands on changed --> R
+  K1 -- failed over a close ahead --> S[Stands aside until those ahead left]
   S -- it may be theirs --> L
   S -- its own --> Q
-  C -- failed --> Q[Refused, nothing pushed]
-  C -- passed --> H[Line held]
+  K1 -- failed --> Q[Refused, nothing pushed]
+  K1 -- passed --> H[Line held]
   H -- main pushed from outside --> R
   H -- main where it was checked --> P[HEAD pushed]
   G -- failed --> Q

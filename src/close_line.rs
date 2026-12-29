@@ -157,7 +157,6 @@ impl CloseQueue {
 
   /// The close leaves its lines; it stands again, at the back, by saying what it stands on.
   pub fn aside(&mut self) {
-    self.ontos.clear();
     self.held = false;
     self.clear = false;
     self.tell(&json!({ "aside": true }));
@@ -180,7 +179,11 @@ impl CloseQueue {
         Ok(Told::Onto(onto)) => {
           self.ontos.insert(onto.checkout.clone(), onto);
         }
-        Ok(Told::Clear(clear)) => self.clear = clear,
+        // What was told before the verb read `aside` is of the place the close has left.
+        Ok(Told::Clear(clear)) => {
+          self.ontos.clear();
+          self.clear = clear;
+        }
         Ok(Told::Held(held)) => self.held = held,
         Err(why) => return Err(format!("the close line's words do not read ({why}): {line}")),
       },

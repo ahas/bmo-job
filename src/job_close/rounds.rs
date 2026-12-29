@@ -170,6 +170,11 @@ impl Landing<'_> {
       match moved {
         Ok(()) => queue.stands(&prepared.root, &prepared.head),
         Err(Unmoved::Conflict(why)) if ahead => {
+          // The commit it conflicted over may have been given up while it was rebased.
+          queue.catch_up(say)?;
+          if queue.onto(&prepared.root) != Some(onto) {
+            return Ok(Outcome::Again);
+          }
           if !alone {
             return Ok(Outcome::StepAside(self.named(repository, why), stood));
           }
@@ -245,6 +250,14 @@ impl Landing<'_> {
         self.count_held();
         return Ok(Outcome::Again);
       }
+    }
+
+    // A stop puts checkouts back only while their notes stand: one that came first ends the close here, and one that
+    // comes later finds nothing to take back from under the pushes.
+    let _moving = self.steps.running.moving();
+
+    if self.steps.running.stopped() {
+      return Err("the close was told to stop".to_owned());
     }
 
     // Everything under each `HEAD` is on main now, or the job's own.
