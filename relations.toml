@@ -79,6 +79,12 @@ why = "The console's own reads and writes of items, questions and their streams 
 [[relation]]
 subject = "service:web"
 relation = "editor"
+object = "job/goal:*"
+why = "The console's own reads and writes of goals that name no person."
+
+[[relation]]
+subject = "service:web"
+relation = "editor"
 object = "job/queue:*"
 why = "The console's own reads of the queues that name no person."
 
