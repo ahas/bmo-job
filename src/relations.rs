@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use bmo_app_service::{CALLER_KEY, Chain, Designed, Verdict};
 use bmo_job_client::Code;
+use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 
 use crate::platform_mode::PlatformMode;
@@ -124,6 +125,23 @@ struct Reach {
   key: Option<String>,
   http: reqwest::Client,
   chain: Chain,
+}
+
+/// Why a relation was not written, each with the refusal it is answered with.
+#[derive(Debug, Clone)]
+pub enum Unwritten {
+  /// The account service knows no user or organisation the tuple names, so asking again changes nothing.
+  NoSubject(Refusal),
+  /// The account service gave no such answer, and the write may be taken later.
+  Unchecked(Refusal),
+}
+
+impl From<Unwritten> for Refusal {
+  fn from(unwritten: Unwritten) -> Self {
+    match unwritten {
+      Unwritten::NoSubject(refusal) | Unwritten::Unchecked(refusal) => refusal,
+    }
+  }
 }
 
 /// How long one call to the account service waits for an answer.
@@ -300,25 +318,41 @@ impl Relations {
 
   /// Writes one relation, and answers whether it was written: standalone mode keeps no relation and writes none.
   /// One that stands already changes nothing.
-  pub async fn write(&self, tuple: &Tuple) -> Result<bool, Refusal> {
+  pub async fn write(&self, tuple: &Tuple) -> Result<bool, Unwritten> {
     if let Judging::Standalone = self.judging {
       return Ok(false);
     }
-    let reach = self.reach()?;
-    reach
+    let reach = self.reach().map_err(Unwritten::Unchecked)?;
+    let refused = |why: &str| {
+      unchecked(&format!(
+        "The account service did not write that {} is {} of {}: {why}.",
+        tuple.subject, tuple.relation, tuple.object
+      ))
+    };
+    let answer = reach
       .signed(reach.http.put(format!("{}/relations", reach.address)))
       .json(tuple)
       .send()
       .await
-      .and_then(reqwest::Response::error_for_status)
-      .map(|_| true)
-      .map_err(|error| {
-        unchecked(&format!(
-          "The account service did not write that {} is {} of {}: {error}.",
-          tuple.subject, tuple.relation, tuple.object
-        ))
-      })
+      .map_err(|error| Unwritten::Unchecked(refused(&error.to_string())))?;
+    let Err(error) = answer.error_for_status_ref() else {
+      return Ok(true);
+    };
+    if answer.status() == StatusCode::NOT_FOUND
+      && let Ok(NotWritten { code, error }) = answer.json().await
+      && code == "not-found"
+    {
+      return Err(Unwritten::NoSubject(refused(&error)));
+    }
+    Err(Unwritten::Unchecked(refused(&error.to_string())))
   }
+}
+
+/// The body of the account service's refusal of a write.
+#[derive(Deserialize)]
+struct NotWritten {
+  code: String,
+  error: String,
 }
 
 impl Reach {

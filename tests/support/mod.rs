@@ -158,6 +158,10 @@ pub struct Accounts {
   tuples: Arc<Mutex<BTreeSet<(String, String, String)>>>,
   governing: Arc<Mutex<BTreeSet<i64>>>,
   down: Arc<AtomicBool>,
+  /// The subjects it knows no user for.
+  gone: Arc<Mutex<BTreeSet<String>>>,
+  /// Answers every write a 404 with no body, as an address with no such route does.
+  unrouted: Arc<AtomicBool>,
   asked: Arc<AtomicUsize>,
   /// The keys the service knows, each the namespace of the unit it belongs to.
   keys: Arc<Mutex<BTreeMap<String, String>>>,
@@ -181,6 +185,7 @@ impl Accounts {
     use axum::Router;
     use axum::extract::State;
     use axum::http::{HeaderMap, StatusCode};
+    use axum::response::{IntoResponse, Response};
     use axum::routing::{post, put};
 
     fn bearer(headers: &HeaderMap) -> bool {
@@ -214,17 +219,25 @@ impl Accounts {
       State(accounts): State<Accounts>,
       headers: HeaderMap,
       axum::Json(tuple): axum::Json<TupleBody>,
-    ) -> StatusCode {
+    ) -> Response {
       accounts.asked.fetch_add(1, Ordering::SeqCst);
       accounts.hear("write", &headers);
       if accounts.down.load(Ordering::SeqCst) {
-        return StatusCode::SERVICE_UNAVAILABLE;
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
       }
       if !bearer(&headers) {
-        return StatusCode::UNAUTHORIZED;
+        return StatusCode::UNAUTHORIZED.into_response();
+      }
+      if accounts.unrouted.load(Ordering::SeqCst) {
+        return StatusCode::NOT_FOUND.into_response();
+      }
+      if accounts.gone.lock().expect("the gone").contains(&tuple.subject) {
+        let error = format!("no {}", tuple.subject.replace(':', " "));
+        let body = serde_json::json!({ "code": "not-found", "error": error });
+        return (StatusCode::NOT_FOUND, axum::Json(body)).into_response();
       }
       accounts.grant_tuple(tuple);
-      StatusCode::NO_CONTENT
+      StatusCode::NO_CONTENT.into_response()
     }
 
     #[derive(serde::Deserialize)]
@@ -299,6 +312,8 @@ impl Accounts {
       tuples: Arc::default(),
       governing: Arc::new(Mutex::new(BTreeSet::from([APPROVER_ACCOUNT]))),
       down: Arc::default(),
+      gone: Arc::default(),
+      unrouted: Arc::default(),
       asked: Arc::default(),
       keys: Arc::default(),
       heard: Arc::default(),
@@ -414,6 +429,16 @@ impl Accounts {
   /// How many calls the service was made, checks and writes alike.
   pub fn asked(&self) -> usize {
     self.asked.load(Ordering::SeqCst)
+  }
+
+  /// Forgets the person of `account`, whose writes are then answered as for no user.
+  pub fn remove(&self, account: i64) {
+    self.gone.lock().expect("the gone").insert(format!("user:{account}"));
+  }
+
+  /// Answers every write 404 with no body while `unrouted`.
+  pub fn set_unrouted(&self, unrouted: bool) {
+    self.unrouted.store(unrouted, Ordering::SeqCst);
   }
 
   /// Answers every call 503 while `down`.

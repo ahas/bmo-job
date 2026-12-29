@@ -213,7 +213,7 @@ async fn create_item(
   let own = async |id: i64, owner: Option<i64>| {
     let written = relations.write(&Tuple::owner(owner, item_object(id))).await;
     match owner {
-      Some(_) => written,
+      Some(_) => written.map_err(Refusal::from),
       None => Ok(written.unwrap_or(false)),
     }
   };

@@ -1,13 +1,14 @@
 //! The owners of items kept before items carried an account, written to the account service after the step that
 //! gave those items their accounts (docs/api.md, "Access"; docs/schema.md, versions 17 and 20), and of items raised
 //! in standalone mode, which writes no relation. An item with no account is owned by the platform, `system:root`.
-//! Each is written once the account service answers, and the service tries again until every one is; a platform
-//! item raised later that the account service did not take joins them.
+//! Each is written once the account service answers, and the service tries again until it is, or until the account
+//! service answers that the account does not exist; a platform item raised later that the account service did not
+//! take joins them.
 
 use std::time::Duration;
 
 use crate::refusal::Refusal;
-use crate::relations::{Relations, Tuple, item_object};
+use crate::relations::{Relations, Tuple, Unwritten, item_object};
 use crate::store::Store;
 
 /// How many owners one read takes.
@@ -17,7 +18,8 @@ const BATCH: i64 = 100;
 pub const RETRY_EVERY: Duration = Duration::from_secs(60);
 
 /// Writes every owner still unwritten, letting each go once written, and answers how many are left. An item gone is
-/// let go with nothing written; one holding no account is written as the platform's own.
+/// let go with nothing written; one holding no account is written as the platform's own; one whose account the
+/// account service does not know is let go unwritten, and said once.
 pub async fn write_owners(store: &Store, relations: &Relations) -> Result<usize, Refusal> {
   let mut after = 0;
   let mut left = 0;
@@ -35,7 +37,15 @@ pub async fn write_owners(store: &Store, relations: &Relations) -> Result<usize,
             left += 1;
             continue;
           }
-          Err(refusal) => {
+          Err(Unwritten::NoSubject(refusal)) => {
+            store.owner_written(id).await?;
+            eprintln!(
+              "bmo-job: item {id}'s owner is not written and is not tried again: {}",
+              refusal.sentence
+            );
+            continue;
+          }
+          Err(Unwritten::Unchecked(refusal)) => {
             eprintln!("bmo-job: item {id}'s owner is not written yet: {}", refusal.sentence);
             left += 1;
             continue;

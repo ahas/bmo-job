@@ -521,6 +521,40 @@ async fn the_owners_waiting_are_written_once_the_account_service_answers() {
   answering.abort();
 }
 
+/// An item whose account the account service does not know is let go unwritten after one call, its account as it
+/// was; a 404 that does not say so leaves the item waiting (docs/api.md, "Access").
+#[tokio::test]
+async fn an_owner_whose_account_is_gone_is_not_tried_again() {
+  use bmo_job::owners::write_owners;
+  use bmo_job::relations::Relations;
+
+  let directory = tempfile::tempdir().expect("a directory");
+  let url = installed_at_v16(
+    &directory,
+    &[(1, r#"{"account":"7"}"#, None, None, None), (2, r#"{"account":"8"}"#, None, None, None)],
+  )
+  .await;
+  let store = Store::open(&url, Clock::manual(0)).await.expect("the store opens");
+  let (accounts, answering) = crate::support::Accounts::start().await;
+  let relations = Relations::at(&accounts.url, crate::support::ACCOUNTS_TOKEN);
+
+  accounts.set_unrouted(true);
+  assert_eq!(write_owners(&store, &relations).await.expect("a pass"), 2);
+
+  accounts.set_unrouted(false);
+  accounts.remove(7);
+  assert_eq!(write_owners(&store, &relations).await.expect("a pass"), 0);
+  assert!(accounts.written(8, "owner", "job/item:2"));
+  assert!(!accounts.written(7, "owner", "job/item:1"));
+  assert!(!accounts.written_for("system:root", "owner", "job/item:1"));
+  assert_eq!(store.item(1).await.expect("the item").account, Some(7));
+
+  let asked = accounts.asked();
+  assert_eq!(write_owners(&store, &relations).await.expect("a pass"), 0);
+  assert_eq!(accounts.asked(), asked, "nothing is asked of it again");
+  answering.abort();
+}
+
 /// An install at version 16 stands items in the queue that carry no waiting reason; the step for the reason
 /// puts the queue's own reason on each of them, keeps a reason an item already carries, and touches nothing
 /// of an item set aside (docs/api.md, "Its waiting reason").

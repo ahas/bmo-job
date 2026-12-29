@@ -86,7 +86,9 @@ notices off (Items, "Held, and why" and "Notices switched off"), and who holds a
   their own needs `editor` on the service, and a raise from an item needs `viewer` on that item. An item kept
   before items carried an account took the account its own record names (docs/schema.md, version 17), and the
   service writes those owners to the account service in the background, again until each is written; one with no
-  such trace is the platform's own, owned by `system:root`.
+  such trace is the platform's own, owned by `system:root`. Where the account service answers that an item's
+  account does not exist, the item keeps that account number and no owner relation is written for it: the service
+  says so once and does not try again.
 - **A refusal or failure is one body:** `code`, the code a machine reads, and `error`, one English sentence;
   where the refusal has them to say, `whoMay`, who may do what was refused, and `next`, the step the caller
   takes instead, each left out where there is none. This is the application SDK's refusal shape, and what a
