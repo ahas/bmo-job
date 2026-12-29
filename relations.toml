@@ -46,6 +46,12 @@ why = "The agency reads and orders the queues, and holds and releases them."
 
 [[relation]]
 subject = "service:agency"
+relation = "viewer"
+object = "job/goal:*"
+why = "The agency reads a goal and its items to judge whether a merged commit's deployment still waits for it."
+
+[[relation]]
+subject = "service:agency"
 relation = "editor"
 object = "job/service:root"
 why = "The agency reads the event stream, leases and subscriptions, and asks questions of no item."
