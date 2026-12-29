@@ -16,7 +16,7 @@ use bmo_job_client::{
 };
 use tempfile::TempDir;
 use tokio::io::AsyncReadExt;
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::{TcpListener, TcpSocket, TcpStream};
 use tokio::task::JoinHandle;
 use tool_call::Service as Reached;
 
@@ -127,16 +127,26 @@ pub fn access() -> Access {
 pub const START: i64 = 1_700_000_000_000;
 
 /// Delivery that retries at once and moves to failing after three failures, so no test waits on its backoff; a
-/// failing subscription rests an hour, so only a test that sets its pace sees it tried again.
+/// failing subscription rests an hour, so only a test that sets its pace sees it tried again. A post waits an hour
+/// for its answer, so a slow answer is never counted a failure.
 pub fn quick_delivery() -> DeliveryPolicy {
   DeliveryPolicy {
     first_retry: Duration::from_millis(1),
     longest_retry: Duration::from_millis(4),
     failures_to_failing: 3,
-    answer_within: Duration::from_secs(10),
+    answer_within: Duration::from_secs(3_600),
     failing_retry: Duration::from_secs(3_600),
     ..DeliveryPolicy::default()
   }
+}
+
+/// An address nobody listens on: the socket holds its port, so no other test takes it, and every connection is
+/// refused for as long as it is held.
+pub fn unheard_address() -> (TcpSocket, String) {
+  let socket = TcpSocket::new_v4().expect("a socket");
+  socket.bind(([127, 0, 0, 1], 0).into()).expect("a loopback port");
+  let url = format!("http://{}", socket.local_addr().expect("the port's address"));
+  (socket, url)
 }
 
 /// The token the test's account service takes.

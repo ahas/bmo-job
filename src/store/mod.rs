@@ -123,6 +123,7 @@ impl Store {
         .await?;
       tx.commit().await?;
     } else if version < BASELINE_VERSION {
+      pool.close().await;
       return Err(Refusal::new(
         bmo_job_client::Code::Failed,
         format!(
@@ -131,6 +132,7 @@ impl Store {
         ),
       ));
     } else if version != SCHEMA_VERSION {
+      pool.close().await;
       return Err(Refusal::new(
         bmo_job_client::Code::Failed,
         format!(
@@ -153,6 +155,11 @@ impl Store {
   pub fn with_question_wait(mut self, wait_ms: i64) -> Self {
     self.question_wait_ms = wait_ms;
     self
+  }
+
+  /// Closes the database, for this store and every clone of it, and returns once its connection is closed.
+  pub async fn close(self) {
+    self.pool.close().await;
   }
 
   pub fn now(&self) -> i64 {

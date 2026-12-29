@@ -13,7 +13,7 @@ use bmo_job::owners::write_owners;
 use bmo_job::relations::Relations;
 use bmo_job_client::{ItemQuery, NewItem, QueueQuery};
 
-use support::{ACCOUNTS_TOKEN, Service};
+use support::{ACCOUNTS_TOKEN, Service, unheard_address};
 
 #[test]
 fn the_mode_file_reads_standalone_or_console_and_anything_else_as_console() {
@@ -82,9 +82,7 @@ async fn console_refuses_a_person_s_call_while_no_account_service_is_named() {
 
 #[tokio::test]
 async fn console_refuses_a_person_s_call_the_account_service_does_not_answer() {
-  let closed = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("a loopback port");
-  let address = format!("http://{}", closed.local_addr().expect("the port's address"));
-  drop(closed);
+  let (_held, address) = unheard_address();
   let service = Service::start_judging(|_| Relations::at(&address, ACCOUNTS_TOKEN)).await;
   let item = service.client().create_item(&build_item("mend the gate")).await.expect("raised");
 

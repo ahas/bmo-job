@@ -107,11 +107,10 @@ async fn the_stream_opens_on_events_still_to_come() {
   service.open_item("build", "before").await;
   let mut stream = Box::pin(client.event_stream(&EventQuery::default(), None).await.expect("opens"));
   let item = service.open_item("build", "after").await;
-  let first =
-    tokio::time::timeout(std::time::Duration::from_secs(10), futures_util::StreamExt::next(&mut stream))
-      .await
-      .expect("an event comes")
-      .expect("an event")
-      .expect("read");
+  let first = tokio::time::timeout(support::PATIENCE, futures_util::StreamExt::next(&mut stream))
+    .await
+    .expect("an event comes")
+    .expect("an event")
+    .expect("read");
   assert_eq!((first.kind.as_str(), first.item_id()), ("item.created", Some(item.id)));
 }

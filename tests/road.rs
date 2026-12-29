@@ -10,7 +10,7 @@ use crate::support;
 
 // The real clock, and no paused one: the store open waits for its connection as long as SQLite will allow,
 // and a paused clock answers that wait the moment the runtime has nothing to run, which is where an open on a
-// loaded machine leaves it. Nothing here reads a clock: every wait below is bounded by its own count of tries.
+// loaded machine leaves it. The wait for the socket ends as soon as it stands, bounded only to end a hung test.
 #[tokio::test]
 async fn serve_on_answers_the_socket_beside_its_port_the_address_too_and_ends_the_socket_on_the_stop() {
   // The App the shared harness builds, served a second time on a road-checked listener of this
@@ -28,15 +28,13 @@ async fn serve_on_answers_the_socket_beside_its_port_the_address_too_and_ends_th
   });
 
   let path = bmo_app_transport::path_for(&url).expect("the machine has a socket folder");
-  let mut stood = false;
-  for _ in 0..1000 {
-    if tokio::fs::try_exists(&path).await.unwrap_or(false) {
-      stood = true;
-      break;
+  let stood = tokio::time::timeout(support::PATIENCE, async {
+    while !tokio::fs::try_exists(&path).await.unwrap_or(false) {
+      tokio::time::sleep(Duration::from_millis(1)).await;
     }
-    tokio::time::sleep(Duration::from_millis(1)).await;
-  }
-  assert!(stood, "serve_on stood the socket beside its port");
+  })
+  .await;
+  assert!(stood.is_ok(), "serve_on stood the socket beside its port");
 
   // A client built through the transport takes the socket where one answers, and the same router
   // answers a plain client on the address all the same.

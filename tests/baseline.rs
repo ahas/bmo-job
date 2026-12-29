@@ -140,7 +140,7 @@ async fn installed(directory: &tempfile::TempDir, version: i64) -> String {
 async fn a_database_with_no_tables_takes_the_baseline_whole_and_every_step() {
   let directory = tempfile::tempdir().expect("a directory");
   let url = format!("sqlite://{}?mode=rwc", directory.path().join("job.db").display());
-  drop(Store::open(&url, Clock::manual(0)).await.expect("the store opens"));
+  Store::open(&url, Clock::manual(0)).await.expect("the store opens").close().await;
   let opened = sqlx::SqlitePool::connect(&url).await.expect("the store");
 
   let laid_directory = tempfile::tempdir().expect("a directory");
@@ -176,7 +176,7 @@ async fn an_install_at_version_14_takes_the_three_texts_and_keeps_its_briefs() {
   .expect("the install");
   pool.close().await;
 
-  drop(Store::open(&url, Clock::manual(0)).await.expect("the store opens"));
+  Store::open(&url, Clock::manual(0)).await.expect("the store opens").close().await;
   let pool = sqlx::SqlitePool::connect(&url).await.expect("the store");
 
   assert_eq!(shape(&pool).await.0, CURRENT, "the steps are taken");
@@ -204,12 +204,12 @@ async fn an_install_at_the_baseline_takes_the_steps_it_lacks_and_keeps_its_rows(
   let directory = tempfile::tempdir().expect("a directory");
   let url = installed(&directory, 9).await;
 
-  drop(Store::open(&url, Clock::manual(0)).await.expect("the store opens"));
+  Store::open(&url, Clock::manual(0)).await.expect("the store opens").close().await;
   let pool = sqlx::SqlitePool::connect(&url).await.expect("the store");
 
   let fresh_directory = tempfile::tempdir().expect("a directory");
   let fresh_url = format!("sqlite://{}?mode=rwc", fresh_directory.path().join("job.db").display());
-  drop(Store::open(&fresh_url, Clock::manual(0)).await.expect("the store opens"));
+  Store::open(&fresh_url, Clock::manual(0)).await.expect("the store opens").close().await;
   let fresh = sqlx::SqlitePool::connect(&fresh_url).await.expect("the store");
   assert_eq!(shape(&pool).await, shape(&fresh).await);
 
@@ -224,7 +224,7 @@ async fn an_install_at_the_baseline_takes_the_steps_it_lacks_and_keeps_its_rows(
   assert_eq!(tasks, [("A step".to_owned(), None, None)]);
   pool.close().await;
 
-  drop(Store::open(&url, Clock::manual(0)).await.expect("the store opens again"));
+  Store::open(&url, Clock::manual(0)).await.expect("the store opens again").close().await;
   let pool = sqlx::SqlitePool::connect(&url).await.expect("the store");
   assert_eq!(shape(&pool).await, shape(&fresh).await, "a current database is read as it stands");
 }
@@ -285,7 +285,7 @@ async fn an_install_whose_plan_is_still_written_in_lines_takes_whole_steps() {
   .expect("the install");
   pool.close().await;
 
-  drop(Store::open(&url, Clock::manual(0)).await.expect("the store opens"));
+  Store::open(&url, Clock::manual(0)).await.expect("the store opens").close().await;
   let pool = sqlx::SqlitePool::connect(&url).await.expect("the store");
 
   let steps: String = sqlx::query_scalar("SELECT steps FROM work_orders WHERE item_id = 1")
@@ -318,7 +318,11 @@ async fn an_install_with_its_closes_written_as_labels_takes_a_record_and_loses_t
   let directory = tempfile::tempdir().expect("a directory");
   let url = closed_at_v12(&directory).await;
 
-  drop(bmo_job::Store::open(&url, Clock::manual(0)).await.expect("the store opens"));
+  bmo_job::Store::open(&url, Clock::manual(0))
+    .await
+    .expect("the store opens")
+    .close()
+    .await;
   let pool = sqlx::SqlitePool::connect(&url).await.expect("the store");
   let stood: Vec<(String, String, String)> =
     sqlx::query_as("SELECT title, labels, close_record FROM items ORDER BY id")
@@ -387,7 +391,7 @@ async fn an_install_at_version_15_keeps_its_questions_naming_no_account() {
   .expect("the install");
   pool.close().await;
 
-  drop(Store::open(&url, Clock::manual(0)).await.expect("the store opens"));
+  Store::open(&url, Clock::manual(0)).await.expect("the store opens").close().await;
   let pool = sqlx::SqlitePool::connect(&url).await.expect("the store");
 
   assert_eq!(shape(&pool).await.0, CURRENT, "the steps are taken");
@@ -454,7 +458,7 @@ async fn an_install_at_version_16_gives_its_items_the_accounts_their_records_nam
   )
   .await;
 
-  drop(Store::open(&url, Clock::manual(0)).await.expect("the store opens"));
+  Store::open(&url, Clock::manual(0)).await.expect("the store opens").close().await;
   let pool = sqlx::SqlitePool::connect(&url).await.expect("the store");
 
   assert_eq!(shape(&pool).await.0, CURRENT, "the steps are taken");
@@ -601,7 +605,7 @@ async fn an_install_at_version_16_puts_the_queues_reason_on_its_items_standing_i
   .expect("the install");
   pool.close().await;
 
-  drop(Store::open(&url, Clock::manual(0)).await.expect("the store opens"));
+  Store::open(&url, Clock::manual(0)).await.expect("the store opens").close().await;
   let pool = sqlx::SqlitePool::connect(&url).await.expect("the store");
 
   assert_eq!(shape(&pool).await.0, CURRENT, "the steps are taken");
@@ -648,7 +652,7 @@ async fn an_install_at_version_20_reads_its_priorities_the_other_way() {
   .expect("the install");
   pool.close().await;
 
-  drop(Store::open(&url, Clock::manual(0)).await.expect("the store opens"));
+  Store::open(&url, Clock::manual(0)).await.expect("the store opens").close().await;
   let pool = sqlx::SqlitePool::connect(&url).await.expect("the store");
 
   assert_eq!(shape(&pool).await.0, CURRENT, "the step is taken");
@@ -675,7 +679,7 @@ async fn an_install_at_version_23_takes_the_goals_table() {
     .expect("the install");
   pool.close().await;
 
-  drop(Store::open(&url, Clock::manual(0)).await.expect("the store opens"));
+  Store::open(&url, Clock::manual(0)).await.expect("the store opens").close().await;
   let pool = sqlx::SqlitePool::connect(&url).await.expect("the store");
 
   assert_eq!(shape(&pool).await.0, CURRENT, "the step is taken");

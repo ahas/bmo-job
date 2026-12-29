@@ -1235,7 +1235,7 @@ async fn a_close_stopped_while_the_locks_are_brought_up_keeps_the_item_waiting()
     .expect("its output");
 
   assert_eq!(output.status.code(), Some(130), "{}", String::from_utf8_lossy(&output.stderr));
-  assert!(soon(|| started.all_gone()), "nothing of the call is left running");
+  assert!(seen(|| started.all_gone()), "nothing of the call is left running");
   assert_eq!(
     client.item(item).await.expect("the item").close_record,
     vec![Close {
@@ -1417,20 +1417,9 @@ impl Drop for Started {
   }
 }
 
-// Waits for `condition` a few seconds at most, looking every few milliseconds.
-pub(crate) fn soon(condition: impl Fn() -> bool) -> bool {
-  (0..500).any(|_| {
-    let met = condition();
-    if !met {
-      std::thread::sleep(Duration::from_millis(10));
-    }
-    met
-  })
-}
-
-// Waits for `condition` half a minute at most, looking every few milliseconds: a guard on a close running in
-// another thread, never a wait.
-fn seen(condition: impl Fn() -> bool) -> bool {
+// Waits for `condition` half a minute at most, looking every few milliseconds: a guard on what another thread or
+// process does, never a wait.
+pub(crate) fn seen(condition: impl Fn() -> bool) -> bool {
   (0..3_000).any(|_| {
     let met = condition();
     if !met {
@@ -1483,7 +1472,7 @@ fn a_check_that_falls_silent_ends_the_close_with_its_last_line_what_ran_and_the_
     3,
     "the stand-in, its own process and the one in a session of its own"
   );
-  assert!(soon(|| started.all_gone()), "nothing the check started is left running");
+  assert!(seen(|| started.all_gone()), "nothing the check started is left running");
 }
 
 #[test]
@@ -1553,7 +1542,7 @@ fn a_stop_ends_the_step_running_with_everything_under_it() {
   let step =
     std::thread::spawn(move || run_step_kept(command, "the static check", &quick(), &held, &|_| {}).0);
 
-  assert!(soon(|| started.pids().len() == 3), "the stand-in started what it starts");
+  assert!(seen(|| started.pids().len() == 3), "the stand-in started what it starts");
 
   let ended = running.take_down(&quick());
   let ended_pids: Vec<&str> = ended.iter().filter_map(|named| named.split(' ').next()).collect();
@@ -1565,7 +1554,7 @@ fn a_stop_ends_the_step_running_with_everything_under_it() {
     step.join().expect("the step ends"),
     Err(StepEnd::Failed("the static check did not pass".to_owned()))
   );
-  assert!(soon(|| started.all_gone()), "nothing the step started is left running");
+  assert!(seen(|| started.all_gone()), "nothing the step started is left running");
 }
 
 #[test]

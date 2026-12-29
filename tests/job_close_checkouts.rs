@@ -19,7 +19,7 @@ use bmo_job_client::{Close, CloseMove, ClosePhase, ClosesMove, NewItem};
 
 use crate::job_close::{
   FOREIGN, Started, commit, executable, git, held_lines, init, locks_asked, locks_of, main_of, open_at,
-  quick, record_at, remote_for, soon, testbed_stand_in, testing_at,
+  quick, record_at, remote_for, seen, testbed_stand_in, testing_at,
 };
 
 // A checkout of the repository `name`: its first commit on its remote's main, and recorded live where it deploys;
@@ -889,7 +889,7 @@ async fn the_binary_closes_the_checkouts_the_item_does_not_name_as_waiting_and_a
       .trim_end()
       .ends_with("job-close: ended, exit 130")
   );
-  assert!(soon(|| started.all_gone()), "nothing the check started is left running");
+  assert!(seen(|| started.all_gone()), "nothing the check started is left running");
 
   let after_stop = client.item(item).await.expect("the item").close_record;
 

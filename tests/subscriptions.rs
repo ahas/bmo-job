@@ -84,16 +84,13 @@ async fn receiver(answer: StatusCode) -> Receiver {
 
 impl Receiver {
   async fn next(&mut self) -> (HeaderMap, Event) {
-    let (headers, body) = tokio::time::timeout(GUARD, self.posts.recv())
+    let (headers, body) = tokio::time::timeout(support::PATIENCE, self.posts.recv())
       .await
       .expect("a post comes")
       .expect("posted");
     (headers, serde_json::from_slice(&body).expect("an event"))
   }
 }
-
-/// How long a test waits on what delivery does before it fails: far past anything a loaded machine holds it for.
-const GUARD: Duration = Duration::from_secs(10);
 
 /// Delivery's time as a test moves it: it stands still between moves, and a move ends the waits it passes.
 #[derive(Debug, Default)]
@@ -134,7 +131,7 @@ impl DeliveryTime for ByHand {
 }
 
 impl ByHand {
-  /// Waits, within the guard, until delivery waits on this time, then moves it to the end of the first wait
+  /// Waits, within the patience, until delivery waits on this time, then moves it to the end of the first wait
   /// standing and answers that wait's span.
   async fn pass_the_next_wait(&self) -> Duration {
     loop {
@@ -144,7 +141,7 @@ impl ByHand {
       if let Some(span) = self.pass_the_first_wait() {
         return span;
       }
-      tokio::time::timeout(GUARD, asked).await.expect("delivery waits");
+      tokio::time::timeout(support::PATIENCE, asked).await.expect("delivery waits");
     }
   }
 
@@ -164,16 +161,22 @@ impl ByHand {
   }
 }
 
-/// Waits, within a bound, until the subscription stands in `state`.
+/// Waits for the subscription to stand in `state`, reading it again at each committed change.
 async fn until_state(service: &Service, id: i64, state: SubscriptionState) -> Subscription {
-  for _ in 0..400 {
-    let subscription = service.client().subscription(id).await.expect("read");
-    if subscription.state == state {
-      return subscription;
+  let mut changes = service.store.changes();
+  let stood = async {
+    loop {
+      changes.borrow_and_update();
+      let subscription = service.client().subscription(id).await.expect("read");
+      if subscription.state == state {
+        return subscription;
+      }
+      changes.changed().await.expect("the store stands");
     }
-    tokio::time::sleep(Duration::from_millis(5)).await;
-  }
-  panic!("the subscription never stood {state}");
+  };
+  tokio::time::timeout(support::PATIENCE, stood)
+    .await
+    .unwrap_or_else(|_| panic!("the subscription never stood {state}"))
 }
 
 #[tokio::test]
@@ -200,7 +203,7 @@ async fn a_stream_subscription_hands_over_what_it_matches_once() {
   let mut stream =
     Box::pin(client.event_stream(&page(&subscription), None).await.expect("the stream opens"));
   let next = service.open_item("build", "streamed").await;
-  let event = tokio::time::timeout(GUARD, stream.next()).await.expect("an event comes");
+  let event = tokio::time::timeout(support::PATIENCE, stream.next()).await.expect("an event comes");
   assert_eq!(event.expect("an event").expect("read").item_id(), Some(next.id));
 }
 
@@ -379,7 +382,7 @@ async fn a_post_left_unanswered_counts_as_a_failure() {
     .expect("subscribed");
   service.open_item("build", "never answered").await;
   for round in 0..3 {
-    tokio::time::timeout(GUARD, posts.recv()).await.expect("a post comes");
+    tokio::time::timeout(support::PATIENCE, posts.recv()).await.expect("a post comes");
     assert_eq!(time.pass_the_next_wait().await, policy.answer_within, "the post waits for its answer");
     if let Some(&retry) = retries.get(round) {
       assert_eq!(time.pass_the_next_wait().await, retry, "the next post waits its retry");
