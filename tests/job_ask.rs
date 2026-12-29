@@ -18,7 +18,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use bmo_job_client::{
   JobClient, NewItem, NewReply, Question, QuestionAddressee, QuestionChange, QuestionQuery,
-  QuestionRecommendation, QuestionState, WaitQuery,
+  QuestionRecommendation, QuestionState, ScopeRoom, WaitQuery,
 };
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, BufReader};
@@ -1621,8 +1621,40 @@ async fn the_question_goes_to_the_items_own_room_else_to_the_room_of_the_item_it
     .expect("raised")
     .id;
   let own = client.create_item(&raise("its own room", "88", Some(first))).await.expect("raised").id;
+  client
+    .set_scope_room(
+      "project:7",
+      &ScopeRoom {
+        room_id: Some(-1001),
+      },
+    )
+    .await
+    .expect("bound");
+  let labelled = |title: &str, label: &str, value: &str| NewItem {
+    labels: [(label.to_owned(), value.to_owned())].into_iter().collect(),
+    ..raise(title, "project:7", None)
+  };
+  let projects = client.create_item(&raise("a project's", "project:7", None)).await.expect("raised").id;
+  let asked_elsewhere = client
+    .create_item(&labelled("asked elsewhere", "asked-in", "-200"))
+    .await
+    .expect("raised")
+    .id;
+  let told_elsewhere = client
+    .create_item(&labelled("told elsewhere", "told-in", "-400"))
+    .await
+    .expect("raised")
+    .id;
 
-  for (at, item, room) in [(0, follow_up, 77), (1, own, 88)] {
+  let cases = [
+    (follow_up, 77),
+    (own, 88),
+    (projects, -1001),
+    (asked_elsewhere, -1001),
+    (told_elsewhere, -400),
+  ];
+
+  for (at, (item, room)) in cases.into_iter().enumerate() {
     let child = asked(&service, &address, item);
     let question = opened_about(&client, &heard, at + 1, item).await;
 

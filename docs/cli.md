@@ -382,8 +382,10 @@ and their language; neither the service nor the verb ever puts it there as the j
   through the receiver's `POST /instructions`, an order under the sort `job` of the kind
   `question-for-supervisor`. An answer other than a queued instruction is a failed send. A question that is
   settled, put to the owner or stopped has its instruction withdrawn where it has not reached the supervisor yet.
-- **The question's room is the item's.** It is the item's own `scope` where that reads as a room's number, an
-  integer other than zero; else the scope of the item it was raised from, read the same way, following
+- **The question's room is the item's.** It is the room the item's `told-in` label names, agency's own, set by
+  whoever filed an item to be told somewhere other than its scope's room; else the item's `roomId`, the room
+  bound to its scope (docs/api.md, "Scopes"); else its `scope` where that reads as a room's number, an integer
+  other than zero. An item naming none takes that of the item it was raised from, read the same way, following
   `raisedBy` up from item to item, at most 16 items, never past an item met twice nor one the service refuses
   to read; else the private room of the person who asked for the item. The room is the question's `scope`, so
   every notice of it, a wake, a talk and a withdrawal, goes to that same room.

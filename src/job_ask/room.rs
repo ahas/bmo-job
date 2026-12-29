@@ -14,9 +14,22 @@ const MOST_RAISERS: usize = 16;
 /// The label naming the account whose supervisor filed an item, agency's own (docs/cli.md, 「`bmo-job job ask`」).
 pub const ACCOUNT_LABEL: &str = "account";
 
-// A scope read as a room's number: an integer other than zero.
-fn room_of(scope: Option<&str>) -> Option<i64> {
-  scope.and_then(|scope| scope.trim().parse::<i64>().ok()).filter(|room| *room != 0)
+// The label the filer sets on an item told somewhere other than its scope's room, agency's own.
+const TOLD_IN_LABEL: &str = "told-in";
+
+// A room's number as written: an integer other than zero.
+fn room_number(written: &str) -> Option<i64> {
+  written.trim().parse::<i64>().ok().filter(|room| *room != 0)
+}
+
+// The room an item names: its `told-in` label, else the room bound to its scope, else a scope that is a number.
+fn room_of(item: &Item) -> Option<i64> {
+  item
+    .labels
+    .get(TOLD_IN_LABEL)
+    .and_then(|room| room_number(room))
+    .or_else(|| item.room_id.filter(|room| *room != 0))
+    .or_else(|| item.scope.as_deref().and_then(room_number))
 }
 
 // The supervisor an item's notices are told in, as its `ordered-by` label names it; none where it names none.
@@ -30,8 +43,8 @@ fn ordered_by(item: &Item) -> Option<String> {
     .map(str::to_owned)
 }
 
-/// Where an item's questions are told, and by whom: the room it was ordered in and the supervisor that ordered it,
-/// and, for an item no room is found for, who asked for it.
+/// Where an item's questions are told, and by whom: the room its notices are told in and the supervisor that
+/// ordered it, and, for an item no room is found for, who asked for it.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Orderer {
   pub(super) room: Option<i64>,
@@ -100,7 +113,7 @@ pub struct Destination<'a> {
   pub voice: Option<&'a str>,
 }
 
-// Where an item's questions are told: the room its own scope names, else the one the nearest item it was raised
+// Where an item's questions are told: the room it names, else the one the nearest item it was raised
 // from names, following `raisedBy` through at most `MOST_RAISERS` items and stopping at one met twice or one the
 // service refuses to read (docs/cli.md, 「`bmo-job job ask`」) — and the supervisor of that same item, the one its
 // `ordered-by` names. Where no item of the chain names a room, the room is none, the supervisor the item asked
@@ -123,7 +136,7 @@ pub(super) async fn orderer_of_item(
       Err(Halt::Stopped) => return Err(()),
     };
     let told = Orderer {
-      room: room_of(read.scope.as_deref()),
+      room: room_of(&read),
       voice: ordered_by(&read),
       asker: Asker::of(&read),
     };
