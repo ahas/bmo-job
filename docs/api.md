@@ -509,9 +509,9 @@ value of that key that stands on the list. A list is `key`, `values` and `change
 
 ## Goals
 
-A goal groups items. It stands in one list, a scope's or an account's. An item belongs to its scope's list where
-the scope is written `<service>:<id>`, else to its account's list, and stands under a goal of that list by naming
-the goal's `id` in its `goal` label.
+A goal groups items and is the unit of one version. It stands in one list, a scope's or an account's. An item
+belongs to its scope's list where the scope is written `<service>:<id>`, else to its account's list, and stands
+under a goal of that list by naming the goal's `id` in its `goal` label.
 
 | Field | What it is |
 |---|---|

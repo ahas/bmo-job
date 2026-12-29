@@ -15,3 +15,10 @@ type = "tip"
 text = "Link it to the item as a followup memory with subject {\"type\": \"item\", \"key\": \"<item number>\"}; the supervisor is handed it as the job ends, the item closes or goes live, until it is moved done."
 situations = ["work that must happen after an item's job ends"]
 always = true
+
+[[memory]]
+key = "job.goal-deploy"
+type = "tip"
+text = "A goal is the unit of one version, and deployments gather by goal: a repository's merged commits wait until no other approved, unheld item of the same goal still has work to merge there, then it is deployed once; work under no goal is deployed at its merge. To ship sooner, split goals smaller. Where a person says to deploy now or it is urgent, whoever deploys does so at once with the deployment tool, without waiting for the goal."
+situations = ["putting an item under a goal, or splitting work into goals", "merged work to put live in a deployment"]
+always = true
