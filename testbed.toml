@@ -40,6 +40,20 @@ env_links = [{ link = "settings.toml", target = "env/bmo-job.toml" }]
 # The service's user unit, marked bot: the repository's one service, which runs `bmo-job serve`.
 units = ["deploy/*.service"]
 
+# A close speaks with the live testbed's `close-queue` verb, so no release goes live beside a testbed without it:
+# every close on this machine would be refused (docs/deploy.md, 「What gates a deployment」).
+[[deploy.step]]
+id = "testbed-close-queue"
+phase = "before-flip"
+command = '''
+set -eu
+testbed="$HOME/.local/share/bmo-testbed/deploy/bin/bmo-testbed"
+if ! "$testbed" close-queue --help >/dev/null 2>&1; then
+  echo "the live bmo-testbed has no close-queue verb, so every close by this release would be refused: deploy bmo-testbed first" >&2
+  exit 1
+fi
+'''
+
 # The platform mode every unit reads once as it starts (bmo-web's docs/accounts.md, 「The platform mode」), written
 # before the flip as the value the install input `platform.mode` declares by default, `console`, where the data root
 # holds no word for it, so no unit starts on a value nobody wrote. A word standing there, kept by the install's

@@ -99,3 +99,5 @@ bmo-testbed's. This document states what the declaration says of this service.
   checks are layout, dependencies, cargo profile, shared versions, personal data and language (`[check]`), beside
   this repository's own checks in `tests/`
   (docs/checks.md).
+- **The live testbed.** A close stands in its close lines through bmo-testbed's `close-queue` verb, so a deployment
+  stops before it goes live where the live `bmo-testbed` has no such verb, saying to deploy bmo-testbed first.

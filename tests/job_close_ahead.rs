@@ -51,6 +51,7 @@ if [ "$1" = close-queue ]; then
       '{"stands"'*) [ -z "$aside" ] || { aside=; onto null null; };;
       '{"checked"'*) echo '{"held":true}';;
       '{"aside"'*) aside=1; echo '{"clear":true}';;
+      '{"ended"'*) printf '%s\n' "$said" >> "$0.ended";;
     esac
   done
   kill $relay
@@ -82,6 +83,26 @@ fn checks(testbed: &Path) -> usize {
     .unwrap_or_default()
     .lines()
     .count()
+}
+
+// How the close told its verb it ended: its outcome, then each round's verdict, what it stood over and the time
+// its check answered.
+fn told_ended(testbed: &Path) -> (String, Vec<(String, String, Option<i64>)>) {
+  let said = fs::read_to_string(format!("{}.ended", testbed.display())).expect("an ended close");
+  let said: serde_json::Value = serde_json::from_str(&said).expect("one line of JSON");
+  let word = |value: &serde_json::Value| value.as_str().unwrap_or_default().to_owned();
+  let rounds = said["ended"]["rounds"]
+    .as_array()
+    .into_iter()
+    .flatten()
+    .map(|round| (word(&round["outcome"]), word(&round["onto"]), round["spentMs"].as_i64()))
+    .collect();
+
+  (word(&said["ended"]["outcome"]), rounds)
+}
+
+fn round(outcome: &str, onto: &str, spent: Option<i64>) -> (String, String, Option<i64>) {
+  (outcome.to_owned(), onto.to_owned(), spent)
 }
 
 fn closed(root: &Path, data: &Path, testbed: &Path, closing: &Closing) -> Result<Vec<String>, String> {
@@ -137,11 +158,17 @@ fn a_close_ahead_that_gives_up_ends_the_running_check_and_its_commit_is_left_out
     ),
   );
 
-  closed(closable.repo.path(), closable.data.path(), &testbed, &Closing::hand()).expect("closed");
+  let lines =
+    closed(closable.repo.path(), closable.data.path(), &testbed, &Closing::hand()).expect("closed");
 
   assert_eq!(checks(&testbed), 2);
   assert_eq!(main_of(closable.remote.path()), closable.head);
   assert_eq!(git(closable.repo.path(), &["rev-parse", "HEAD"]), closable.head);
+  assert!(lines.iter().any(|line| line.starts_with("times: 2 check(s) ")), "{lines:?}");
+  assert_eq!(
+    told_ended(&testbed),
+    ("landed".to_owned(), vec![round("voided", "ahead", None), round("passed", "main", None)])
+  );
 }
 
 #[test]
@@ -163,10 +190,17 @@ fn a_close_failing_over_a_close_ahead_that_gave_up_lands_once_it_has_left() {
 fn a_close_failing_over_a_close_ahead_that_landed_is_refused_after_one_check() {
   let closable = closable();
   let ahead = ahead_of(&closable);
-  let testbed = ahead.testbed(closable.data.path(), &format!("{}\nexit 1", ahead.lands()));
+  let answer = r#"{"exitCode":1,"logPath":"","waitedMs":5,"spentMs":12,"testRunId":null}"#;
+  let testbed = ahead.testbed(
+    closable.data.path(),
+    &format!("{}\necho 'the page is broken' >&2\necho '{answer}'\nexit 1", ahead.lands()),
+  );
 
-  closed(closable.repo.path(), closable.data.path(), &testbed, &Closing::hand())
+  let refused = closed(closable.repo.path(), closable.data.path(), &testbed, &Closing::hand())
     .expect_err("its own fault");
+
+  assert_eq!(refused, "the static check did not pass; its last line: the page is broken");
+  assert_eq!(told_ended(&testbed), ("refused".to_owned(), vec![round("failed", "ahead", Some(12))]));
 
   assert_eq!(checks(&testbed), 1);
   assert_eq!(main_of(closable.remote.path()), ahead.commit);

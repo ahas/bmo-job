@@ -104,8 +104,8 @@ fn set_testbed_at(dir: &Path, then: &str) -> (PathBuf, PathBuf) {
     "",
     &format!(
       r#"echo "$@" >> "{calls}"
-[ "$1" = check ] || exit 2
-shift
+[ "$1 $2" = "check --json" ] || exit 2
+shift 2
 while [ $# -gt 0 ]; do
   case "$1" in
     --checkout)
@@ -139,7 +139,7 @@ fn set_of(checkouts: &[(&Repo, &str)]) -> String {
     .map(|(checkout, base)| format!("--checkout {}@{}", top(checkout), base))
     .collect();
 
-  format!("check {}", words.join(" "))
+  format!("check --json {}", words.join(" "))
 }
 
 // Every set of standings a close told, in order.
@@ -288,7 +288,7 @@ fn every_checkout_passing_is_pushed_base_library_first_and_each_pair_written() {
   assert_eq!(
     fs::read_to_string(calls).expect("the stand-in's calls"),
     format!(
-      "check --checkout {}@{} --checkout {}@{}\n",
+      "check --json --checkout {}@{} --checkout {}@{}\n",
       top(&consumer),
       consumer.base,
       top(&library),
@@ -506,7 +506,7 @@ fn a_refused_second_push_leaves_the_first_on_main_and_a_second_run_closes_the_re
   );
   assert_eq!(
     fs::read_to_string(calls).expect("the stand-in's calls").lines().nth(1),
-    Some(format!("check --checkout {}@{}", top(&api), api.base).as_str()),
+    Some(format!("check --json --checkout {}@{}", top(&api), api.base).as_str()),
     "the second run checks the rest alone"
   );
   assert_eq!(
@@ -936,7 +936,11 @@ async fn the_binary_closes_the_checkouts_the_item_does_not_name_as_waiting_and_a
   assert!(out.trim_end().ends_with("job-close: ended, exit 0"), "{out}");
   assert_eq!(
     fs::read_to_string(&calls).expect("the stand-in's calls"),
-    format!("check --checkout {0}@{1}\ncheck --checkout {0}@{1}\n", top(&api), api.base),
+    format!(
+      "check --json --checkout {0}@{1}\ncheck --json --checkout {0}@{1}\n",
+      top(&api),
+      api.base
+    ),
     "the checkout already waiting is never checked"
   );
   assert_eq!(main_of(api.remote.path()), api.head);
@@ -991,7 +995,7 @@ fn a_close_given_part_of_the_item_s_change_warns_naming_what_is_left_unclosed() 
   assert_eq!(main_of(web.remote.path()), web.head);
   assert_eq!(
     fs::read_to_string(&calls).expect("the first close's check").lines().next(),
-    Some(format!("check --checkout {}@{}", top(&api), api.base).as_str()),
+    Some(format!("check --json --checkout {}@{}", top(&api), api.base).as_str()),
     "the first close ran its one check over the checkout it was given alone"
   );
 }

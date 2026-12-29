@@ -5,6 +5,7 @@ use std::process::Command;
 
 use serde::Deserialize;
 
+use super::account::Answered;
 use super::declaration::home;
 use super::git::git;
 use super::several::FAILED_REPOSITORY_LINE;
@@ -37,20 +38,22 @@ pub(super) fn check(
   owes: &[(&str, &Prepared)],
   several: bool,
   cut: &mut dyn FnMut() -> bool,
-) -> Result<(), CheckEnd> {
+) -> (Result<(), CheckEnd>, Answered) {
   let found: Vec<Option<String>> =
     owes.iter().map(|(_, prepared)| checkout_state(&prepared.root)).collect();
   let mut command = Command::new(steps.testbed);
 
-  command.arg("check").current_dir(from).env(NEXT_VARIABLE, "1");
+  command.args(["check", "--json"]).current_dir(from).env(NEXT_VARIABLE, "1");
   for (_, prepared) in owes {
     command.arg("--checkout").arg(format!("{}@{}", prepared.root.display(), prepared.base));
   }
 
   let what = if several { "the combined check" } else { "the static check" };
-  let (ran, kept) = run_step_cut(command, what, &steps.clocks, &steps.running, steps.say, cut);
+  let (ran, mut kept) = run_step_cut(command, what, &steps.clocks, &steps.running, steps.say, cut);
 
-  ran.map_err(|end| {
+  // The answer is not a line that says what failed.
+  let answered = take_answer(&mut kept);
+  let ended = ran.map_err(|end| {
     let why = match end {
       StepEnd::Cut => return CheckEnd::Cut,
       StepEnd::Failed(why) => failed_steps(why, &kept),
@@ -73,7 +76,33 @@ pub(super) fn check(
     };
 
     CheckEnd::Failed(with_logs(why, &kept, data_root, from))
-  })
+  });
+
+  (ended, answered)
+}
+
+// What the check answered with `--json`, its line taken out of `kept`.
+fn take_answer(kept: &mut Vec<String>) -> Answered {
+  let answer = |line: &String| {
+    serde_json::from_str::<Answer>(line).ok().map(|answer| Answered {
+      spent_ms: Some(answer.spent_ms),
+      waited_ms: Some(answer.waited_ms),
+    })
+  };
+  let Some((at, answered)) = kept.iter().enumerate().rev().find_map(|(at, line)| Some((at, answer(line)?)))
+  else {
+    return Answered::default();
+  };
+
+  kept.remove(at);
+  answered
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Answer {
+  spent_ms: i64,
+  waited_ms: i64,
 }
 
 // What a check that ended short of passing said of what failed: the lines it opened with what a failed repository

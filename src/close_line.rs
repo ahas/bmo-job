@@ -111,7 +111,7 @@ impl CloseQueue {
   pub fn hear(&mut self, say: &dyn Fn(&str)) -> Result<(), String> {
     match self.hearing.recv() {
       Ok(heard) => self.take(heard, say),
-      Err(_) => Err(self.ended()),
+      Err(_) => Err(self.gone()),
     }
   }
 
@@ -121,7 +121,7 @@ impl CloseQueue {
       match self.hearing.try_recv() {
         Ok(heard) => self.take(heard, say)?,
         Err(TryRecvError::Empty) => return Ok(()),
-        Err(TryRecvError::Disconnected) => return Err(self.ended()),
+        Err(TryRecvError::Disconnected) => return Err(self.gone()),
       }
     }
   }
@@ -162,6 +162,11 @@ impl CloseQueue {
     self.tell(&json!({ "aside": true }));
   }
 
+  /// The close has ended as `ended` says, which the verb records before it ends.
+  pub fn ended(&mut self, ended: &impl serde::Serialize) {
+    self.tell(&json!({ "ended": ended }));
+  }
+
   // A verb already gone reads nothing, which its ended outputs tell.
   fn tell(&mut self, words: &serde_json::Value) {
     if let Some(input) = self.input.as_mut() {
@@ -192,7 +197,7 @@ impl CloseQueue {
     Ok(())
   }
 
-  fn ended(&mut self) -> String {
+  fn gone(&mut self) -> String {
     drop(self.input.take());
 
     let last = &self.last;

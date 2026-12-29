@@ -4,6 +4,7 @@
 //! of closes: one entry per repository the work was closed in, each naming the commit its close left there, the
 //! entries standing in the order the change goes live.
 
+mod account;
 mod checks;
 mod declaration;
 mod git;
@@ -21,6 +22,7 @@ use std::time::{Duration, Instant};
 use crate::close_line::CloseQueue;
 use crate::close_watch::{RealTime, Running, StepTime};
 
+use account::Took;
 pub use checks::local_log;
 pub use declaration::deployed_commit_of;
 use declaration::{declaration, names_deploy_tree};
@@ -316,18 +318,6 @@ struct Landing<'a> {
   took: Took,
 }
 
-// What a landing has taken so far, on the close's clock: its checks and how many ran, its waits for the close
-// lines, the time they were held, since `holding` while they are, and its pushes.
-#[derive(Default)]
-struct Took {
-  checking: Duration,
-  checks: u32,
-  waiting: Duration,
-  held: Duration,
-  holding: Option<Instant>,
-  pushing: Duration,
-}
-
 impl Landing<'_> {
   fn now(&self) -> Instant {
     self.steps.clocks.time.now()
@@ -355,18 +345,6 @@ impl Landing<'_> {
 
     self.took.pushing += self.since(began);
     landed
-  }
-
-  // The one line saying where the merge's time went.
-  fn times(&self) -> String {
-    format!(
-      "times: {} check(s) {}s, waiting for the close line {}s, holding it {}s, pushing {}s",
-      self.took.checks,
-      self.took.checking.as_secs(),
-      self.took.waiting.as_secs(),
-      self.took.held.as_secs(),
-      self.took.pushing.as_secs()
-    )
   }
 }
 
@@ -408,18 +386,22 @@ fn merged(
   };
   // Held to the end of the push, and let go however the close ends.
   let held = landing.checked_in_lines(&mut owes, &[0], &mut |_| tell(Standing::Testing))?;
-  let [(_, prepared)] = owes;
 
-  lines.extend(prepared.notes.iter().cloned());
+  lines.extend(owes[0].1.notes.iter().cloned());
 
-  let (landed, standing) = landing.land(&prepared)?;
+  let landed = landing.land(&owes[0].1);
 
   if let Some(held) = held {
-    landing.let_go(held);
+    let pushed: &[&str] = if landed.is_ok() { &[repository] } else { &[] };
+
+    landing.end(held, &owes, pushed, landed.is_err());
   }
 
+  let (landed, standing) = landed?;
+  let [(_, prepared)] = owes;
+
   lines.extend(landed);
-  lines.push(landing.times());
+  lines.push(landing.took.times());
   let closed = match standing {
     Standing::WaitingBatch(commit) => Closed::Waiting(lines, commit),
     _ => Closed::Ended(lines),

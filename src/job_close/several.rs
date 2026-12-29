@@ -196,7 +196,7 @@ pub fn close_checkouts(
   }
 
   if let Some(held) = held {
-    landing.let_go(held);
+    landing.end(held, &owes, &pushed, refused.is_some());
   }
 
   let locks = bring_up_locks(steps, checkouts.from, &landed);
@@ -214,7 +214,7 @@ pub fn close_checkouts(
   lines.extend(locks);
 
   if !owes.is_empty() {
-    lines.push(landing.times());
+    lines.push(landing.took.times());
   }
 
   Ok(lines)

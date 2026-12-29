@@ -276,7 +276,7 @@ pub(crate) fn locks_of(landed: &[(&Path, &str)]) -> String {
 
 // The words a close asks its check of one checkout with: the checkout at its top level since `base`.
 fn checked(root: &Path, base: &str) -> String {
-  format!("check --checkout {}@{base}\n", git(root, &["rev-parse", "--show-toplevel"]))
+  format!("check --json --checkout {}@{base}\n", git(root, &["rev-parse", "--show-toplevel"]))
 }
 
 // A testbed standing in for the real one: it writes the words it was asked with on a line.

@@ -5,6 +5,9 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+use super::account::{
+  CheckRound, CloseOutcome, ClosedRepository, Ended, RoundOnto, RoundOutcome, epoch_ms,
+};
 use super::checks::{CheckEnd, check};
 use super::declaration::declaration;
 use super::git::{fetch_commit, fetched_main, git, is_ancestor, repository_of};
@@ -45,6 +48,12 @@ impl Round {
   }
 }
 
+/// The close's places in its lines, held for the pushes, and the checkouts that stood in them.
+pub(super) struct Lines {
+  queue: CloseQueue,
+  pushing: Vec<usize>,
+}
+
 // What a round came to.
 enum Outcome {
   Held,
@@ -64,12 +73,12 @@ impl Landing<'_> {
     owes: &mut [Owed],
     order: &[usize],
     checking: &mut dyn FnMut(&[Owed]),
-  ) -> Result<Option<CloseQueue>, String> {
+  ) -> Result<Option<Lines>, String> {
     let pushing: Vec<usize> = order.iter().copied().filter(|&at| owes[at].1.to_push).collect();
 
     if pushing.is_empty() {
       checking(owes);
-      return match self.check(owes, &mut || false) {
+      return match self.check(owes, RoundOnto::Main, &mut || false) {
         Err(CheckEnd::Failed(why)) => Err(why),
         _ => Ok(None),
       };
@@ -79,13 +88,41 @@ impl Landing<'_> {
     let mut queue = CloseQueue::start(self.steps.testbed, self.from, &roots)?;
 
     match self.rounds(&mut queue, owes, &pushing, checking) {
-      Ok(()) => Ok(Some(queue)),
+      Ok(()) => Ok(Some(Lines { queue, pushing })),
       Err(why) => {
         let left = self.give_back(owes, &pushing);
+
+        self.end(Lines { queue, pushing }, owes, &[], true);
 
         Err(std::iter::once(why).chain(left.err()).collect::<Vec<_>>().join("; "))
       }
     }
+  }
+
+  // The close told its verb how it ended, the repositories in `landed` pushed, and its lines left.
+  pub(super) fn end(&mut self, mut lines: Lines, owes: &[Owed], landed: &[&str], refused: bool) {
+    let repositories = lines
+      .pushing
+      .iter()
+      .map(|&at| {
+        let (repository, prepared) = &owes[at];
+        let pushed = prepared.to_push && landed.contains(&repository.as_str());
+
+        ClosedRepository {
+          name: repository,
+          base: &prepared.base,
+          landed: pushed.then_some(prepared.head.as_str()),
+        }
+      })
+      .collect();
+
+    lines.queue.ended(&Ended {
+      outcome: if refused { CloseOutcome::Refused } else { CloseOutcome::Landed },
+      repositories,
+      rounds: &self.took.rounds,
+      waited_ms: i64::try_from(self.took.waiting.as_millis()).unwrap_or(i64::MAX),
+    });
+    self.let_go(lines.queue);
   }
 
   fn rounds(
@@ -197,7 +234,8 @@ impl Landing<'_> {
     }
 
     let mut lost = None;
-    let checked = self.check(owes, &mut || match queue.catch_up(say) {
+    let over = if round.ahead { RoundOnto::Ahead } else { RoundOnto::Main };
+    let checked = self.check(owes, over, &mut || match queue.catch_up(say) {
       Ok(()) => round.broke(queue, owes),
       Err(why) => {
         lost = Some(why);
@@ -217,6 +255,7 @@ impl Landing<'_> {
 
     queue.catch_up(say)?;
     if !stopped && round.broke(queue, owes) {
+      self.took.void_last();
       return Ok(Outcome::Again);
     }
     if let Err(CheckEnd::Failed(why)) = checked {
@@ -234,6 +273,7 @@ impl Landing<'_> {
       queue.hear(say)?;
       if round.broke(queue, owes) {
         self.took.waiting += self.since(asked);
+        self.took.void_last();
         return Ok(Outcome::Again);
       }
     }
@@ -248,6 +288,7 @@ impl Landing<'_> {
       // A push that stood in no line moved main.
       if main.tip != prepared.base {
         self.count_held();
+        self.took.void_last();
         return Ok(Outcome::Again);
       }
     }
@@ -350,16 +391,34 @@ impl Landing<'_> {
     Ok(())
   }
 
-  fn check(&mut self, owes: &[Owed], cut: &mut dyn FnMut() -> bool) -> Result<(), CheckEnd> {
+  // One run of the check, counted with how it ended however it did.
+  fn check(
+    &mut self,
+    owes: &[Owed],
+    onto: RoundOnto,
+    cut: &mut dyn FnMut() -> bool,
+  ) -> Result<(), CheckEnd> {
     // The check reads the checkouts as they were given; their lines are asked for in push order.
     let checked: Vec<(&str, &Prepared)> =
       owes.iter().map(|(repository, prepared)| (repository.as_str(), prepared)).collect();
+    let time = self.steps.clocks.time.as_ref();
+    let started_at = epoch_ms(time.wall());
     let began = self.now();
+    let (ended, answered) = check(self.from, self.data_root, self.steps, &checked, self.several, cut);
 
-    check(self.from, self.data_root, self.steps, &checked, self.several, cut)?;
     self.took.checking += self.since(began);
-    self.took.checks += 1;
-    Ok(())
+    self.took.rounds.push(CheckRound {
+      onto,
+      started_at,
+      ended_at: epoch_ms(time.wall()),
+      outcome: match &ended {
+        Ok(()) => RoundOutcome::Passed,
+        Err(CheckEnd::Cut) => RoundOutcome::Voided,
+        Err(CheckEnd::Failed(_)) => RoundOutcome::Failed,
+      },
+      answered,
+    });
+    ended
   }
 
   fn named(&self, repository: &str, why: String) -> String {

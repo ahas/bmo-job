@@ -103,8 +103,12 @@ flowchart TD
   commit the close left is refused too. Each rebase is said in one line, with the commit `HEAD` moved from and the
   one it stands on now.
 - **Where the time went.** A close that lands a checked change says one `times:` line: how many checks ran and how
-  long they took together, how long it waited for the close lines, how long it held them and how long its pushes
-  took.
+  long they took together, voided and failed ones among them, how long it waited for the close lines, how long it
+  held them and how long its pushes took.
+- **The close is recorded.** A close that stood in a close line tells the verb as it ends, landed or refused, what
+  `bmo-testbed closes` lists (bmo-testbed's `docs/boundary.md`, 「`close-queue`」): each repository with the commit
+  it stood on and the one that landed, each run of its check with what it stood over, how it ended and the time and
+  wait the check answered, and how long it waited in line. A close told to stop says nothing.
 - **The consumers' locks follow the push.** A close that pushed commits, its close line let go and its standing
   written, runs `bmo-testbed dependents --locks` with `--checkout <checkout>@<commit>`, the commit its main stood
   at before the push (bmo-testbed's `docs/boundary.md`, 「The verbs」). It is watched as the check is, and the
@@ -126,12 +130,12 @@ flowchart TD
   own, the close's refusal names each of them as an absolute path on this machine: a `~` stands for the home, a
   path given from the data root's `testbed/` folder is read there, and any other relative path from the directory
   the run was started in. Where the file stands, the path named is its own.
-- **The check.** `bmo-testbed check --checkout <checkout>@<base>` runs in the checkout: the check a change owes
+- **The check.** `bmo-testbed check --json --checkout <checkout>@<base>` runs in the checkout: the check a change owes
   over what changed since the base, narrowed over the checkout's last passed check (bmo-testbed's
   `docs/checks.md`, 「The change check over several checkouts」). It is handed `BMO_TESTBED_NEXT`, so its seats
   stand next after the front (bmo-testbed's `docs/testbed.md`, 「Next after the front」). A check that does not
   pass refuses the close with exit 1, naming the repository and steps the testbed named as failed, else its last
-  line, and nothing is pushed.
+  line, the `--json` answer not counted, and nothing is pushed.
 - **The merge.** The checked commit is pushed onto the remote's main, and the close line is let go once the push
   has ended. A push the remote refuses, its main moved by a push that stood in no close line on this machine,
   refuses the close with what git said and the way to close again; nothing is written as waiting.
@@ -282,7 +286,7 @@ flowchart TD
   takes any close line, what is left unclosed: each such repository with the commit that waits on it. The warning
   refuses nothing, and the close goes on with the checkouts it was given.
 - **One check runs for every checkout that owes one:** bmo-testbed's change check over several checkouts,
-  `bmo-testbed check --checkout <path>@<base>` once for each, every checkout's own base given as its commit, its
+  `bmo-testbed check --json --checkout <path>@<base>` once for each, every checkout's own base given as its commit, its
   main as it was last rebased onto where it has commits to push, run in the directory the close runs in
   (bmo-testbed's `docs/checks.md`, 「The change check over several checkouts」). It is watched as the check of one
   checkout is, its minute line naming it `the combined check`, and is handed `BMO_TESTBED_NEXT`. Its silence
