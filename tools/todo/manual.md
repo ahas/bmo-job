@@ -263,6 +263,7 @@ An answer with `isError: true` is a refusal; its text says why, and where it say
 | `<entry>: missing field ...` or another argument error | Pass the argument the text names, in the schema's type. |
 | `the job service's address is set nowhere` / `... token is set nowhere` / `... could not be reached` | The job service is down or not set up here. Say the queue could not be reached. |
 | `label_value_unknown` | The text lists the allowed values. Pass one of them as `model`. |
+| `record-kept` | The labels `asked-in` and `asked-messages` stay as the item was raised. Leave them and change the other labels. |
 | `item-frozen` | A lease holds that field fixed; the text names the holder and the reason. Nobody changes it while the lease stands. Where a job runs it and the owner asked for the move, use `bmo/job_reassign`; otherwise leave the item until the lease ends. |
 | `name one of item, items or waiting` | Pass exactly one of them. |
 | `labels names no key` | Pass `labels` with at least one key, set to a value or to `null`. |

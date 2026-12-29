@@ -29,6 +29,7 @@ Never make the same call unchanged.
 | `gone` | The lease or the subscription ended. Take a new one. |
 | `queue-not-open` | The queue is paused or held. Leave the item; `job_queues` shows the queue's state. |
 | `item-frozen` | A lease holds that field fixed; the sentence names the holder and the reason. Change the other fields only, or wait until the lease ends. |
+| `record-kept` | The labels `asked-in` and `asked-messages` stay as the item was raised. Leave them and change the other labels. |
 | `label_value_unknown` | A label value is off its key's list. Pass one of the values the sentence lists. |
 | `reason_required` | A hold or a notices switch-off needs a `reason`. Add one. |
 | `reason_without_hold` | `reason` was given without a move to `held`. Drop it, or add `"state": "held"`. |

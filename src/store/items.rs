@@ -13,7 +13,9 @@ use super::events::{EventKeys, emit};
 use super::goal_rules::{Standing, inherit, inherited, pass_on, refuse_goal_label};
 use super::goals::GoalList;
 use super::hold_waits::{settle_waits_on, waits_given};
-use super::label_values::refuse_unknown_label_values;
+use super::label_values::{
+  ASKED_LABELS, asked_label_kept, refuse_asked_change, refuse_unknown_label_values,
+};
 use super::leases::{end_standing_lease, held_lease_item, leased_withdrawal, refuse_frozen_change};
 use super::queues::ensure_queue;
 use super::reports::write_report;
@@ -617,6 +619,16 @@ impl Store {
     for id in relabel.ids {
       let merged = match self.item(id).await {
         Ok(item) => {
+          // A null on a record of where the item was asked is refused here: the change below would keep the label.
+          let taken_off = ASKED_LABELS
+            .into_iter()
+            .find(|&key| matches!(relabel.labels.get(key), Some(None)) && item.labels.contains_key(key));
+
+          if let Some(key) = taken_off {
+            answered.refused.push(refused(id, asked_label_kept(id, key)));
+            continue;
+          }
+
           let mut labels = item.labels.clone();
 
           for (key, value) in &relabel.labels {
@@ -686,6 +698,7 @@ impl Store {
       labels: change.labels,
     };
     apply_words(&mut tx, &mut item, words, now).await?;
+    refuse_asked_change(id, &before.labels, &item.labels)?;
     refuse_frozen_change(&mut tx, &before, &item).await?;
     refuse_unknown_label_values(&mut tx, Some(&before.labels), &item.labels).await?;
     let list = GoalList::of_item(item.scope.as_deref(), item.account);
@@ -818,9 +831,17 @@ async fn apply_words(tx: &mut Tx, item: &mut Item, words: Words, now: i64) -> Re
   if let Some(labels) = words.labels {
     // The waiting reason of an item standing in the queue survives a replacement of its labels: a
     // replacement naming no reason of its own keeps the reason the item stands on (docs/api.md, "Its waiting
-    // reason").
+    // reason"). So do the records of where it was asked (docs/api.md, "Where it was asked").
     let kept = reason_in(&item.labels).map(|said| (WAIT_REASON_LABEL.to_owned(), said.to_owned()));
+    let asked: Vec<(String, String)> = ASKED_LABELS
+      .into_iter()
+      .filter_map(|key| item.labels.get_key_value(key))
+      .map(|(key, value)| (key.clone(), value.clone()))
+      .collect();
     item.labels = labels;
+    for (key, value) in asked {
+      item.labels.entry(key).or_insert(value);
+    }
     if let Some((key, value)) = kept.filter(|_| reason_in(&item.labels).is_none()) {
       item.labels.insert(key, value);
     }

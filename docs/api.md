@@ -267,6 +267,16 @@ asked for it and who is to take it, the caller's scope and labels, its approvals
   naming `background`, `goal` or `conversation` is answered 400 `bad-request`, its `next` saying to rewrite the
   item.
 
+### Where it was asked
+
+The labels `asked-in` and `asked-messages` record where an item was asked. A raise sets them, and they stay as the
+item was raised.
+
+- A change that adds one, or gives it another value, is answered 422 `record-kept`, `whoMay` `nobody`, and nothing
+  is written.
+- A replacement of the labels by `PATCH /items/{itemId}` that leaves one out keeps it.
+- A null on one the item carries, in `PATCH /items`, refuses that item with the same code; the other items change.
+
 ### Held, and why
 
 - **A move to `held` carries its reason.** A change whose `state` moves the item to `held` carries `reason`, a
@@ -450,8 +460,8 @@ to an item past `draft` is recorded beside the others and moves nothing.
 | `GET /items` | Items in queue order, filtered by `state`, `queueName`, `assigneeName`, `scope`, `label` (a key, or `key=value`), `ids`, `raisedBy` (the items raised from that item), `close` (the phases an entry of the record may stand at, comma-separated: `open`, `testing`, `waiting-batch` — an item is listed where any one of its entries stands at any one of them) and `q` (words found in the title, the brief or the goal, in any case) |
 | `POST /items` | Raises an item as a `draft`, or `open` where it carries an unattended label or is raised on its owner's word (above): `title`, `goal` and `queueName` required, `background`, `found`, `conversation`, `priority`, `assigneeName`, `requesterName`, `scope`, `labels`, `raisedBy` and `account` optional, `raisedBy` taken from the caller's one standing lease where it is left out (above). A raise naming `brief` is answered 400 `bad-request`, `next` saying to name those words as `goal` (Its three texts, above). A `raisedBy` naming no item is answered 422 `unknown-item`, and a label value off its key's list 422 `label_value_unknown` (Label values). Answers 201 and the item |
 | `GET /items/{itemId}` | One item, its three texts whole and its rewrites nowhere |
-| `PATCH /items` | Changes the labels of several items at once, `ids` (1 to 200 item numbers) and `labels`, a merge of label keys: a key given a value is set to it, a key given null is taken off, and every other key stands. Each item changes as `PATCH /items/{itemId}` changing its labels alone would, a leased one as "While leased" says, and one refused does not hold back the rest. Answers 200 with `changed`, the items as they now stand, and `refused`, each `itemId`, `code`, `error` and, where it has them, `whoMay` and `next`, as that item's own change would have been refused |
-| `PATCH /items/{itemId}` | Changes an item as a merge patch: `state` (`draft` withdraws its approval, above), `approval` (`at`, which is the time of the change where left out; the caller is the token's), `mergedInto`, `title`, `brief` (an old row's text, above), `queueName`, `priority`, `position`, `assigneeName`, `requesterName`, `scope`, `labels`, `reason` (with a move to `held`, above), `noticesOff` (above). A nullable field set to null is cleared. A change naming `background`, `goal` or `conversation` is answered 400 `bad-request`, `next` saying to rewrite the item (Its three texts, above). A label value new or changed off its key's list is answered 422 `label_value_unknown` (Label values). A leased item changes as "While leased" (above) says |
+| `PATCH /items` | Changes the labels of several items at once, `ids` (1 to 200 item numbers) and `labels`, a merge of label keys: a key given a value is set to it, a key given null is taken off, and every other key stands. Each item changes as `PATCH /items/{itemId}` changing its labels alone would, a leased one as "While leased" says, and one refused does not hold back the rest. Answers 200 with `changed`, the items as they now stand, and `refused`, each `itemId`, `code`, `error` and, where it has them, `whoMay` and `next`, as that item's own change would have been refused. A null on `asked-in` or `asked-messages` an item carries refuses that item (Where it was asked) |
+| `PATCH /items/{itemId}` | Changes an item as a merge patch: `state` (`draft` withdraws its approval, above), `approval` (`at`, which is the time of the change where left out; the caller is the token's), `mergedInto`, `title`, `brief` (an old row's text, above), `queueName`, `priority`, `position`, `assigneeName`, `requesterName`, `scope`, `labels`, `reason` (with a move to `held`, above), `noticesOff` (above). A nullable field set to null is cleared. A change naming `background`, `goal` or `conversation` is answered 400 `bad-request`, `next` saying to rewrite the item (Its three texts, above). A label value new or changed off its key's list is answered 422 `label_value_unknown` (Label values). A leased item changes as "While leased" (above) says. `asked-in` and `asked-messages` stay as the item was raised (Where it was asked, above) |
 | `POST /items/{itemId}/rewrites` | Rewrites the item's own words in one act (Its three texts, above): `actorName` required, `background`, `goal`, `found`, `conversation` (the pieces added) and `removing` (the entries taken out) each optional, and at least one of those five required. The words it supersedes become one rewrite row, never answered again on the item. Answers 200 and the item as it now stands |
 | `GET /items/{itemId}/rewrites` | The item's rewrites, oldest first: each `id`, `itemId`, `background`, `goal`, `found`, `actorName` and `at`. `waitMs` waits for one |
 
@@ -470,6 +480,8 @@ dots, underscores and hyphens.
   `whoMay` `nobody`, and `next` the step instead, a new report or a new entry that says what changed.
 - **These routes are not in the OpenAPI document, and the clients make no call of them:** they answer a call no
   caller is given to make. The clients' codes carry `record-kept`, so a caller that makes one reads the refusal.
+- **The record of where an item was asked stays as raised** (Where it was asked, above): a change to it is
+  answered 422 `record-kept` too.
 - **Letting a scope go is the one road by which an item leaves the store** (Scopes).
 
 ## Label values

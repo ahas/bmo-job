@@ -6,7 +6,7 @@ use crate::support;
 use std::collections::BTreeMap;
 
 use bmo_job_client::{
-  ItemChange, ItemQuery, JobClient, LabelValues, LabelValuesBody, LabelValuesQuery, NewItem,
+  ItemChange, ItemQuery, ItemsRelabel, JobClient, LabelValues, LabelValuesBody, LabelValuesQuery, NewItem,
 };
 
 use support::{START, Service};
@@ -165,4 +165,45 @@ async fn a_change_checks_only_a_value_new_or_changed_and_a_removed_list_checks_n
     .change_item(item.id, &relabelled(&[("model", "x")]))
     .await
     .expect("no list, no check");
+}
+
+#[tokio::test]
+async fn the_record_of_where_an_item_was_asked_stands_as_raised() {
+  let service = Service::start().await;
+  let client = service.client();
+  let asked = [("asked-in", "-200"), ("asked-messages", "-200:7")];
+  let item = client.create_item(&raised("asked", &asked)).await.expect("raised");
+  let bare = client.create_item(&raised("bare", &[])).await.expect("raised");
+
+  for (id, pairs) in [
+    (item.id, &[("asked-in", "-300")][..]),
+    (item.id, &[("asked-messages", "")][..]),
+    (bare.id, &[("asked-in", "-300")][..]),
+    (bare.id, &[("asked-messages", "-300:1")][..]),
+  ] {
+    let refused = client.change_item(id, &relabelled(pairs)).await.expect_err("a kept record");
+    assert_eq!((refused.status(), refused.code()), (Some(422), Some("record-kept")), "{pairs:?}");
+  }
+  assert_eq!(client.item(item.id).await.expect("read").labels, labels(&asked), "nothing written");
+  assert!(client.item(bare.id).await.expect("read").labels.is_empty(), "nothing written");
+
+  let replaced = client
+    .change_item(item.id, &relabelled(&[("lane", "a")]))
+    .await
+    .expect("left out, so kept");
+  assert_eq!(replaced.labels, labels(&[asked[0], asked[1], ("lane", "a")]));
+  let kept = client
+    .change_item(item.id, &relabelled(&[asked[0]]))
+    .await
+    .expect("the same value again");
+
+  let taken_off = ItemsRelabel {
+    ids: vec![item.id, bare.id],
+    labels: [("asked-in".to_owned(), None), ("lane".to_owned(), Some("b".to_owned()))].into(),
+  };
+  let answered = client.relabel_items(&taken_off).await.expect("answered");
+  let refused: Vec<_> = answered.refused.iter().map(|one| (one.item_id, one.code.as_str())).collect();
+  assert_eq!(refused, [(item.id, "record-kept")]);
+  assert_eq!(answered.changed.len(), 1, "an item without the record changes");
+  assert_eq!(client.item(item.id).await.expect("read").labels, kept.labels);
 }

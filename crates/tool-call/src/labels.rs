@@ -149,6 +149,10 @@ pub fn next_step(code: &str) -> &'static str {
        its work to move, move it with bmo/job_reassign (bmo job reassign from a shell); otherwise set it once the \
        lease has ended."
     }
+    "record-kept" => {
+      "Nobody changes asked-in or asked-messages once the item is raised. Leave them as they stand and change the \
+       other labels."
+    }
     "label_value_unknown" => "Pass one of the values the sentence lists.",
     "not-found" => "Read the queue again and name an item it shows.",
     "conflict" => "Read the item and choose a change its state allows.",
