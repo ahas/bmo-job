@@ -174,7 +174,7 @@ async fn a_rooms_move_rewrites_the_scope_alone_once_and_is_put_back_by_its_inver
     .map(|at| json!({ "from": 1_000_000_000_000 + at, "to": 1_000_000_000_001 + at }))
     .collect();
   let there = json!({ "fromRoomId": 7, "toRoomId": -9, "messages": pairs });
-  let one_each = json!({ "moved": { "items": 1, "questions": 1, "subscriptions": 1 } });
+  let one_each = json!({ "moved": { "items": 1, "questions": 1, "subscriptions": 1, "goals": 0 } });
   assert_eq!(room_moved(&service, &there).await, (200, one_each.clone()));
 
   let item = client.item(named.id).await.expect("read");
@@ -189,7 +189,7 @@ async fn a_rooms_move_rewrites_the_scope_alone_once_and_is_put_back_by_its_inver
   assert_eq!(client.item(longer.id).await.expect("read").scope.as_deref(), Some("77"));
   assert_eq!(client.events_page(&EventQuery::default()).await.expect("read").items.len(), last);
 
-  let none = json!({ "moved": { "items": 0, "questions": 0, "subscriptions": 0 } });
+  let none = json!({ "moved": { "items": 0, "questions": 0, "subscriptions": 0, "goals": 0 } });
   assert_eq!(room_moved(&service, &there).await, (200, none), "a call made again changes nothing");
 
   let back = json!({ "fromRoomId": -9, "toRoomId": 7, "messages": [] });

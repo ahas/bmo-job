@@ -28,6 +28,9 @@ wire_enum! {
     SubscriptionCreated = "subscription.created",
     SubscriptionChanged = "subscription.changed",
     SubscriptionDeleted = "subscription.deleted",
+    GoalCreated = "goal.created",
+    GoalChanged = "goal.changed",
+    GoalDeleted = "goal.deleted",
   }
 }
 

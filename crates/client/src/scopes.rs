@@ -28,6 +28,8 @@ pub struct ScopeCounts {
   pub questions: i64,
   pub replies: i64,
   pub subscriptions: i64,
+  #[serde(default)]
+  pub goals: i64,
 }
 
 impl ScopeCounts {

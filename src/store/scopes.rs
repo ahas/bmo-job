@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use bmo_job_client::{EventKind, ScopeCounts, ScopeHolding};
 
 use super::events::{emit, key_alone};
+use super::goals::delete_goals_of;
 use super::items::{item_at, item_keys};
 use super::leases::end_standing_lease;
 use super::questions::delete_question;
@@ -19,7 +20,7 @@ const SCOPE_QUESTIONS: &str =
   "SELECT id FROM questions WHERE scope = $1 OR item_id IN (SELECT id FROM items WHERE scope = $1)";
 
 /// The tables whose rows stand under a scope now. An event keeps the scope it was told under.
-const SCOPED_TABLES: [&str; 3] = ["items", "questions", "subscriptions"];
+const SCOPED_TABLES: [&str; 4] = ["items", "questions", "subscriptions", "goals"];
 
 async fn count(tx: &mut Tx, sql: &str, scope: &str) -> Result<i64, Refusal> {
   Ok(sqlx::query_scalar(sql).bind(scope).fetch_one(&mut **tx).await?)
@@ -61,6 +62,7 @@ async fn counts(tx: &mut Tx, scope: &str) -> Result<ScopeCounts, Refusal> {
       scope,
     )
     .await?,
+    goals: count(tx, "SELECT COUNT(*) FROM goals WHERE scope = $1", scope).await?,
   })
 }
 
@@ -117,6 +119,8 @@ impl Store {
       sqlx::query("DELETE FROM items WHERE id = $1").bind(id).execute(&mut *tx).await?;
       emit(&mut tx, now, EventKind::ItemDeleted.as_str(), &key_alone(id, None), &item_keys(&item)).await?;
     }
+
+    delete_goals_of(&mut tx, scope, now).await?;
 
     for mut kept in under_scope(&mut tx, scope).await? {
       end_subscription(&mut tx, &mut kept, now).await?;

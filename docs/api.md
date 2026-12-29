@@ -6,7 +6,7 @@ and the error table are the bmo conventions bmo-chat keeps; this document states
 serves on them, and repeats none of it.
 
 The service is a todo kept as middleware, in the way Redis is one: it stores items, their notes, reports,
-reviews, the queues the items wait in, leases on items, questions and their replies,
+reviews, the queues the items wait in, leases on items, questions and their replies, goals the items are grouped under,
 subscriptions, and the values a label key may take, and serves them through this API and nothing else. It never
 executes: it launches no process or run and registers nothing anywhere. It makes two kinds of call: a delivery to
 the address a subscriber registered, and a question to the account service of whether a person holds a relation,
@@ -42,10 +42,10 @@ notices off (Items, "Held, and why" and "Notices switched off"), and who holds a
 - **A bearer that is no token of the settings is a unit's key.** The service asks the account service whose key it
   is and whether that unit holds what the call needs (`POST /callers/check`); a key the account service does not
   know, or a unit that holds less, is answered 403 `forbidden`, and with no bearer at all 401 `unauthorized`. A
-  unit holds `viewer` to read and `editor` to change, on the item a call names, the queue it names, or the service
+  unit holds `viewer` to read and `editor` to change, on the item, goal or queue a call names, or the service
   as `job/service:root`; binding a scope's room (`PUT /scopes/{scope}/room`) needs `editor` on every item,
   `job/item:*`, and every other call on a scope is judged on the service; for a list or a raise that names no one
-  item it holds them on every item, `job/item:*`, or every queue, `job/queue:*`; the health route needs `viewer` on
+  item it holds them on every item, `job/item:*`, every goal, `job/goal:*`, or every queue, `job/queue:*`; the health route needs `viewer` on
   `job/health:root`. A unit that names the person it acts for in `Acting-Account` needs `act_for` on that person,
   `job/user:*` for every person, and the person holds the
   relation, never the unit's own. A call whose key is not judged, the account service not answering, is
@@ -69,14 +69,19 @@ notices off (Items, "Held, and why" and "Notices switched off"), and who holds a
   account service named, a blank address or token, or no readable answer, it reaches nothing. Nothing else, the
   account service's settings among them, decides the mode.
 - **What a person reaches is the account service's relations, and nothing the service keeps of its own.** Each
-  item is the object `job/item:{itemId}`, each queue `job/queue:{queueName}`, and everything else the service
+  item is the object `job/item:{itemId}`, each goal `job/goal:{goalId}`, each queue `job/queue:{queueName}`, and everything else the service
   holds the one object `job/service:root`. A call for a person needs `viewer` on what it touches to read and
   `editor` to change it: a call naming an item, or a question or lease of one, is judged on that item; a question
   of no item on the service; a call naming a queue on that queue; and every other route on the service. Whoever
   governs the person holds those relations through the account service's own rules, and the service adds none. A call lacking the relation is answered 403 `forbidden`, `whoMay` naming who holds it and
   `next` the step; a call the account service cannot be asked about is answered 503 `access-unchecked`, and
   changes nothing.
-- **The lists hold what the person views.** `GET /items` and `GET /questions` for a person answer only the items,
+- **A goal of an account belongs to that person.** The service writes them as the goal's `owner` before the goal is
+  kept, and one whose owner the account service does not write is not kept. A scope's goal is written no relation:
+  whoever may reach it is the unit's that holds the scope to judge. A person sets a goal in their own list, and in
+  another account's or a scope's only with `editor` on the service.
+- **The lists hold what the person views.** `GET /goals` for a person answers only the goals the person holds
+  `viewer` on, each listing only the items they view. `GET /items` and `GET /questions` for a person answer only the items,
   and the questions of the items, the person holds `viewer` on, and `GET /queues` only the queues they hold
   `viewer` on; `GET /items?open=1` needs `viewer` on the service; `PATCH /items` changes each item the person holds `editor` on and refuses the rest as `forbidden`.
 - **An item belongs to the account its work is for.** `account` is fixed when it is raised: the raise's own
@@ -488,6 +493,34 @@ value of that key that stands on the list. A list is `key`, `values` and `change
 | `PUT /label-values/{key}` | Replaces the key's list whole, or makes it: `values` required. Answers 200 and the list |
 | `DELETE /label-values/{key}` | Removes the key's list; the key is checked no more. None for the key is answered 404 `not-found`. Answers 204 |
 
+## Goals
+
+A goal groups items. It stands in one list, a scope's or an account's. An item belongs to its scope's list where
+the scope is written `<service>:<id>`, else to its account's list, and stands under a goal of that list by naming
+the goal's `id` in its `goal` label.
+
+| Field | What it is |
+|---|---|
+| `id` | Its key, text |
+| `scope`, `account` | The list it stands in: one of the two is set |
+| `title`, `why` | 1 to 200 characters, and at most 1000, runs of space made one |
+| `dueAt` | When it is due, or null |
+| `state` | `planned`, as a new goal stands, `active` or `done` |
+| `position` | Its place in the list, from lowest |
+| `repositories` | The repositories it concerns; empty means all of them |
+| `setBy`, `setAt`, `changedAt` | Who set it, as the caller named them, and when it was set and last changed |
+| `progress` | `done`, its items `done`, over `total`, its items neither `dropped` nor `merged` |
+| `items` | With `items=true`, each item of the list naming it: `id`, `title`, `state` and `labels` |
+
+| Method and path | Does |
+|---|---|
+| `GET /goals` | The goals `scope`, `account`, `state` pick out, in `position` order, all in one page |
+| `POST /goals` | Sets a goal. Where the call is made for a person and names neither `scope` nor `account`, it joins that person's list. `position` left out is the place after the list's last, and `setBy` the caller's name |
+| `GET /goals/{goalId}` | One goal |
+| `PATCH /goals/{goalId}` | Changes `title`, `why`, `dueAt` (null takes it off), `state`, `position` or `repositories` (the whole choice) |
+| `PUT /goals/{goalId}` | Writes a goal whole under the id and times given, as one carried over from elsewhere. The same one written again changes nothing and tells nothing; an id standing in another list is answered 409 `conflict`. A call made for a person is answered 403 `forbidden` |
+| `DELETE /goals/{goalId}` | Deletes it. Its items keep their label and stand on their own |
+
 ## Notes
 
 A note is words added to an item after it was raised: `id`, `itemId`, `text`, `actorName`, `labels`,
@@ -811,6 +844,7 @@ with the events still to come; a page asked with none starts at the oldest the w
 | `question.created`, `question.changed`, `question.due`, `question.deleted` | A question asked, moved, past a due time that settles nothing, or let go with its scope |
 | `reply.created` | A reply given |
 | `subscription.created`, `subscription.changed`, `subscription.deleted` | A subscription made, changed, moved to `failing` or back to `active`, or deleted or run out |
+| `goal.created`, `goal.changed`, `goal.deleted` | A goal set, changed, or deleted, by itself or with its scope; a scope's goal carries its scope |
 
 - **Narrowing:** `kinds` (comma-separated), `scope`, and `subscriptionId` for the events a subscription
   matches. An event of an item, its notes, reports, review and leases carries the item's queue and
@@ -868,11 +902,12 @@ A subscription is how a caller is told of changes: `id`, `holderName`, `kinds`, 
 ## Scopes
 
 What the service holds under a caller's scope is the items raised under it with their notes, reports, reviews,
-work orders, tasks and standing leases, the questions under it with their replies, and the subscriptions under it.
+work orders, tasks and standing leases, the questions under it with their replies, the subscriptions under it, and
+the goals of its list.
 
 | Method and path | Does |
 |---|---|
-| `GET /scopes/{scope}` | `scope`, `counts` (`items`, `notes`, `reports`, `reviews`, `workOrders`, `tasks`, `leases`, `questions`, `replies`, `subscriptions`) and `state` null. Nothing held is answered 404 `not-found` |
+| `GET /scopes/{scope}` | `scope`, `counts` (`items`, `notes`, `reports`, `reviews`, `workOrders`, `tasks`, `leases`, `questions`, `replies`, `subscriptions`, `goals`) and `state` null. Nothing held is answered 404 `not-found` |
 | `DELETE /scopes/{scope}` | Lets all of it go, each member told as its `deleted` event, and answers the counts with `state` `deleted`; with `dryRun=true` it lets nothing go and answers them with `state` `preview` |
 | `PUT /scopes/{scope}/room` | Binds the scope to the room `{"roomId": <number>}` names, or takes the binding off where it is null. Answers 204. It is a route of rooms, like the port's, and stands outside the OpenAPI document |
 
@@ -890,14 +925,14 @@ its `scope`. Every route takes a bearer as the others do.
 | Method and path | Does |
 |---|---|
 | `GET /rooms/{chat}/holdings` | What the service holds of the room: `{code, count}` for `room_open_items`, its items not `done`, `dropped` or `merged`, and for `room_waiting_questions`, its questions `open` or `paused`; each only where its count is not zero, in that order |
-| `POST /room-moves` | Moves what is filed for one room to another: `fromRoomId`, `toRoomId` and `messages`, pairs of `from` and `to`. Answers 200 and `{"moved": {"items", "questions", "subscriptions"}}`, the rows each changed (below) |
+| `POST /room-moves` | Moves what is filed for one room to another: `fromRoomId`, `toRoomId` and `messages`, pairs of `from` and `to`. Answers 200 and `{"moved": {"items", "questions", "subscriptions", "goals"}}`, the rows each changed (below) |
 | `GET /questions/open?chat=` | The room's questions put to a person and still waiting, the one asked last first: `id`, `options` (its `choices`, in order), `recommendation` (the recommendation's answer, or null), `why` (its reason, or null) and `talks` |
 | `GET /items?open=1` | The open items in the port's shape: `{"items": [...]}`, each `id`, `approved` (whether it has an approval of the kind `approval`), `status` (its state), `title`, and `worker` (its `assigneeName`, or null). The items are those not `done`, `dropped`, `merged` or `held`, oldest first |
 | `POST /question` | Settles a question with one of its choices by its number counted from zero: `id` and `chosen`. Answers 204 |
 | `POST /question-talk` | Writes a line of talk on an open question and stops its clock: `id` and `say`. Answers 204 |
 | `POST /queue/moved` | Puts a `queue.moved` event into the stream, its data `detail?` where one is given. Answers 204 |
 
-- **A room moved** has the `scope` of its items, questions and subscriptions, ended ones among them, rewritten from
+- **A room moved** has the `scope` of its items, questions, goals and subscriptions, ended ones among them, rewritten from
   the old room's number to the new one's where it is exactly that number, and every scope bound to the old room
   (Scopes) bound to the new one, all in one transaction. The bindings are not among the answer's counts.
   - Nothing else is rewritten. `requesterName`, labels and free text may hold the same number as a person's, and

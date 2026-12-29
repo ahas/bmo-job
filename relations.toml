@@ -1,7 +1,7 @@
 # What the job service's own design allows, as relations of the account service (docs/api.md, "Access"). The service
 # declares these as it starts, under its key (docs/settings.md, `[accounts]`), and judges every call a unit makes under
-# its key against them. Every object stands in `job/`. `job/item:*` and `job/queue:*` stand for every item and every
-# queue; `job/service:root` is everything else the service keeps; `job/health:root` is its readiness; `job/role:supervisor`
+# its key against them. Every object stands in `job/`. `job/item:*`, `job/goal:*` and `job/queue:*` stand for every
+# item, goal and queue; `job/service:root` is everything else the service keeps; `job/health:root` is its readiness; `job/role:supervisor`
 # is the voice of the work, whose members settle the questions put to the supervisor.
 
 # The readiness route, read by every unit that checks the service is up.
@@ -61,6 +61,20 @@ subject = "service:agency"
 relation = "act_for"
 object = "job/user:*"
 why = "A hosted entry of a session acts for the person of the session's account, and the person's own relations judge it."
+
+# The project unit: the goals of its projects and of the people it acts for.
+
+[[relation]]
+subject = "service:project"
+relation = "editor"
+object = "job/goal:*"
+why = "The project unit sets, changes and deletes the goals of its projects and reads them."
+
+[[relation]]
+subject = "service:project"
+relation = "act_for"
+object = "job/user:*"
+why = "A person's goals reached through the project unit are judged by the person's own relations."
 
 # The console: a person's screens, and the deployment's own reads that name no person.
 

@@ -10,11 +10,11 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, patch, post, put};
 use bmo_job_client::{
-  ClosesMove, Health, ItemChange, ItemsRelabel, ItemsRelabeled, LabelValuesBody, LabelValuesQuery,
-  LeaseAsk, LeaseQuery, LeaseRenewal, LeaseWait, NewEvent, NewHold, NewItem, NewNote, NewQuestion,
-  NewReply, NewReport, NewReview, NewSubscription, Page, PageQuery, QuestionChange, QuestionQuery,
-  QueueChange, QueueQuery, ReviewQuery, ScopeDeletion, ScopeRoom, SubscriptionChange, SubscriptionQuery,
-  WaitQuery,
+  ClosesMove, Goal, GoalChange, GoalQuery, GoalRead, GoalWhole, Health, ItemChange, ItemsRelabel,
+  ItemsRelabeled, LabelValuesBody, LabelValuesQuery, LeaseAsk, LeaseQuery, LeaseRenewal, LeaseWait,
+  NewEvent, NewGoal, NewHold, NewItem, NewNote, NewQuestion, NewReply, NewReport, NewReview,
+  NewSubscription, Page, PageQuery, QuestionChange, QuestionQuery, QueueChange, QueueQuery, ReviewQuery,
+  ScopeDeletion, ScopeRoom, SubscriptionChange, SubscriptionQuery, WaitQuery,
 };
 use serde::Serialize;
 use tokio::time::Instant;
@@ -25,7 +25,9 @@ use super::port::{self, PortError};
 use super::stream;
 use crate::access::Caller;
 use crate::refusal::Refusal;
-use crate::relations::{EDITOR, SERVICE_OBJECT, Tuple, VIEWER, forbidden, item_object, queue_object};
+use crate::relations::{
+  EDITOR, SERVICE_OBJECT, Tuple, VIEWER, forbidden, goal_object, item_object, queue_object,
+};
 use crate::store::{Store, refused, wait_span};
 use bmo_job_client::Code;
 use bmo_job_client::ItemRewrite;
@@ -51,6 +53,8 @@ pub(super) fn routes() -> Router<App> {
     .route("/events/{eventId}", patch(keep_event).put(keep_event).delete(keep_event))
     .route("/items", get(items).post(create_item).patch(relabel_items))
     .route("/items/{itemId}", get(item).patch(change_item).delete(keep_item))
+    .route("/goals", get(goals).post(create_goal))
+    .route("/goals/{goalId}", get(goal).patch(change_goal).put(put_goal).delete(delete_goal))
     .route("/items/{itemId}/closes", get(item_closes).post(move_closes))
     .route("/rooms/{chat}/holdings", get(port::holdings))
     .route(
@@ -222,6 +226,111 @@ async fn create_item(
 
 async fn item(State(app): State<App>, InPath(item_id): InPath<i64>) -> Answer {
   ok(app.store.item(item_id).await?)
+}
+
+/// Narrows the items each goal lists to those the person the call acts for views.
+async fn viewed_goal_items(app: &App, caller: &Caller, goals: &mut [Goal]) -> Result<(), Refusal> {
+  let Some(account) = caller.acting else {
+    return Ok(());
+  };
+  let asked: Vec<Option<i64>> = goals
+    .iter()
+    .flat_map(|goal| goal.items.iter().flatten())
+    .map(|item| Some(item.id))
+    .collect();
+  let mut views = held(app, account, VIEWER, &asked).await?.into_iter();
+  for items in goals.iter_mut().filter_map(|goal| goal.items.as_mut()) {
+    items.retain(|_| views.next().unwrap_or(false));
+  }
+  Ok(())
+}
+
+// The whole list is read before it is narrowed, so another account's goals never crowd out a person's own.
+async fn goals(
+  State(app): State<App>,
+  Extension(caller): Extension<Caller>,
+  InQuery(query): InQuery<GoalQuery>,
+) -> Answer {
+  let mut goals = app.store.goals(&query).await?;
+  if let Some(account) = caller.acting {
+    let asked: Vec<Tuple> =
+      goals.iter().map(|goal| Tuple::person(account, VIEWER, goal_object(&goal.id))).collect();
+    let mut views = app.relations.checks(&asked).await?.into_iter();
+    goals.retain(|_| views.next().unwrap_or(false));
+  }
+  viewed_goal_items(&app, &caller, &mut goals).await?;
+  ok(Page {
+    items: goals,
+    more: false,
+  })
+}
+
+/// Writes the person of `account` as the owner of a goal, before the goal is kept: nobody else reaches it.
+async fn own_goal(app: &App, id: &str, account: i64) -> Result<(), Refusal> {
+  app.relations.write(&Tuple::owner(Some(account), goal_object(id))).await?;
+  Ok(())
+}
+
+// A person sets a goal in their own list; in another account's or a scope's only with editor on the service.
+async fn create_goal(
+  State(app): State<App>,
+  Extension(caller): Extension<Caller>,
+  InBody(mut goal): InBody<NewGoal>,
+) -> Answer {
+  if let Some(account) = caller.acting {
+    if goal.scope.is_none() && goal.account.is_none() {
+      goal.account = Some(account);
+    }
+    if goal.scope.is_some() || goal.account != Some(account) {
+      app
+        .relations
+        .require(account, EDITOR, SERVICE_OBJECT.to_owned(), "the job service")
+        .await?;
+    }
+  }
+  let own = async |id: &str, account: i64| own_goal(&app, id, account).await;
+  created(app.store.create_goal(goal, &caller, own).await?)
+}
+
+async fn goal(
+  State(app): State<App>,
+  Extension(caller): Extension<Caller>,
+  InPath(goal_id): InPath<String>,
+  InQuery(read): InQuery<GoalRead>,
+) -> Answer {
+  let mut goal = app.store.goal(&goal_id, read.items.unwrap_or(false)).await?;
+  viewed_goal_items(&app, &caller, std::slice::from_mut(&mut goal)).await?;
+  ok(goal)
+}
+
+async fn change_goal(
+  State(app): State<App>,
+  InPath(goal_id): InPath<String>,
+  InBody(change): InBody<GoalChange>,
+) -> Answer {
+  ok(app.store.change_goal(&goal_id, change).await?)
+}
+
+async fn put_goal(
+  State(app): State<App>,
+  Extension(caller): Extension<Caller>,
+  InPath(goal_id): InPath<String>,
+  InBody(goal): InBody<GoalWhole>,
+) -> Answer {
+  if caller.acting.is_some() {
+    return Err(
+      Refusal::new(Code::Forbidden, "A goal is not written whole for a person.")
+        .who_may("A unit calling as itself.")
+        .next("Set it with POST /goals, or change it with PATCH."),
+    );
+  }
+  let own = async |id: &str, account: i64| own_goal(&app, id, account).await;
+  ok(app.store.put_goal(&goal_id, goal, own).await?)
+}
+
+async fn delete_goal(State(app): State<App>, InPath(goal_id): InPath<String>) -> Answer {
+  app.store.delete_goal(&goal_id).await?;
+  none()
 }
 
 // A person's relabel changes only the items they hold editor on; each other one is refused as forbidden.

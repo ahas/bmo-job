@@ -39,6 +39,14 @@ pub fn queue_object(name: &str) -> String {
   format!("job/queue:{name}")
 }
 
+/// A goal.
+pub fn goal_object(id: &str) -> String {
+  format!("job/goal:{id}")
+}
+
+/// Every goal: what a list or a new goal, which name no one goal, is judged on where a unit makes it.
+pub const GOALS_OBJECT: &str = "job/goal:*";
+
 /// The service as a whole: what no item or queue stands for, such as the event stream, subscriptions, scopes
 /// and label values.
 pub const SERVICE_OBJECT: &str = "job/service:root";

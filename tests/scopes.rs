@@ -3,8 +3,8 @@
 use crate::support;
 
 use bmo_job_client::{
-  EventQuery, LeaseAsk, LeaseWait, NewItem, NewNote, NewQuestion, NewSubscription, ScopeCounts,
-  ScopeDeletion, ScopeRoom,
+  EventQuery, GoalQuery, LeaseAsk, LeaseWait, NewGoal, NewItem, NewNote, NewQuestion, NewSubscription,
+  ScopeCounts, ScopeDeletion, ScopeRoom,
 };
 
 use support::Service;
@@ -85,6 +85,7 @@ async fn a_scope_is_counted_previewed_and_let_go() {
     questions: 1,
     replies: 0,
     subscriptions: 1,
+    goals: 0,
   };
   let held = client.scope("project-7").await.expect("held");
   assert_eq!((held.counts.clone(), held.state), (counts.clone(), None));
@@ -158,9 +159,39 @@ async fn a_scopes_room_is_answered_on_its_items_and_follows_a_room_move() {
     .await
     .expect("the service answers");
   let moved: serde_json::Value = moved.json().await.expect("the counts");
-  assert_eq!(moved["moved"], serde_json::json!({ "items": 0, "questions": 0, "subscriptions": 0 }));
+  assert_eq!(
+    moved["moved"],
+    serde_json::json!({ "items": 0, "questions": 0, "subscriptions": 0, "goals": 0 })
+  );
   assert_eq!(client.item(item.id).await.expect("read").room_id, Some(-1002));
 
   client.set_scope_room("project:7", &room(None)).await.expect("taken off");
   assert_eq!(client.item(item.id).await.expect("read").room_id, None);
+}
+
+#[tokio::test]
+async fn a_scopes_goals_go_with_it_and_other_lists_stay() {
+  let service = Service::start().await;
+  let client = service.client();
+  let mut kept = Vec::new();
+  for (scope, account) in [(Some("project:7"), None), (Some("project:8"), None), (None, Some(5))] {
+    let goal = NewGoal {
+      scope: scope.map(str::to_owned),
+      account,
+      title: "a goal".to_owned(),
+      ..NewGoal::default()
+    };
+    kept.push(client.create_goal(&goal).await.expect("set").id);
+  }
+  assert_eq!(client.scope("project:7").await.expect("held").counts.goals, 1);
+
+  let deleted = client.delete_scope("project:7", &ScopeDeletion::default()).await.expect("let go");
+  assert_eq!(deleted.counts.goals, 1);
+
+  let left = client.goals(&GoalQuery::default()).await.expect("listed").items;
+  let mut left: Vec<String> = left.into_iter().map(|goal| goal.id).collect();
+  left.sort();
+  let mut others = kept.split_off(1);
+  others.sort();
+  assert_eq!(left, others);
 }

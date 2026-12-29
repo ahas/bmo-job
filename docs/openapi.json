@@ -394,6 +394,294 @@
         ],
         "type": "object"
       },
+      "Goal": {
+        "description": "A goal as the service answers it. It stands in one list: a scope's or an account's.",
+        "properties": {
+          "account": {
+            "description": "The account whose list it stands in; null for a scope's.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "changedAt": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "dueAt": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "items": {
+            "description": "The items of the list naming it, where the call asks for them.",
+            "items": {
+              "$ref": "#/components/schemas/GoalItem"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "position": {
+            "description": "Its place in the list, from lowest.",
+            "format": "double",
+            "type": "number"
+          },
+          "progress": {
+            "$ref": "#/components/schemas/GoalProgress"
+          },
+          "repositories": {
+            "description": "The repositories it concerns; empty means all of them.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "scope": {
+            "description": "The scope whose list it stands in; null for an account's.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "setAt": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "setBy": {
+            "description": "The name the caller gave of who set it.",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/GoalState"
+          },
+          "title": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "scope",
+          "account",
+          "title",
+          "why",
+          "dueAt",
+          "state",
+          "position",
+          "repositories",
+          "setBy",
+          "setAt",
+          "changedAt",
+          "progress"
+        ],
+        "type": "object"
+      },
+      "GoalChange": {
+        "additionalProperties": false,
+        "description": "A change to a goal; a field left out stands.",
+        "properties": {
+          "dueAt": {
+            "description": "Null takes the due time off.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "position": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "repositories": {
+            "description": "The whole new choice; null or empty means all of them.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "state": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GoalState"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "why": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "GoalItem": {
+        "description": "An item of a goal's list naming it.",
+        "properties": {
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ItemState"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "state",
+          "labels"
+        ],
+        "type": "object"
+      },
+      "GoalPage": {
+        "description": "One page of a list, and whether anything stands past its last member.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Goal"
+            },
+            "type": "array"
+          },
+          "more": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items",
+          "more"
+        ],
+        "type": "object"
+      },
+      "GoalProgress": {
+        "description": "How far the items of a goal have gone: those done, over those neither dropped nor merged.",
+        "properties": {
+          "done": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "total": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "done",
+          "total"
+        ],
+        "type": "object"
+      },
+      "GoalState": {
+        "description": "Where a goal stands.",
+        "enum": [
+          "planned",
+          "active",
+          "done"
+        ],
+        "type": "string"
+      },
+      "GoalWhole": {
+        "additionalProperties": false,
+        "description": "A goal written whole under an id and times of the caller's, as one carried over from elsewhere. It names a\nscope or an account.",
+        "properties": {
+          "account": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "changedAt": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "dueAt": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "position": {
+            "format": "double",
+            "type": "number"
+          },
+          "repositories": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "scope": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "setAt": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "setBy": {
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/GoalState"
+          },
+          "title": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "why",
+          "dueAt",
+          "state",
+          "position",
+          "repositories",
+          "setBy",
+          "setAt",
+          "changedAt"
+        ],
+        "type": "object"
+      },
       "Health": {
         "description": "Whether the service is ready to answer, why not where it is not, and its version.",
         "properties": {
@@ -1349,6 +1637,65 @@
         "required": [
           "kind",
           "data"
+        ],
+        "type": "object"
+      },
+      "NewGoal": {
+        "additionalProperties": false,
+        "description": "A new goal, which stands `planned`. It names a scope or an account, or neither where the call is made for a\nperson, whose list it then joins.",
+        "properties": {
+          "account": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "dueAt": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "position": {
+            "description": "Left out, it takes the place after the list's last.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "repositories": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "scope": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "setBy": {
+            "description": "Left out, the caller's name.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "description": "1 to 200 characters.",
+            "type": "string"
+          },
+          "why": {
+            "description": "At most 1000 characters.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
         ],
         "type": "object"
       },
@@ -2611,6 +2958,11 @@
       "ScopeCounts": {
         "description": "The members held under a scope, by resource.",
         "properties": {
+          "goals": {
+            "default": 0,
+            "format": "int64",
+            "type": "integer"
+          },
           "items": {
             "format": "int64",
             "type": "integer"
@@ -2663,7 +3015,8 @@
           "leases",
           "questions",
           "replies",
-          "subscriptions"
+          "subscriptions",
+          "goals"
         ],
         "type": "object"
       },
@@ -3046,6 +3399,309 @@
           "forbidden",
           "access-unchecked",
           "bad-request"
+        ]
+      }
+    },
+    "/goals": {
+      "get": {
+        "operationId": "listGoals",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Acting"
+          },
+          {
+            "in": "query",
+            "name": "account",
+            "required": false,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Answers each goal with the items naming it.",
+            "in": "query",
+            "name": "items",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/GoalState"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoalPage"
+                }
+              }
+            },
+            "description": "The goals."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Goals by scope, account or state, in their lists' order, each with its progress; for a person only the goals they view.",
+        "tags": [
+          "goals"
+        ],
+        "x-codes": [
+          "unauthorized",
+          "forbidden",
+          "access-unchecked",
+          "bad-request"
+        ]
+      },
+      "post": {
+        "operationId": "createGoals",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Acting"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewGoal"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Goal"
+                }
+              }
+            },
+            "description": "The goal set."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Set a new goal in a scope's list or an account's.",
+        "tags": [
+          "goals"
+        ],
+        "x-codes": [
+          "unauthorized",
+          "forbidden",
+          "access-unchecked",
+          "bad-request"
+        ]
+      }
+    },
+    "/goals/{goalId}": {
+      "delete": {
+        "operationId": "deleteGoalsByGoalId",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Acting"
+          },
+          {
+            "in": "path",
+            "name": "goalId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The goal is deleted."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Delete a goal; its items stand on.",
+        "tags": [
+          "goals"
+        ],
+        "x-codes": [
+          "unauthorized",
+          "forbidden",
+          "access-unchecked",
+          "not-found"
+        ]
+      },
+      "get": {
+        "operationId": "readGoalsByGoalId",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Acting"
+          },
+          {
+            "in": "path",
+            "name": "goalId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Answers the goal with the items naming it.",
+            "in": "query",
+            "name": "items",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Goal"
+                }
+              }
+            },
+            "description": "The goal."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "One goal with its progress.",
+        "tags": [
+          "goals"
+        ],
+        "x-codes": [
+          "unauthorized",
+          "forbidden",
+          "access-unchecked",
+          "bad-request",
+          "not-found"
+        ]
+      },
+      "patch": {
+        "operationId": "changeGoalsByGoalId",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Acting"
+          },
+          {
+            "in": "path",
+            "name": "goalId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoalChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Goal"
+                }
+              }
+            },
+            "description": "The goal changed."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Change a goal's title, why, due time, state, place or repositories.",
+        "tags": [
+          "goals"
+        ],
+        "x-codes": [
+          "unauthorized",
+          "forbidden",
+          "access-unchecked",
+          "bad-request",
+          "not-found"
+        ]
+      },
+      "put": {
+        "operationId": "putGoalsByGoalId",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Acting"
+          },
+          {
+            "in": "path",
+            "name": "goalId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoalWhole"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Goal"
+                }
+              }
+            },
+            "description": "The goal as it stands."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Write a goal whole under the id and times given; the same one written again changes nothing. No call made for a person writes one so.",
+        "tags": [
+          "goals"
+        ],
+        "x-codes": [
+          "unauthorized",
+          "forbidden",
+          "access-unchecked",
+          "bad-request",
+          "conflict"
         ]
       }
     },
@@ -5517,6 +6173,9 @@
     },
     {
       "name": "scopes"
+    },
+    {
+      "name": "goals"
     }
   ],
   "webhooks": {
@@ -5563,7 +6222,10 @@
     "reply.created",
     "subscription.created",
     "subscription.changed",
-    "subscription.deleted"
+    "subscription.deleted",
+    "goal.created",
+    "goal.changed",
+    "goal.deleted"
   ],
   "x-harness": {
     "entry": "A harness subscribes with job_subscribe to the queues it serves (or names them when it starts the server), and is told of each item opened there by an MCP notification; it takes that item, or the next of a queue, with job_lease_next, reads its conversation, background and goal, its notes, hears words appended while it works by the same subscription or job_notes, reports with job_report and closes the item. The server renews the leases and subscriptions it took while its harness runs, and lets them go when it stops.",

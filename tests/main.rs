@@ -8,6 +8,7 @@ mod ask_words;
 mod baseline;
 mod closes;
 mod events;
+mod goals;
 mod hold_waits;
 mod item_changes;
 mod item_cli;

@@ -8,8 +8,9 @@ use crate::support::{OWNER, STRANGER, build_item};
 use std::collections::BTreeMap;
 
 use bmo_job_client::{
-  ApprovalGiven, ApprovalKind, ItemChange, ItemQuery, ItemState, ItemsRelabel, NewItem, NewQuestion,
-  QuestionQuery, QuestionRecommendation, QueueQuery, WaitQuery,
+  ApprovalGiven, ApprovalKind, GoalChange, GoalQuery, GoalRead, GoalState, GoalWhole, ItemChange,
+  ItemQuery, ItemState, ItemsRelabel, NewGoal, NewItem, NewQuestion, QuestionQuery, QuestionRecommendation,
+  QueueQuery, WaitQuery,
 };
 
 use bmo_job::relations::Relations;
@@ -213,4 +214,64 @@ async fn a_check_nobody_answers_says_the_cause_beneath_the_call() {
     .expect_err("nothing listens");
 
   assert!(refused.sentence.contains("Connection refused"), "{}", refused.sentence);
+}
+
+#[tokio::test]
+async fn a_person_reaches_only_their_own_goals() {
+  let service = Service::start().await;
+  let new = NewGoal {
+    title: "tidy the garden".to_owned(),
+    ..NewGoal::default()
+  };
+  let mine = service.person(OWNER).create_goal(&new).await.expect("set");
+  assert_eq!(mine.account, Some(OWNER));
+  assert!(service.accounts.written(OWNER, "owner", &format!("job/goal:{}", mine.id)));
+
+  let stranger = service.person(STRANGER);
+  let read = stranger.goal(&mine.id, &GoalRead::default()).await.expect_err("not theirs");
+  assert_eq!((read.status(), read.code()), (Some(403), Some("forbidden")));
+  let change = GoalChange {
+    title: Some("taken".to_owned()),
+    ..GoalChange::default()
+  };
+  let changed = stranger.change_goal(&mine.id, &change).await.expect_err("not theirs");
+  assert_eq!(changed.code(), Some("forbidden"));
+  let deleted = stranger.delete_goal(&mine.id).await.expect_err("not theirs");
+  assert_eq!(deleted.code(), Some("forbidden"));
+  assert!(stranger.goals(&GoalQuery::default()).await.expect("listed").items.is_empty());
+  assert_eq!(service.person(OWNER).goals(&GoalQuery::default()).await.expect("listed").items.len(), 1);
+
+  for (scope, account) in [(Some("project:7".to_owned()), None), (None, Some(OWNER))] {
+    let elsewhere = NewGoal {
+      scope,
+      account,
+      ..new.clone()
+    };
+    let refused = stranger.create_goal(&elsewhere).await.expect_err("not their list");
+    assert_eq!(refused.code(), Some("forbidden"));
+  }
+  let whole = GoalWhole {
+    scope: None,
+    account: Some(OWNER),
+    title: "tidy the garden".to_owned(),
+    why: String::new(),
+    due_at: None,
+    state: GoalState::Planned,
+    position: 1.0,
+    repositories: Vec::new(),
+    set_by: "tester".to_owned(),
+    set_at: 1,
+    changed_at: 1,
+  };
+  let put = service.person(OWNER).put_goal(&mine.id, &whole).await.expect_err("never for a person");
+  assert_eq!(put.code(), Some("forbidden"));
+
+  service.accounts.set_down(true);
+  let unwritten = NewGoal {
+    account: Some(OWNER),
+    ..new
+  };
+  service.client().create_goal(&unwritten).await.expect_err("its owner cannot be written");
+  service.accounts.set_down(false);
+  assert_eq!(service.client().goals(&GoalQuery::default()).await.expect("listed").items.len(), 1);
 }

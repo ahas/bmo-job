@@ -7,6 +7,7 @@ use serde_json::Value;
 
 use crate::codes::Code;
 use crate::events::{Event, EventQuery, NewEvent};
+use crate::goals::{Goal, GoalChange, GoalQuery, GoalRead, GoalWhole, NewGoal};
 use crate::health::Health;
 use crate::items::{Close, ClosesMove, Item, ItemChange, ItemQuery, ItemsRelabel, ItemsRelabeled, NewItem};
 use crate::label_values::{LabelValues, LabelValuesBody, LabelValuesQuery};
@@ -627,12 +628,63 @@ pub fn routes() -> Vec<Route> {
       vec![json::<ScopeHolding>(200, "What went, or would go.")],
       &[BadRequest, NotFound],
     ),
+    route(
+      Get,
+      "/goals",
+      "listGoals",
+      "goals",
+      "Goals by scope, account or state, in their lists' order, each with its progress; for a person only the goals \
+       they view.",
+    )
+    .with(Some(object::<GoalQuery>), None, vec![json::<Page<Goal>>(200, "The goals.")], &[BadRequest]),
+    route(Post, "/goals", "createGoals", "goals", "Set a new goal in a scope's list or an account's.").with(
+      None,
+      Some(referred::<NewGoal>),
+      vec![json::<Goal>(201, "The goal set.")],
+      &[BadRequest],
+    ),
+    route(Get, "/goals/{goalId}", "readGoalsByGoalId", "goals", "One goal with its progress.").with(
+      Some(object::<GoalRead>),
+      None,
+      vec![json::<Goal>(200, "The goal.")],
+      &[BadRequest, NotFound],
+    ),
+    route(
+      Patch,
+      "/goals/{goalId}",
+      "changeGoalsByGoalId",
+      "goals",
+      "Change a goal's title, why, due time, state, place or repositories.",
+    )
+    .with(
+      None,
+      Some(referred::<GoalChange>),
+      vec![json::<Goal>(200, "The goal changed.")],
+      &[BadRequest, NotFound],
+    ),
+    route(
+      Put,
+      "/goals/{goalId}",
+      "putGoalsByGoalId",
+      "goals",
+      "Write a goal whole under the id and times given; the same one written again changes nothing. No call made \
+       for a person writes one so.",
+    )
+    .with(
+      None,
+      Some(referred::<GoalWhole>),
+      vec![json::<Goal>(200, "The goal as it stands.")],
+      &[BadRequest, Conflict],
+    ),
+    route(Delete, "/goals/{goalId}", "deleteGoalsByGoalId", "goals", "Delete a goal; its items stand on.")
+      .with(None, None, vec![empty("The goal is deleted.")], &[NotFound]),
   ]
 }
 
-/// The type a path parameter is written in: an integer key where its name ends in `Id`, a name otherwise.
+/// The type a path parameter is written in: an integer key where its name ends in `Id`, a name otherwise; a
+/// goal's key is text.
 pub(crate) fn path_parameter_schema(name: &str) -> Value {
-  if name.ends_with("Id") {
+  if name.ends_with("Id") && name != "goalId" {
     serde_json::json!({ "type": "integer", "format": "int64" })
   } else {
     serde_json::json!({ "type": "string" })

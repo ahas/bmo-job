@@ -22,6 +22,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/goals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Goals by scope, account or state, in their lists' order, each with its progress; for a person only the goals they view. */
+        get: operations["listGoals"];
+        put?: never;
+        /** Set a new goal in a scope's list or an account's. */
+        post: operations["createGoals"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/goals/{goalId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One goal with its progress. */
+        get: operations["readGoalsByGoalId"];
+        /** Write a goal whole under the id and times given; the same one written again changes nothing. No call made for a person writes one so. */
+        put: operations["putGoalsByGoalId"];
+        post?: never;
+        /** Delete a goal; its items stand on. */
+        delete: operations["deleteGoalsByGoalId"];
+        options?: never;
+        head?: never;
+        /** Change a goal's title, why, due time, state, place or repositories. */
+        patch: operations["changeGoalsByGoalId"];
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -649,6 +687,102 @@ export interface components {
              */
             reason: string | null;
         };
+        /** @description A goal as the service answers it. It stands in one list: a scope's or an account's. */
+        Goal: {
+            /**
+             * Format: int64
+             * @description The account whose list it stands in; null for a scope's.
+             */
+            account: number | null;
+            /** Format: int64 */
+            changedAt: number;
+            /** Format: int64 */
+            dueAt: number | null;
+            id: string;
+            /** @description The items of the list naming it, where the call asks for them. */
+            items?: components["schemas"]["GoalItem"][] | null;
+            /**
+             * Format: double
+             * @description Its place in the list, from lowest.
+             */
+            position: number;
+            progress: components["schemas"]["GoalProgress"];
+            /** @description The repositories it concerns; empty means all of them. */
+            repositories: string[];
+            /** @description The scope whose list it stands in; null for an account's. */
+            scope: string | null;
+            /** Format: int64 */
+            setAt: number;
+            /** @description The name the caller gave of who set it. */
+            setBy: string;
+            state: components["schemas"]["GoalState"];
+            title: string;
+            why: string;
+        };
+        /** @description A change to a goal; a field left out stands. */
+        GoalChange: {
+            /**
+             * Format: int64
+             * @description Null takes the due time off.
+             */
+            dueAt?: number | null;
+            /** Format: double */
+            position?: number | null;
+            /** @description The whole new choice; null or empty means all of them. */
+            repositories?: string[] | null;
+            state?: components["schemas"]["GoalState"] | null;
+            title?: string | null;
+            why?: string | null;
+        };
+        /** @description An item of a goal's list naming it. */
+        GoalItem: {
+            /** Format: int64 */
+            id: number;
+            labels: {
+                [key: string]: string;
+            };
+            state: components["schemas"]["ItemState"];
+            title: string;
+        };
+        /** @description One page of a list, and whether anything stands past its last member. */
+        GoalPage: {
+            items: components["schemas"]["Goal"][];
+            more: boolean;
+        };
+        /** @description How far the items of a goal have gone: those done, over those neither dropped nor merged. */
+        GoalProgress: {
+            /** Format: int64 */
+            done: number;
+            /** Format: int64 */
+            total: number;
+        };
+        /**
+         * @description Where a goal stands.
+         * @enum {string}
+         */
+        GoalState: "planned" | "active" | "done";
+        /**
+         * @description A goal written whole under an id and times of the caller's, as one carried over from elsewhere. It names a
+         *     scope or an account.
+         */
+        GoalWhole: {
+            /** Format: int64 */
+            account?: number | null;
+            /** Format: int64 */
+            changedAt: number;
+            /** Format: int64 */
+            dueAt: number | null;
+            /** Format: double */
+            position: number;
+            repositories: string[];
+            scope?: string | null;
+            /** Format: int64 */
+            setAt: number;
+            setBy: string;
+            state: components["schemas"]["GoalState"];
+            title: string;
+            why: string;
+        };
         /** @description Whether the service is ready to answer, why not where it is not, and its version. */
         Health: {
             ready: boolean;
@@ -1029,6 +1163,29 @@ export interface components {
             };
             /** @description `<resource>.<change>`. */
             kind: string;
+        };
+        /**
+         * @description A new goal, which stands `planned`. It names a scope or an account, or neither where the call is made for a
+         *     person, whose list it then joins.
+         */
+        NewGoal: {
+            /** Format: int64 */
+            account?: number | null;
+            /** Format: int64 */
+            dueAt?: number | null;
+            /**
+             * Format: double
+             * @description Left out, it takes the place after the list's last.
+             */
+            position?: number | null;
+            repositories?: string[];
+            scope?: string | null;
+            /** @description Left out, the caller's name. */
+            setBy?: string | null;
+            /** @description 1 to 200 characters. */
+            title: string;
+            /** @description At most 1000 characters. */
+            why?: string;
         };
         /** @description A hold as a caller adds it: the service gives it its key. */
         NewHold: {
@@ -1573,6 +1730,11 @@ export interface components {
         RunningWork: "run-to-end" | "graceful-resume" | "stop";
         /** @description The members held under a scope, by resource. */
         ScopeCounts: {
+            /**
+             * Format: int64
+             * @default 0
+             */
+            goals: number;
             /** Format: int64 */
             items: number;
             /** Format: int64 */
@@ -1746,6 +1908,177 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Event"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listGoals: {
+        parameters: {
+            query?: {
+                account?: number;
+                /** @description Answers each goal with the items naming it. */
+                items?: boolean;
+                scope?: string;
+                state?: components["schemas"]["GoalState"];
+            };
+            header?: {
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the caller's own: a token of the settings passes as it is, and a unit's key reaches what the unit holds. Named, it reaches only what the account service relates that person to, for a unit's key one the unit acts for, and is refused forbidden otherwise. */
+                "Acting-Account"?: components["parameters"]["Acting"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The goals. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoalPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createGoals: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the caller's own: a token of the settings passes as it is, and a unit's key reaches what the unit holds. Named, it reaches only what the account service relates that person to, for a unit's key one the unit acts for, and is refused forbidden otherwise. */
+                "Acting-Account"?: components["parameters"]["Acting"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewGoal"];
+            };
+        };
+        responses: {
+            /** @description The goal set. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Goal"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    readGoalsByGoalId: {
+        parameters: {
+            query?: {
+                /** @description Answers the goal with the items naming it. */
+                items?: boolean;
+            };
+            header?: {
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the caller's own: a token of the settings passes as it is, and a unit's key reaches what the unit holds. Named, it reaches only what the account service relates that person to, for a unit's key one the unit acts for, and is refused forbidden otherwise. */
+                "Acting-Account"?: components["parameters"]["Acting"];
+            };
+            path: {
+                goalId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The goal. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Goal"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    putGoalsByGoalId: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the caller's own: a token of the settings passes as it is, and a unit's key reaches what the unit holds. Named, it reaches only what the account service relates that person to, for a unit's key one the unit acts for, and is refused forbidden otherwise. */
+                "Acting-Account"?: components["parameters"]["Acting"];
+            };
+            path: {
+                goalId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GoalWhole"];
+            };
+        };
+        responses: {
+            /** @description The goal as it stands. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Goal"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteGoalsByGoalId: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the caller's own: a token of the settings passes as it is, and a unit's key reaches what the unit holds. Named, it reaches only what the account service relates that person to, for a unit's key one the unit acts for, and is refused forbidden otherwise. */
+                "Acting-Account"?: components["parameters"]["Acting"];
+            };
+            path: {
+                goalId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The goal is deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    changeGoalsByGoalId: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the caller's own: a token of the settings passes as it is, and a unit's key reaches what the unit holds. Named, it reaches only what the account service relates that person to, for a unit's key one the unit acts for, and is refused forbidden otherwise. */
+                "Acting-Account"?: components["parameters"]["Acting"];
+            };
+            path: {
+                goalId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GoalChange"];
+            };
+        };
+        responses: {
+            /** @description The goal changed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Goal"];
                 };
             };
             default: components["responses"]["Error"];

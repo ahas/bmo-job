@@ -11,6 +11,7 @@ use url::Url;
 
 use crate::codes::ErrorBody;
 use crate::events::{Event, EventQuery, NewEvent};
+use crate::goals::{Goal, GoalChange, GoalQuery, GoalRead, GoalWhole, NewGoal};
 use crate::health::Health;
 use crate::items::{Close, ClosesMove, Item, ItemChange, ItemQuery, ItemsRelabel, ItemsRelabeled, NewItem};
 use crate::label_values::{LabelValues, LabelValuesBody, LabelValuesQuery};
@@ -461,6 +462,36 @@ impl JobClient {
   /// Ends a subscription.
   pub async fn unsubscribe(&self, subscription_id: i64) -> Result<(), ClientFailure> {
     self.nothing(self.delete(&["subscriptions", &subscription_id.to_string()])).await
+  }
+
+  /// The goals the filters pick out, in their lists' order.
+  pub async fn goals(&self, query: &GoalQuery) -> Result<Page<Goal>, ClientFailure> {
+    self.answer(self.get(&["goals"]).query(query)).await
+  }
+
+  /// Sets a new goal.
+  pub async fn create_goal(&self, goal: &NewGoal) -> Result<Goal, ClientFailure> {
+    self.answer(self.post(&["goals"]).json(goal)).await
+  }
+
+  /// One goal.
+  pub async fn goal(&self, id: &str, read: &GoalRead) -> Result<Goal, ClientFailure> {
+    self.answer(self.get(&["goals", id]).query(read)).await
+  }
+
+  /// Changes a goal.
+  pub async fn change_goal(&self, id: &str, change: &GoalChange) -> Result<Goal, ClientFailure> {
+    self.answer(self.patch(&["goals", id]).json(change)).await
+  }
+
+  /// Writes a goal whole under `id`; writing the same one again changes nothing.
+  pub async fn put_goal(&self, id: &str, goal: &GoalWhole) -> Result<Goal, ClientFailure> {
+    self.answer(self.request(reqwest::Method::PUT, &["goals", id]).json(goal)).await
+  }
+
+  /// Deletes a goal; the items naming it stand on.
+  pub async fn delete_goal(&self, id: &str) -> Result<(), ClientFailure> {
+    self.nothing(self.delete(&["goals", id])).await
   }
 
   /// What the service holds under a scope.

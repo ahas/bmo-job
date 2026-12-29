@@ -2,7 +2,7 @@
 
 The service keeps everything it holds in one SQLite database, the one `[database] url` names (docs/settings.md).
 The schema starts at the 1.0.0 baseline, version 9, and each step since raises its version by one; the
-current version is 23. The database's own user version records the version it holds. The first time the
+current version is 24. The database's own user version records the version it holds. The first time the
 service opens a database with no tables it makes every table of the baseline and takes every step after it.
 A database at the baseline or a step past it takes the steps it lacks when the service opens it, each adding
 what it adds and keeping every row; an install from before 1.0.0 at its last release holds the baseline
@@ -25,15 +25,17 @@ before 1.0.0 brings it up first. One of a later version than the current is refu
 | 21 | Every item's `priority` negated, so that a lower priority comes first and a priority may be negative, and the queue's index (`items_by_queue`) ordered by `priority` from the lowest |
 | 22 | Every item standing with no account waits in `owners_unwritten`, so the platform's owner relation is written for it |
 | 23 | The `scope_rooms` table, the room each scope is bound to, empty as it is made |
+| 24 | The `goals` table, empty as it is made |
 
 ## The rules of every table
 
 - **The database gives a member its key,** never handing out the same number twice, even after the member
-  goes.
+  goes. A goal's key alone is not the database's to give: it is text the service makes, or the one a whole
+  write brings.
 - **A time is epoch milliseconds,** and a yes-or-no is `0` or `1`.
 - **Lists and maps are JSON text:** labels, approvals, steps, holds, choices, recommendation, an item's
-  conversation, where an item's closes stand, what a subscription matches, what a lease holds fixed, and a label
-  key's values.
+  conversation, where an item's closes stand, what a subscription matches, what a lease holds fixed, a label
+  key's values, and a goal's repositories.
 - **No foreign keys.** A row names another by its key, and the code that writes it keeps the reference.
 - **One connection writes.** Every change runs alone in one transaction, with the events it tells, so a lease
   raced for by several holders goes to one.
@@ -57,4 +59,5 @@ before 1.0.0 brings it up first. One of a later version than the current is refu
 | `owners_unwritten` | An item that holds an account whose owner relation the service has still to write to the account service, an item raised in standalone mode among them; the row goes once the relation is written, once the account service answers that the account does not exist, or once its item is gone |
 | `label_values` | The values one label key may take, keyed by the key, and when the list last changed |
 | `scope_rooms` | The room a scope is bound to, keyed by the scope |
+| `goals` | A goal of one list, a scope's or an account's, never both: its title, why, due time, state, place, repositories, and who set it and when it was set and last changed |
 | `events` | An event told, with the queue, scope and item it is narrowed by, kept for the window |

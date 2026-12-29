@@ -7,10 +7,29 @@ use bmo_job::{Clock, Store};
 const SCHEMA: &str = include_str!("../src/store/schema.sql");
 
 /// The version the steps bring a store to, the current one.
-const CURRENT: i64 = 23;
+const CURRENT: i64 = 24;
 
 /// The steps from the baseline, version 9, to the current version.
 const STEPS: &str = concat!(
+  include_str!("../src/store/migrate_v9.sql"),
+  include_str!("../src/store/migrate_v10.sql"),
+  include_str!("../src/store/migrate_v11.sql"),
+  include_str!("../src/store/migrate_v12.sql"),
+  include_str!("../src/store/migrate_v13.sql"),
+  include_str!("../src/store/migrate_v14.sql"),
+  include_str!("../src/store/migrate_v15.sql"),
+  include_str!("../src/store/migrate_v16.sql"),
+  include_str!("../src/store/migrate_v17.sql"),
+  include_str!("../src/store/migrate_v18.sql"),
+  include_str!("../src/store/migrate_v19.sql"),
+  include_str!("../src/store/migrate_v20.sql"),
+  include_str!("../src/store/migrate_v21.sql"),
+  include_str!("../src/store/migrate_v22.sql"),
+  include_str!("../src/store/migrate_v23.sql")
+);
+
+/// The steps as far as version 22, which is where an install stands that keeps no goals.
+const THROUGH_V22: &str = concat!(
   include_str!("../src/store/migrate_v9.sql"),
   include_str!("../src/store/migrate_v10.sql"),
   include_str!("../src/store/migrate_v11.sql"),
@@ -643,4 +662,26 @@ async fn an_install_at_version_20_reads_its_priorities_the_other_way() {
     vec![("High".to_owned(), -5), ("Plain".to_owned(), 0), ("Low".to_owned(), 2)],
     "each priority is negated and zero stays"
   );
+}
+
+#[tokio::test]
+async fn an_install_at_version_23_takes_the_goals_table() {
+  let directory = tempfile::tempdir().expect("a directory");
+  let url = format!("sqlite://{}?mode=rwc", directory.path().join("job.db").display());
+  let pool = sqlx::SqlitePool::connect(&url).await.expect("the store");
+  sqlx::raw_sql(&format!("{SCHEMA} {THROUGH_V22} PRAGMA user_version = 23;"))
+    .execute(&pool)
+    .await
+    .expect("the install");
+  pool.close().await;
+
+  drop(Store::open(&url, Clock::manual(0)).await.expect("the store opens"));
+  let pool = sqlx::SqlitePool::connect(&url).await.expect("the store");
+
+  assert_eq!(shape(&pool).await.0, CURRENT, "the step is taken");
+  let goals: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM goals")
+    .fetch_one(&pool)
+    .await
+    .expect("counted");
+  assert_eq!(goals, 0);
 }

@@ -49,6 +49,7 @@ mod client;
 mod codes;
 mod events;
 mod fields;
+mod goals;
 mod health;
 mod items;
 mod label_values;
@@ -71,6 +72,9 @@ pub use client::{ACTING_HEADER, ClientFailure, JobClient};
 pub use codes::{Code, ErrorBody};
 pub use events::{Event, EventKind, EventQuery, NewEvent};
 pub use fields::Labels;
+pub use goals::{
+  Goal, GoalChange, GoalItem, GoalProgress, GoalQuery, GoalRead, GoalState, GoalWhole, NewGoal,
+};
 pub use health::Health;
 pub use items::{
   Approval, ApprovalGiven, ApprovalKind, Close, CloseMove, ClosePhase, ClosesMove, HoldUntil, HoldWait,
