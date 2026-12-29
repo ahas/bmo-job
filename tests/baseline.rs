@@ -28,8 +28,8 @@ const STEPS: &str = concat!(
   include_str!("../src/store/migrate_v23.sql")
 );
 
-/// The steps as far as version 22, which is where an install stands that keeps no goals.
-const THROUGH_V22: &str = concat!(
+/// The steps as far as version 23, which is where an install stands that keeps no goals.
+const THROUGH_V23: &str = concat!(
   include_str!("../src/store/migrate_v9.sql"),
   include_str!("../src/store/migrate_v10.sql"),
   include_str!("../src/store/migrate_v11.sql"),
@@ -669,7 +669,7 @@ async fn an_install_at_version_23_takes_the_goals_table() {
   let directory = tempfile::tempdir().expect("a directory");
   let url = format!("sqlite://{}?mode=rwc", directory.path().join("job.db").display());
   let pool = sqlx::SqlitePool::connect(&url).await.expect("the store");
-  sqlx::raw_sql(&format!("{SCHEMA} {THROUGH_V22} PRAGMA user_version = 23;"))
+  sqlx::raw_sql(&format!("{SCHEMA} {THROUGH_V23} PRAGMA user_version = 23;"))
     .execute(&pool)
     .await
     .expect("the install");

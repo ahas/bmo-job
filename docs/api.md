@@ -29,13 +29,13 @@ notices off (Items, "Held, and why" and "Notices switched off"), and who holds a
   by the caller's name in the settings; one with a unit's key is that unit's, known by its namespace; a request
   with the shared token is no named caller's. A caller below called supervising, or marked so, is one the
   settings mark `supervises` or a unit that is a member of `job/role:supervisor`. Every route
-  answers either alike but for six readings of who the caller is: the kind of an approval it gives (Items,
+  answers either alike but for seven readings of who the caller is: the kind of an approval it gives (Items,
   "Approvals"), the `changedBy` the events of an item it writes carry (Events), the `callerName` an item's
   `hold` and `noticesOff` keep and the `actorName` of the held report its hold writes (Items, "Held, and why"
   and "Notices switched off"), the `raisedBy` an item it raises takes from the lease it holds (Items, "Raised
   from an item"), whether it may settle a question put to the supervisor, ask a person, put a question to a
   person or take it back (Questions and replies, "The addressee"), and which moves of an item's close record it
-  may make (Items, "Where its closes stand").
+  may make (Items, "Where its closes stand"), and the `setBy` of a new goal that names none (Goals).
 - **A call is made for the unit that makes it or for a person.** A request carrying the header `Acting-Account`, a
   positive account id, is made for the person of that account; one without it is the caller's own, and a token of
   the settings lets it pass as it is. A header that is not a positive integer is answered 400 `bad-request`.
