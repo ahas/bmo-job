@@ -78,7 +78,10 @@ fn tells_main(root: &Path) -> String {
 }
 
 fn checks(testbed: &Path) -> usize {
-  fs::read_to_string(format!("{}.checks", testbed.display())).unwrap_or_default().lines().count()
+  fs::read_to_string(format!("{}.checks", testbed.display()))
+    .unwrap_or_default()
+    .lines()
+    .count()
 }
 
 fn closed(root: &Path, data: &Path, testbed: &Path, closing: &Closing) -> Result<Vec<String>, String> {
@@ -109,8 +112,10 @@ fn permitted(head: &str) -> Closing {
 fn a_close_ahead_that_lands_during_the_check_leaves_that_check_to_land_on_it() {
   let closable = closable();
   let ahead = ahead_of(&closable);
-  let testbed =
-    ahead.testbed(closable.data.path(), &format!("{}\n{}", ahead.lands(), tells_main(closable.repo.path())));
+  let testbed = ahead.testbed(
+    closable.data.path(),
+    &format!("{}\n{}", ahead.lands(), tells_main(closable.repo.path())),
+  );
 
   closed(closable.repo.path(), closable.data.path(), &testbed, &Closing::hand()).expect("closed");
 
@@ -160,7 +165,8 @@ fn a_close_failing_over_a_close_ahead_that_landed_is_refused_after_one_check() {
   let ahead = ahead_of(&closable);
   let testbed = ahead.testbed(closable.data.path(), &format!("{}\nexit 1", ahead.lands()));
 
-  closed(closable.repo.path(), closable.data.path(), &testbed, &Closing::hand()).expect_err("its own fault");
+  closed(closable.repo.path(), closable.data.path(), &testbed, &Closing::hand())
+    .expect_err("its own fault");
 
   assert_eq!(checks(&testbed), 1);
   assert_eq!(main_of(closable.remote.path()), ahead.commit);

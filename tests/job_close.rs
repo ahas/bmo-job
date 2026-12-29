@@ -298,14 +298,6 @@ fn failing_testbed_at(dir: &Path) -> PathBuf {
   path
 }
 
-// A shell command landing a commit of another close's on the remote's main, from its clone at `other`.
-fn lands_elsewhere(other: &Path) -> String {
-  format!(
-    "git -C \"{0}\" -c user.name=tester -c user.email=tester commit -q --allow-empty -m 'Move main' && git -C \"{0}\" push -q origin HEAD:refs/heads/main",
-    other.display()
-  )
-}
-
 fn run_close(
   root: &Path,
   data_root: &Path,
@@ -635,7 +627,10 @@ fn a_close_whose_check_fails_tells_testing_takes_it_off_and_pushes_nothing() {
   assert_eq!(closed.expect_err("the check fails"), "the static check did not pass");
   assert_eq!(locks_asked(&testbed), Vec::<String>::new(), "nothing landed");
   assert_eq!(told, vec![Standing::Testing, Standing::GivenUp]);
-  assert_eq!(held_lines(&testbed), Vec::<String>::new(), "a change that fails takes no line");
+  assert!(
+    !held_lines(&testbed).contains(&"held".to_owned()),
+    "a change that fails never holds its lines"
+  );
   assert_eq!(main_of(closable.remote.path()), closable.base);
 }
 

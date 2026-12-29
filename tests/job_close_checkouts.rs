@@ -432,7 +432,10 @@ fn a_check_that_fails_pushes_nothing_takes_the_pairs_off_and_names_the_failed_re
     ],
     "the record's order is the order the change goes live, so the base library stands first"
   );
-  assert!(!held_lines(&testbed).contains(&"held".to_owned()), "a change that fails never holds its lines");
+  assert!(
+    !held_lines(&testbed).contains(&"held".to_owned()),
+    "a change that fails never holds its lines"
+  );
   assert_eq!(main_of(consumer.remote.path()), consumer.base);
   assert_eq!(main_of(library.remote.path()), library.base);
 }

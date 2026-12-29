@@ -31,7 +31,9 @@ impl Round {
   fn broke(&mut self, queue: &CloseQueue, owes: &[Owed]) -> bool {
     self.ontos.iter_mut().any(|(at, seen)| {
       let prepared = &owes[*at].1;
-      let Some(now) = queue.onto(&prepared.root).filter(|now| *now != seen) else { return false };
+      let Some(now) = queue.onto(&prepared.root).filter(|now| *now != seen) else {
+        return false;
+      };
 
       seen.clone_from(now);
       match &now.commit {
@@ -47,8 +49,9 @@ impl Round {
 enum Outcome {
   Held,
   Again,
-  // It failed over a commit of a close ahead, which may be why.
-  StepAside(String),
+  // It failed over a commit of a close ahead, which may be why: the failure, and what the round stood on as it
+  // began.
+  StepAside(String, Vec<(usize, Onto)>),
 }
 
 impl Landing<'_> {
@@ -106,8 +109,8 @@ impl Landing<'_> {
       match outcome {
         Outcome::Held => return Ok(()),
         Outcome::Again => {}
-        Outcome::StepAside(why) => {
-          self.step_aside(queue, owes, pushing, why)?;
+        Outcome::StepAside(why, stood) => {
+          self.step_aside(queue, owes, pushing, &stood, why)?;
           alone = true;
         }
       }
@@ -133,6 +136,8 @@ impl Landing<'_> {
         .collect(),
       ahead: false,
     };
+    // What is told anew during the round says nothing of what a failure of it was checked over.
+    let stood = round.ontos.clone();
 
     for (at, onto) in &round.ontos {
       let (repository, prepared) = &mut owes[*at];
@@ -166,7 +171,7 @@ impl Landing<'_> {
         Ok(()) => queue.stands(&prepared.root, &prepared.head),
         Err(Unmoved::Conflict(why)) if ahead => {
           if !alone {
-            return Ok(Outcome::StepAside(self.named(repository, why)));
+            return Ok(Outcome::StepAside(self.named(repository, why), stood));
           }
           self.wait(queue, |queue| queue.onto(&prepared.root) != Some(onto))?;
           return Ok(Outcome::Again);
@@ -211,7 +216,7 @@ impl Landing<'_> {
     }
     if let Err(CheckEnd::Failed(why)) = checked {
       return match round.ahead && !alone && !stopped {
-        true => Ok(Outcome::StepAside(why)),
+        true => Ok(Outcome::StepAside(why, stood)),
         false => Err(why),
       };
     }
@@ -258,16 +263,9 @@ impl Landing<'_> {
     queue: &mut CloseQueue,
     owes: &mut [Owed],
     pushing: &[usize],
+    stood: &[(usize, Onto)],
     why: String,
   ) -> Result<(), String> {
-    let stood: Vec<(PathBuf, Onto)> = pushing
-      .iter()
-      .filter_map(|&at| {
-        let root = &owes[at].1.root;
-
-        Some((root.clone(), queue.onto(root)?.clone()))
-      })
-      .collect();
     let mine: Vec<String> = pushing.iter().map(|&at| line_name(&owes[at].1.root)).collect();
     let held: BTreeSet<&String> = stood.iter().flat_map(|(_, onto)| &onto.also_holds).collect();
     let only_mine = held.iter().all(|held| mine.iter().any(|mine| same_repository(mine, held)));
@@ -278,7 +276,9 @@ impl Landing<'_> {
 
     let mut landed = true;
 
-    for (root, onto) in &stood {
+    for (at, onto) in stood {
+      let root = &owes[*at].1.root;
+
       if let Some(commit) = &onto.commit {
         landed &= is_ancestor(root, commit, &fetched_main(root)?.tip);
       }
@@ -288,7 +288,9 @@ impl Landing<'_> {
       return Err(why);
     }
 
-    (self.steps.say)("job-close: the failure may be a close ahead's; standing again at the back to decide on main");
+    (self.steps.say)(
+      "job-close: the failure may be a close ahead's; standing again at the back to decide on main",
+    );
     for &at in pushing {
       queue.stands(&owes[at].1.root, &owes[at].1.head);
     }

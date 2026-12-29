@@ -177,11 +177,18 @@ pub(super) fn fetch_commit(root: &Path, from: Option<&Path>, commit: &str) -> Re
     return Ok(());
   }
 
-  let from = from.ok_or_else(|| format!("the commit ahead, {}, is nowhere to be read", short_of(commit)))?;
+  let from =
+    from.ok_or_else(|| format!("the commit ahead, {}, is nowhere to be read", short_of(commit)))?;
 
-  remote_git(root, &["fetch", "--quiet", &from.to_string_lossy(), commit]).map(drop).map_err(|why| {
-    format!("the commit ahead, {}, could not be fetched from {}: {why}", short_of(commit), from.display())
-  })
+  remote_git(root, &["fetch", "--quiet", &from.to_string_lossy(), commit])
+    .map(drop)
+    .map_err(|why| {
+      format!(
+        "the commit ahead, {}, could not be fetched from {}: {why}",
+        short_of(commit),
+        from.display()
+      )
+    })
 }
 
 // The checked `head` pushed onto the remote's main. A push the remote refuses, its main moved by a push that stood

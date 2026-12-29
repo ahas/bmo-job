@@ -89,15 +89,21 @@ pub fn restore(root: &Path) -> Result<(), String> {
   };
 
   // A close killed during its rebase leaves it under way.
-  if Path::new(&git(root, &["rev-parse", "--path-format=absolute", "--git-path", "rebase-merge"])?).exists() {
+  if Path::new(&git(root, &["rev-parse", "--path-format=absolute", "--git-path", "rebase-merge"])?).exists()
+  {
     back(&["rebase", "--abort"])?;
   }
 
+  // `reset --keep` takes a file whose timestamps alone moved for a changed one until the index is refreshed; a
+  // file that did change still stops it.
+  let _ = git(root, &["update-index", "-q", "--refresh"]);
   let head = git(root, &["rev-parse", "HEAD"])?;
 
   match &note.stood {
     Some(stood) if *stood == head => back(&["reset", "--quiet", "--keep", &note.own])?,
-    Some(stood) if is_ancestor(root, stood, &head) => back(&["rebase", "--quiet", "--onto", &note.own, stood])?,
+    Some(stood) if is_ancestor(root, stood, &head) => {
+      back(&["rebase", "--quiet", "--onto", &note.own, stood])?
+    }
     // A commit of it amended since: what lies past the other close's commit is the job's own.
     _ if is_ancestor(root, &note.onto, &head) => {
       back(&["rebase", "--quiet", "--onto", &note.base, &note.onto])?;
@@ -152,7 +158,11 @@ impl Prepared {
 
     if !changed.is_empty() {
       let paths: Vec<&str> = changed.lines().collect();
-      let why = if landed { format!("{onto} has moved on") } else { format!("the close stands on {onto}") };
+      let why = if landed {
+        format!("{onto} has moved on")
+      } else {
+        format!("the close stands on {onto}")
+      };
 
       return Err(Unmoved::Refused(format!(
         "{why}, and the checkout holds uncommitted changes to {}, so it is not rebased; commit them or put them aside and close again",
