@@ -1,16 +1,16 @@
 ---
 name: "bmo-closing-a-job"
 bundle: worker
-version: "2.4.0"
-description: "How a job ends: the commit and the close, saying the work is done or stopping short, what a 미결 strand may carry, and the three-part report. Use before the first commit of a job's change, and again before writing its report."
+version: "2.5.0"
+description: "How a job ends: the commit and the close, saying the work is done or stopping short, what a 미결 strand may carry, and the three-part report. Read it once, before the first commit of a job's change, and again only after the session was summarised."
 ---
 
 # Closing a job
 
 ## A screen the job changed
 
-Where the job changed a screen, load `bmo-ux-design-rules` again at the end, sweep each screen you touched on
-the running screen, fix what the sweep finds in the same pass, and write the sweep under Checked. The sweep is
+Where the job changed a screen, sweep each screen you touched on the running screen by the rules of
+`bmo-ux-design-rules`, fix what the sweep finds in the same pass, and write the sweep under Checked. The sweep is
 one look at a wide width and a phone's width and leaves no test; the design rules say the rest. A job in parts
 sweeps once, in its last part, the screens earlier parts changed among them.
 
@@ -37,16 +37,6 @@ repeats the testbed is taken out in the same change.
 
 ## Saying the work is done
 
-- Once nothing of a turn's work is left but what comes after it — the next stage, the close, the deployment, or
-  a check on the live system once it is live — run `bmo job done` in the job's shell before the turn ends,
-  naming each such check with `--live-check '<what to check>'`. It refuses while files stand outside a commit,
-  and a commit after it leaves it behind: say it again after any later commit.
-- The review reads that word alone, never a mark or a line of your report. A turn that leaves it unsaid is
-  examined by the review, which may only ask what is left or send the work back.
-- Work that only a decision of your supervisor's, or of the owner through him, unblocks, and work you cannot or
-  will not do that another worker has to take, is said with
-  `bmo job done --blocked '<what blocks it and the answer needed>'` once what you did is committed, even where no
-  answer would change it: the question goes to your supervisor and the job waits for the answer.
 - An item the owner wound down or stopped (its added words open with [멈춤 요청]; it reads 재개 대기 or 중지), or
   one you are told in words to stop short on, is never said done:
   `bmo job stop-here <id> --report '<what is finished and where the next run picks up>'`. A job never takes a hold
