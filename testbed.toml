@@ -223,3 +223,4 @@ brain="$HOME/.local/share/bmo-brain/deploy/bin/bmo-brain"
 
 # the release a person's machine runs, packed as an artifact (bmo-testbed's docs/artifacts.md)
 [artifact]
+keep = ["harness-skills"]
