@@ -54,8 +54,8 @@ flowchart TD
   L --> R[HEAD rebased onto the close ahead, else onto main]
   R --> K1[Check since what it stands on]
   K1 -- what it stands on changed --> R
-  K1 -- failed over a close ahead --> S[Stands aside until those ahead left]
-  S -- it may be theirs --> L
+  K1 -- failed over a close ahead --> S[Steps aside, keeping its place]
+  S -- it may be theirs --> R
   S -- its own --> Q
   K1 -- failed --> Q[Refused, nothing pushed]
   K1 -- passed --> H[Line held]
@@ -76,23 +76,26 @@ flowchart TD
 - **The close line.** A close with commits to push stands in its repository's close line, bmo-testbed's
   (bmo-testbed's `docs/testbed.md`, 「The close line」), from before its first rebase until its push, through
   bmo-testbed's `close-queue` verb (bmo-testbed's `docs/boundary.md`, 「`close-queue`」), whose words it passes on as
-  its standard output. The verb tells it what to stand on: the commit of the close just ahead, or the remote's main
-  where none is. The close rebases its own commits onto that, says what it stands on and checks there, so closes of
+  its standard output. The verb is told the item the close writes on, so the closes that wait for it can name it.
+  The verb tells it what to stand on: the commit of a close ahead, or the remote's main where it stands on none. The
+  close rebases its own commits onto that, says what it stands on and checks there, so closes of
   one repository check at once, and a close ahead that lands leaves the check behind it as it was. The line is
   held by that verb's process alone, so a close that ends in any way lets it go. A close with nothing to push takes
   no line.
 - **A check is good only over what the close lands on.** Once what it is told to stand on is neither the commit it
-  checks over nor a main at that commit, the running check is ended and the close rebases and checks again. Only
+  checks over nor a main at that commit, the running check is ended and the close rebases and checks again. Main is
+  read again too once one more close that passed this one has left. Only
   the job's own commits move with it: a commit of a close ahead that gave up is left behind. A commit ahead this
   checkout lacks is fetched from that close's checkout.
-- **The push.** A passed check is said to the verb, which answers once the close is first in every line it stands
-  in and holds them. The close reads each main again, and pushes where it stands as checked; where a push that
+- **The push.** A passed check is said to the verb, which answers once the close holds every line it stands in:
+  it may pass closes ahead that are not ready, and one passed as often as the line allows, twice, is passed no more
+  (bmo-testbed's `docs/testbed.md`, 「The close line」). The close reads each main again, and pushes where it stands as checked; where a push that
   stood in no line moved it, the close keeps its place, rebases and checks again.
 - **A failure over a close ahead.** A check that fails, or a rebase that conflicts, over a commit not yet on main
-  may be that commit's doing. The close leaves its line until every close that was ahead has left. Where what it
+  may be that commit's doing. The close steps aside in its line and waits for the verb's answer. Where what it
   stood on has landed and those closes held no repository but the close's own, the failure is its own and refuses
-  it. Otherwise it stands again at the back, checks only once no close is ahead, and what that check says decides.
-  A failure over main refuses at once.
+  it. Otherwise it keeps its place, checks on main alone, and what that check says decides. A failure over main
+  refuses at once.
 - **A checkout holds no other close's commit once its close ends.** Before it stands its commits on a commit ahead,
   the close writes where they stood into the worktree's git directory. A close refused or told to stop puts the
   checkout back on its own `HEAD`, a commit made since carried onto it, and a close that was killed is put back by
@@ -109,7 +112,8 @@ flowchart TD
 - **The close is recorded.** A close that stood in a close line tells the verb as it ends, landed or refused, what
   `bmo-testbed closes` lists (bmo-testbed's `docs/boundary.md`, 「`close-queue`」): each repository with the commit
   it stood on and the one that landed, each run of its check with what it stood over, how it ended and the time and
-  wait the check answered, and how long it waited in line. A close told to stop says nothing.
+  wait the check answered, and how long it waited in line. A close told to stop says nothing, which the verb records
+  as stopped.
 - **The consumers' locks follow the push.** A close that pushed commits, its close line let go and its standing
   written, runs `bmo-testbed dependents --locks` with `--checkout <checkout>@<commit>`, the commit its main stood
   at before the push (bmo-testbed's `docs/boundary.md`, 「The verbs」). It is watched as the check is, and the
@@ -281,7 +285,7 @@ flowchart TD
   line through one `close-queue` of bmo-testbed's, its checkouts each named, from before the first rebase to the
   last push, and the rules of one checkout's line hold for each: the one check covers every checkout over what it
   stands on, a change in any of them ends it, and the lines are held all together or not at all. Where the close
-  stands aside, it leaves every line.
+  steps aside, it does so in every line.
 - **A close given part of the item's change says what it leaves.** Where the item names a repository whose commit
   waits on its main and none of the `--checkout` paths is of that repository, the close says in one line, before it
   takes any close line, what is left unclosed: each such repository with the commit that waits on it. The warning

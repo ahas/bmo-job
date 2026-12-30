@@ -16,14 +16,17 @@ use serde_json::json;
 /// (bmo-testbed's `docs/testbed.md`, 「Next after the front」).
 pub const NEXT_VARIABLE: &str = "BMO_TESTBED_NEXT";
 
+/// The variable `close-queue` reads whose work a close in its lines is.
+const SCOPE_VARIABLE: &str = "BMO_TESTBED_SCOPE";
+
 /// How long the verb is given to end once its standard input is closed, before it is killed.
 const LET_GO_WITHIN: Duration = Duration::from_secs(10);
 
 /// The code bmo-testbed ends with where the harness it waited for went away.
 const HARNESS_GONE: i32 = 75;
 
-/// What a close stands on in one checkout: the commit of the close just ahead, or the remote's main where
-/// `commit` is none.
+/// What a close stands on in one checkout: the commit of a close ahead, or the remote's main where `commit` is
+/// none.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Onto {
@@ -33,6 +36,9 @@ pub struct Onto {
   pub from: Option<PathBuf>,
   /// The repositories the closes ahead hold.
   pub also_holds: Vec<String>,
+  /// How many of the closes that passed this one have left, so main is read again when one more has.
+  #[serde(default)]
+  pub passed: usize,
 }
 
 #[derive(Deserialize)]
@@ -61,13 +67,17 @@ pub struct CloseQueue {
 }
 
 impl CloseQueue {
-  /// Stands the checkouts at `roots` in their lines, the verb run in `from`.
-  pub fn start(testbed: &Path, from: &Path, roots: &[PathBuf]) -> Result<Self, String> {
+  /// Stands the checkouts at `roots` in their lines, the verb run in `from`, as the work of `item` where one is
+  /// named.
+  pub fn start(testbed: &Path, from: &Path, roots: &[PathBuf], item: Option<i64>) -> Result<Self, String> {
     let mut command = Command::new(testbed);
 
     command.arg("close-queue").current_dir(from);
     for root in roots {
       command.arg("--checkout").arg(root);
+    }
+    if let Some(item) = item {
+      command.env(SCOPE_VARIABLE, format!("item {item}"));
     }
 
     let mut child = command
@@ -136,7 +146,7 @@ impl CloseQueue {
     self.held
   }
 
-  /// Whether every close that was ahead as this one stood aside has left.
+  /// Whether the verb has answered the last `aside`.
   pub fn clear(&self) -> bool {
     self.clear
   }
@@ -155,7 +165,7 @@ impl CloseQueue {
     Ok(())
   }
 
-  /// The close leaves its lines; it stands again, at the back, by saying what it stands on.
+  /// The close steps aside in its lines, to be told what it stands on anew once the verb answers.
   pub fn aside(&mut self) {
     self.held = false;
     self.clear = false;
@@ -184,7 +194,7 @@ impl CloseQueue {
         Ok(Told::Onto(onto)) => {
           self.ontos.insert(onto.checkout.clone(), onto);
         }
-        // What was told before the verb read `aside` is of the place the close has left.
+        // What was told before the verb read `aside` is of what the close has stepped aside from.
         Ok(Told::Clear(clear)) => {
           self.ontos.clear();
           self.clear = clear;

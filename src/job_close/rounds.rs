@@ -85,7 +85,7 @@ impl Landing<'_> {
     }
 
     let roots: Vec<PathBuf> = pushing.iter().map(|&at| owes[at].1.root.clone()).collect();
-    let mut queue = CloseQueue::start(self.steps.testbed, self.from, &roots)?;
+    let mut queue = CloseQueue::start(self.steps.testbed, self.from, &roots, self.item)?;
 
     match self.rounds(&mut queue, owes, &pushing, checking) {
       Ok(()) => Ok(Some(Lines { queue, pushing })),
@@ -309,9 +309,9 @@ impl Landing<'_> {
     Ok(Outcome::Held)
   }
 
-  // The close out of its lines until every close that was ahead has left. It is refused with `why` where what it
-  // stood on has landed and the closes ahead held no repository but its own, since the failure is then its own;
-  // else it stands again at the back.
+  // The close stepped aside from what it stood on, until the verb answers. It is refused with `why` where all of
+  // that has landed and the closes ahead held no repository but its own, since the failure is then its own; else it
+  // says what it stands on again, to be decided on main.
   fn step_aside(
     &mut self,
     queue: &mut CloseQueue,
@@ -343,7 +343,7 @@ impl Landing<'_> {
     }
 
     (self.steps.say)(
-      "job-close: the failure may be a close ahead's; standing again at the back to decide on main",
+      "job-close: the failure may be a close ahead's; checking again on main alone to decide",
     );
     for &at in pushing {
       queue.stands(&owes[at].1.root, &owes[at].1.head);

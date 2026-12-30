@@ -121,6 +121,7 @@ pub fn close_checkouts(
     data_root,
     from: checkouts.from,
     several: true,
+    item: closing.item,
     took: Took::default(),
   };
 

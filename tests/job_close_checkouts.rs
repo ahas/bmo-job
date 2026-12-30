@@ -1028,3 +1028,22 @@ fn a_waiting_commit_written_under_the_other_name_of_its_repository_is_found() {
     "the repository is covered by the close, whatever name its record was written under",
   );
 }
+
+#[test]
+fn a_close_of_several_repositories_stands_in_its_lines_as_its_items_work() {
+  let data = tempfile::tempdir().expect("a data root");
+  let consumer = repo("the-consumer", true, &["the-base"]);
+  let library = repo("the-base", false, &[]);
+  let testbed = data.path().join("bmo-testbed");
+
+  testbed_stand_in(&testbed, "echo \"$BMO_TESTBED_SCOPE\" > \"$0.scope\"", "exit 0\n");
+  let closing = Closing {
+    item: Some(7),
+    record: vec![],
+    hand: true,
+  };
+  let (closed, _) = job_close_of(&[&consumer, &library], data.path(), &BTreeMap::new(), &testbed, &closing);
+
+  closed.expect("closed");
+  assert_eq!(fs::read_to_string(format!("{}.scope", testbed.display())).expect("a scope"), "item 7\n");
+}

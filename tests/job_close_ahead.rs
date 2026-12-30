@@ -236,3 +236,110 @@ fn a_refused_or_killed_close_leaves_no_commit_of_another_and_closes_again_on_its
 
   assert_eq!(main_of(closable.remote.path()), closable.head);
 }
+
+// A testbed whose `close-queue` tells the close to stand on main and writes the scope it was handed to `$0.scope`.
+// It answers the `held`th `checked` and every later one with `held`; `check` runs `check`, `$0.relay` reaching the
+// close.
+fn passing_testbed(dir: &Path, held: u32, checked: &str, check: &str) -> PathBuf {
+  let path = dir.join("bmo-testbed-passing");
+  let script = r#"#!/bin/sh
+if [ "$1" = close-queue ]; then
+  echo "$BMO_TESTBED_SCOPE" > "$0.scope"
+  mkfifo "$0.relay"
+  exec 3<>"$0.relay"
+  cat <&3 &
+  relay=$!
+  printf '{"onto":{"checkout":"%s","commit":null,"from":null,"alsoHolds":[]}}\n' "$3"
+  said_checked=0
+  while IFS= read -r said; do
+    case "$said" in
+      '{"checked"'*)
+        said_checked=$((said_checked + 1))
+        CHECKED
+        [ "$said_checked" -lt HELD ] || echo '{"held":true}';;
+      '{"ended"'*) printf '%s\n' "$said" >> "$0.ended";;
+    esac
+  done
+  kill $relay
+  exit 0
+fi
+[ "$1" = check ] || exit 0
+echo "scope=$BMO_TESTBED_SCOPE" >> "$0.checks"
+CHECK
+"#
+  .replace("HELD", &held.to_string())
+  .replace("CHECKED", checked)
+  .replace("CHECK\n", &format!("{check}\n"));
+
+  executable(&path, &script);
+  path
+}
+
+// What tells the close that one more of the closes that passed it has left, written to `to`.
+fn tells_passed(root: &Path, to: &str) -> String {
+  format!(
+    "printf '{{\"onto\":{{\"checkout\":\"{}\",\"commit\":null,\"from\":null,\"alsoHolds\":[],\"passed\":1}}}}\\n'{to}",
+    root.display()
+  )
+}
+
+// The check would fail had it run on: the close lands only where it is ended.
+#[test]
+fn a_close_passed_during_its_check_on_main_ends_it_and_checks_on_the_new_main() {
+  let closable = closable();
+  let passer = ahead_of(&closable);
+  let testbed = passing_testbed(
+    closable.data.path(),
+    1,
+    ":",
+    &format!(
+      "[ \"$(grep -c . \"$0.checks\")\" -gt 1 ] && exit 0\n{}\n{}\nsleep 30\nexit 1",
+      passer.lands(),
+      tells_passed(closable.repo.path(), " > \"$0.relay\"")
+    ),
+  );
+
+  closed(closable.repo.path(), closable.data.path(), &testbed, &permitted(&closable.head)).expect("closed");
+
+  assert_eq!(git(closable.repo.path(), &["rev-parse", "HEAD^"]), passer.commit);
+  assert_eq!(main_of(closable.remote.path()), git(closable.repo.path(), &["rev-parse", "HEAD"]));
+  assert_eq!(
+    told_ended(&testbed),
+    ("landed".to_owned(), vec![round("voided", "main", None), round("passed", "main", None)])
+  );
+  let scope = fs::read_to_string(format!("{}.scope", testbed.display())).expect("a scope");
+
+  assert_eq!(scope, "item 1\n");
+  // The check is handed no scope of the item's.
+  assert!(
+    !fs::read_to_string(format!("{}.checks", testbed.display()))
+      .expect("checks")
+      .contains("item 1")
+  );
+}
+
+#[test]
+fn a_close_passed_after_its_check_passed_does_not_land_on_that_pass() {
+  let closable = closable();
+  let passer = ahead_of(&closable);
+  let testbed = passing_testbed(
+    closable.data.path(),
+    2,
+    &format!(
+      "[ \"$said_checked\" -gt 1 ] || {{ {} >&2; {}; }}",
+      passer.lands(),
+      tells_passed(closable.repo.path(), "")
+    ),
+    "",
+  );
+
+  closed(closable.repo.path(), closable.data.path(), &testbed, &Closing::hand()).expect("closed");
+
+  assert_eq!(checks(&testbed), 2);
+  assert_eq!(git(closable.repo.path(), &["rev-parse", "HEAD^"]), passer.commit);
+  assert_eq!(main_of(closable.remote.path()), git(closable.repo.path(), &["rev-parse", "HEAD"]));
+  assert_eq!(
+    told_ended(&testbed),
+    ("landed".to_owned(), vec![round("voided", "main", None), round("passed", "main", None)])
+  );
+}

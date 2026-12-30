@@ -315,6 +315,8 @@ struct Landing<'a> {
   data_root: &'a Path,
   from: &'a Path,
   several: bool,
+  // The item its close lines know it by.
+  item: Option<i64>,
   took: Took,
 }
 
@@ -382,6 +384,7 @@ fn merged(
     data_root,
     from: root,
     several: false,
+    item: closing.item,
     took: Took::default(),
   };
   // Held to the end of the push, and let go however the close ends.
