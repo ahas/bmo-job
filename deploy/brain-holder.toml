@@ -22,3 +22,94 @@ type = "tip"
 text = "A goal is the unit of one version, and deployments gather by goal: a repository's merged commits wait until no other approved, unheld item of the same goal still has work to merge there, then it is deployed once; work under no goal is deployed at its merge. To ship sooner, split goals smaller. Where a person says to deploy now or it is urgent, whoever deploys does so at once with the deployment tool, without waiting for the goal."
 situations = ["putting an item under a goal, or splitting work into goals", "merged work to put live in a deployment"]
 always = true
+
+# This service's share of the agents' prompts: each piece stands where the composer's place of the name `part`
+# is, among other holders' pieces by `order`.
+
+[[prompt]]
+key = "job.tags"
+line = "chat"
+part = "tags"
+order = 10
+file = "guidance/chat-tags.md"
+
+[[prompt]]
+key = "job.reaches"
+line = "worker"
+part = "reaches"
+order = 10
+file = "guidance/worker-reaches.md"
+
+[[prompt]]
+key = "job.item"
+line = "worker"
+part = "item"
+order = 10
+file = "guidance/worker-item.md"
+
+[[prompt]]
+key = "job.followup"
+line = "worker"
+part = "memory"
+order = 20
+file = "guidance/worker-followup.md"
+
+[[prompt]]
+key = "job.language"
+line = "worker"
+part = "language"
+order = 10
+file = "guidance/worker-language.md"
+
+[[prompt]]
+key = "job.asking"
+line = "worker"
+part = "asking"
+order = 10
+file = "guidance/worker-asking.md"
+
+[[prompt]]
+key = "job.live"
+line = "worker"
+part = "live"
+order = 10
+file = "guidance/worker-live.md"
+
+[[prompt]]
+key = "job.ending"
+line = "worker"
+part = "ending"
+order = 10
+file = "guidance/worker-ending.md"
+
+[[prompt]]
+key = "job.close"
+line = "worker"
+part = "close"
+order = 10
+roles = ["verifier"]
+file = "guidance/worker-close.md"
+
+[[prompt]]
+key = "job.role-scout"
+line = "worker"
+part = "role"
+order = 10
+roles = ["scout"]
+file = "guidance/worker-role-scout.md"
+
+[[prompt]]
+key = "job.role-coder"
+line = "worker"
+part = "role"
+order = 10
+roles = ["coder"]
+file = "guidance/worker-role-coder.md"
+
+[[prompt]]
+key = "job.role-verifier"
+line = "worker"
+part = "role"
+order = 10
+roles = ["verifier"]
+file = "guidance/worker-role-verifier.md"

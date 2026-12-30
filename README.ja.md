@@ -16,7 +16,8 @@ MCP 通知に変換されます。もう一つはプルで、リースによっ�
 | `src/` | サービス自身のパッケージ：ストア、HTTP サーバーとイベントストリーム、Webhook 配信、設定、そして `src/bin/` 配下のバイナリ `bmo-job` |
 | `crates/` | `client`（クレート `bmo-job-client`）：Rust で表した契約。すべてのボディを型として、すべてのルートを呼び出しとして持ち、イベントストリーム、Webhook の署名、それらの型から生成される OpenAPI ドキュメントを含む。`plugin`（クレート `bmo-job-plugin`）：ハーネスプラグイン、クライアント上の MCP サーバーとそのツール、ツールを含む OpenAPI ドキュメント全体、`skills/` 配下の `bmo-job` スキル。`tool-call`：ツールホストの呼び出しプロトコルと、ツールが共有するサービスへのアクセス |
 | `package/` | 下流のチェックアウト向けにパックされる TypeScript パッケージ `bmo-job-client`：`docs/openapi.json` から生成した型とその上のクライアント |
-| `deploy/` | デプロイツリーから `bmo-job serve` を実行するサービスのユーザーユニット（docs/deploy.md） |
+| `deploy/` | デプロイツリーから `bmo-job serve` を実行するサービスのユーザーユニット、および `brain-holder.toml` が宣言する `guidance/` 配下のエージェントプロンプトの断片（docs/deploy.md） |
+| `harness-skills/` | エージェンシーが実行するプログラムに提供するジョブのスキル（docs/deploy.md） |
 | `tools/` | ツールホスト向けのサービスのツール `todo`、`state`、`launch`。それぞれマニフェスト、実行ファイル、スキーマ、マニュアルからなる（docs/tools.md） |
 | `tests/` | ルートパッケージのテスト：リポジトリのチェック、契約のチェック、実サーバーを通したすべてのルート、そしてユニットやハーネスが実行するとおりのバイナリ |
 | `docs/` | サービスが何をするかの正規の記述と、コードが生成する契約 `openapi.json` |

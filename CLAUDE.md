@@ -37,7 +37,8 @@ These rules hold every change to this repository.
   Korean and never behind an escape; the testbed's `language` quick check holds every code file to
   `docs/language-ledger.json`, which counts the lines each file holds. docs/checks.md states which lines those
   are and why they stay. The README's Korean, Japanese and Chinese translations at the root
-  (`README.ko.md`, `README.ja.md`, `README.zh-CN.md`) are the one exception.
+  (`README.ko.md`, `README.ja.md`, `README.zh-CN.md`) are the one exception, beside the Korean words the agents'
+  guidance (`deploy/guidance/`, `harness-skills/`) has them write or read.
 - What the service answers is an English sentence for a person or a status code and a snake_case code
   for a machine. Words a person reads in another language are the web console's language packs.
 - No personal data: no user names, home directories, machine names or names of any agent. The testbed's

@@ -108,6 +108,34 @@ set -eu
 bin/bmo-job settle-settings
 '''
 
+# The job skills this service offers the programs agency runs on this machine, by a file each in the data root's
+# env/harness-skills/ (bmo-agency's docs): the folder they stand in, through the deploy tree's link so it names
+# the live release, and the agency bundles that take them. The verifier takes the closing skill alone.
+[[deploy.step]]
+id = "harness-skills"
+phase = "before-flip"
+command = '''
+set -eu
+folder="${BMO_DATA_DIR:-$HOME/.local/share/bmo/data}/env/harness-skills"
+skills="$HOME/.local/share/bmo-job/deploy/harness-skills"
+mkdir -p "$folder"
+offer() {
+  printf 'folder = "%s"\nbundles = [%s]\n' "$skills/$1" "$2" > "$folder/job-$1.toml.writing"
+  mv "$folder/job-$1.toml.writing" "$folder/job-$1.toml"
+}
+offer closing '"worker", "coder", "scout", "verifier", "producer"'
+offer asking '"worker", "coder", "scout", "producer"'
+'''
+
+[[deploy.step]]
+id = "harness-skills-withdraw"
+phase = "removal"
+command = '''
+set -eu
+folder="${BMO_DATA_DIR:-$HOME/.local/share/bmo/data}/env/harness-skills"
+rm -f "$folder/job-closing.toml" "$folder/job-asking.toml"
+'''
+
 # Each tool is placed in its folder's .placed/, the folder the tool host reads: the executable the release's
 # bin/ holds, its manifest, the schemas and the manual beside it.
 [[deploy.step]]
@@ -169,8 +197,8 @@ set -eu
   --allow room.tools tools/launch/.placed
 '''
 
-# This service's standing line in every agent's brain, declared once the service is up (the brain's
-# docs/boundary-api.md, 「Declarations and holders」); a machine with no brain passes.
+# This service's standing line in every agent's brain and its pieces of the agents' prompts, declared once the
+# service is up (the brain's docs/boundary-api.md, 「Declarations and holders」); a machine with no brain passes.
 [[deploy.step]]
 id = "holder-declare"
 phase = "after-health"

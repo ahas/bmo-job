@@ -52,6 +52,15 @@ bmo-testbed's. This document states what the declaration says of this service.
   the tool declares, so every release carries its tools
   without a hand on the registry (docs/tools.md).
 
+## What it gives the agents
+
+- **Its pieces of the agents' prompts** are the files of `deploy/guidance/`, declared with the standing rows of
+  `deploy/brain-holder.toml` to the brain by the `[[deploy.step]]` named `holder-declare` once the service answers
+  ready, and withdrawn by `holder-withdraw`.
+- **Its job skills** are offered to the programs agency runs on the machine by the `[[deploy.step]]` named
+  `harness-skills`: a file each in the data root's `env/harness-skills/` names a folder of `harness-skills/` through
+  the deploy link and the agency bundles that take it. `harness-skills-withdraw` removes them.
+
 ## The unit command
 
 - **The deployment links the release's binary into `~/.local/bin/bmo-job`,** by the `[[deploy.step]]` named

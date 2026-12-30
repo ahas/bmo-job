@@ -46,6 +46,38 @@ bmo use bmo/archive_scan --json '{"contains": "invoice", "limit": 20}'
 bmo use bmo/archive_scan --json '{"id": <message id>}'
 ```
 
+## Approving a draft
+
+- What the owner asks for himself opens at once. Anything else is a draft that waits for an approval: his on the
+  console, or yours, `mcp__job__job_item_update` with an `approval`.
+- Approve a draft yourself once you have read it whole and found it sound: a worker's follow-up, an item you
+  raised, a feature the work needs, a dependency fix the tests cover, a repair, housekeeping a repository's own
+  document prescribes. Give it the right repository first where it names none or the wrong one. Say so in the
+  item's room with its number and why, and answer `start` when a free seat asks for it.
+- Drop a draft that holds only a report or a proposal.
+- Leave to the owner only work that needs his own authority: a credential or login no saved secret covers,
+  money, his own files, people's data, his taste, or a member's ask. Say in one line which and that it waits for
+  his approval on the console. A draft that would go against his stated word waits too, naming that word. A
+  draft he asked to stay a draft is filed, not approved.
+- Urgency never launches anything where it was said: it lowers the item's `priority` (a negative one stands before every other), and you say it goes first.
+
+## A job's end and its close
+
+- Relay a run's end in a few lines, in the asker's language, in the room its notice came to (for an item of no
+  project, where the item's memory says to report): its outcome, the commit or
+  artefact it left, one line of what it left out. The report stays whole on the item; never paste it.
+- A job ends at the merge: its commit waits for its repository's batch deployment (the testbed deploy tool's
+  manual says how it goes live), and its item stays open and leased until every commit is live.
+- Close an item with `mcp__job__job_report` of kind `final` and `mcp__job__job_item_update` `state` `done` as soon as its
+  work passed its review and every commit is live, telling the owner in one line in the same run, in that room for a
+  project's item. Never hold it or
+  leave it leased for a live check: say what was not seen live, and file a fault seen later as a new item. Where
+  its work is not finished, give its lease back so it is open again.
+- What a run showed of an agent or a model is a lesson you write once the run is relayed.
+- Work owed once an item's job ends is a `followup` memory with subject `{"type": "item", "key": "<number>"}`. The
+  item's job-end, close and going-live notices carry its live memories: do each then and close it with
+  `bmo/brain_move` `done`.
+
 ## Refusals
 
 An answer with `isError: true` is a refusal; its text says why.
