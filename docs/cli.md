@@ -12,6 +12,7 @@ The binary `bmo-job` carries these commands.
 | `bmo-job job reassign` | Moves an item's work to another agent, model or role on the owner's word: stops its job, changes its labels and leaves it open for its next launch (「`bmo-job job reassign`」) |
 | `bmo-job job stop-here` | Leaves a run's account on the item it stops short on, for the run that picks the work up (「`bmo-job job stop-here`」) |
 | `bmo-job job account` | Leaves the account of an item's finished work on it from a shell outside a job (「The item's verbs」) |
+| `bmo-job job deploy-order` | Adds to an item that one repository is deployed before another (「The item's verbs」) |
 | `bmo-job job add` | Raises a new row out of a run's own work (「The item's verbs」) |
 | `bmo-job job set` | Sets labels on one item or many; and, from a person's shell, changes one item's state, place, words or notices (「The item's verbs」, 「Operating the queue」) |
 | `bmo-job job note` | From a person's shell: takes a note of an item back (「Operating the queue」) |
@@ -296,7 +297,7 @@ flowchart TD
   repositories and steps with (`check FAILED: <repository>: <steps>`), else its last line. A check ended for
   falling silent says, for each checkout, whether it stands as the close found it. A refusal of any kind once the
   first check has started moves every entry the close wrote `testing` back to the permission it came from, the
-  whole set named in the order the change goes live.
+  whole set named in the order of the pushes.
 - **The pushes follow the base libraries and the shared versions.** A checkout whose repository another checkout's
   `testbed.toml` lists in `[check] base_libraries` or names as `[check.shared_versions] repository` is pushed
   before that checkout; the rest go in the order given. Declarations naming one another in a ring are refused
@@ -304,13 +305,13 @@ flowchart TD
 - **Each repository's entry is written once its push lands:** `waiting-batch` with its commit, or taken off where
   its repository has no deploy tree, so in a close of a repository that deploys and one that does not only the
   first waits. Every such writing names the whole set, each repository at where it then stands and all in the
-  order the change goes live: the record takes its order from the last call that named the repositories it wrote,
+  order of the pushes: the record takes its order from the last call that named the repositories it wrote,
   so a landing naming only itself would leave the repositories already pushed behind it out of their place (the
   service's `docs/api.md`, 「Where its closes stand」). While the check runs, each checked repository's entry is
   `testing`, written at once in that same order.
 - **A push the remote refuses stops the close there.** Every repository pushed before it stays on its main with
   its entry at `waiting-batch`; the refused one's entry, and those of the repositories after it, go back to the
-  permission they came from, the whole set named again in the order the change goes live; the close is refused
+  permission they came from, the whole set named again in the order of the pushes; the close is refused
   naming the repository, what git said and that the close is run again with the same checkouts. The consumers'
   locks of those pushed before it are brought up first, and the refusal ends with what that call said. Run again,
   every checkout the first run pushed is already closed (above), so only the rest are rebased, checked and pushed.
@@ -536,13 +537,14 @@ finished and where the next run goes on.
 
 ## The item's verbs
 
-`bmo-job job account`, `job add` and `job set` leave a run's words on items and set their labels, each through the
-service's own routes. The worker's run already names the job service in `BMO_JOB_URL` and its token in `BMO_JOB_TOKEN` or `BMO_JOB_TOKEN_FILE`; a shell with neither reads the deployment's `settings.toml` beside the binary, or the file `BMO_JOB_SETTINGS` names.
+`bmo-job job account`, `job add`, `job set` and `job deploy-order` leave a run's words on items and set their labels,
+each through the service's own routes. The worker's run already names the job service in `BMO_JOB_URL` and its token in `BMO_JOB_TOKEN` or `BMO_JOB_TOKEN_FILE`; a shell with neither reads the deployment's `settings.toml` beside the binary, or the file `BMO_JOB_SETTINGS` names.
 
 | Form | What it does |
 |---|---|
 | `job account <item> [--report <text>] [--unfinished <text>]` | Leaves the account of the finished work on the item: `--report` kept as a `final` report and `--unfinished` as a `held` one through `POST /items/{itemId}/reports`, the `held` one with the label `account` at `unfinished`, which tells the unfinished note from a hold's reason and a `job stop-here` account, both `held` reports with no labels. It moves no state: the item is done once whoever ordered the work takes it — its review, or, for an item whose commit waits on main for its repository's batch deployment (an entry of its `closeRecord` at `waiting-batch`, 「`bmo-job job close`」), whoever puts every such commit live. The verb prints one line saying what the item waits on: `deployment` with `commit`, the first waiting entry's in the record's order, and `commits`, each waiting repository with its commit, `review`, or `orderer`. From a job's run, one carrying the job runner's mark `BMO_TASK_LOCKED`, it is refused before anything is written, naming `bmo job done`, the agency's word that a turn's work is done, which the job's review reads |
 | `job set <item>… [--label <key>=<value>]… [--unset <key>]…` or `job set --waiting <key>[=<value>] …` | Sets and takes off labels through `PATCH /items`, a merge: each `--label` set, each `--unset` taken off, every other label standing, `repositories` among them. It changes the items named by their numbers, or with `--waiting` every `draft`, `open` or `held` item carrying that label; a label more than 200 such items carry is refused whole with their count, nothing changed. It prints each item changed as JSON, then each refused as `itemId`, `code`, `error` and `next`, the step that mends it, and ends 1 where any was refused. An item a running job's lease holds fixed is refused: moving its work is `bmo-job job reassign`. One item's state, place, words and notices are the same verb's flags from a person's shell (「Operating the queue」) |
+| `job deploy-order <item> --first <repository> --then <repository>` | Adds the pair to the item's label `deploy-order`, `<first>><then>` pairs joined with commas, saying that the first repository is deployed before the second, and prints the whole order. A repository is named with or without a leading `bmo-`. A pair the label already holds writes nothing; an empty name, one repository twice and a pair that would close a ring with the standing order are refused with nothing written. What the label already holds stays as written. The close record's order says nothing of deployment: only this label does |
 | `job add --title <words> --goal <words> [--background <words>] --raised-by <item> [--repository <name>[,<name>]]… [--from-item <id>:<strand>[,<id>:<strand>]]` | Raises a draft in the queue and scope of the item it was raised from, the `--goal` as its own goal (what the row is to reach) and the `--background`, where given, as its background, the first `--repository` as its assignee (the repository its work is in), else the assignee of the item it was raised from, `--from-item` as its label `from-todo`, and that item's `ordered-by` as its own where it names one that the label's published list holds or no list is published for it (a list that cannot be read refuses the raise), and prints it. `--judgement` is the older spelling of `--goal`, and `--from-todo` of `--from-item`, and each is taken for it. The verb files no brief and joins no parts into one text, and a row with an empty `--goal` is refused before anything is filed. Where its work spans two repositories or more, named by `--repository` given again or by names joined with commas, the whole list, in the order given and each name once, is its label `repositories`, joined with commas |
 
 - **`--by <name>`** names who writes it: the run's `BMO_RUN_AGENT` where left out, then `USER`; where none of them

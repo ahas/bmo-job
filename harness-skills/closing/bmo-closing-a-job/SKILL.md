@@ -27,8 +27,10 @@ repeats the testbed is taken out in the same change.
   permitted; a close asked earlier is refused. Finish the stage under way, report it, and ask nobody for leave.
 - On that turn: commit and push (commits and reasons in English), run the document reload for any document a
   chat session relies on, then close the way the repository's documents give the command, naming every
-  checkout the change spans. The close checks the change, pushes onto main and leaves the item waiting for
-  the batch deployment; it runs no suite. A commit made after the review permitted one goes back to review.
+  checkout the change spans. The order they are named in is no deploy order: where one must be live before
+  another, see before the close that the item's `deploy-order` label holds it, else record it with
+  `bmo job deploy-order <item> --first <repository> --then <repository>`. The close checks the change, pushes
+  onto main and leaves the item waiting for the batch deployment; it runs no suite. A commit made after the review permitted one goes back to review.
 - You never deploy; the report names the commit handed over. A batch deployment that fails sends the item
   back to be mended. Only a commit goes live, and the runner says in the report if anything was left
   uncommitted.

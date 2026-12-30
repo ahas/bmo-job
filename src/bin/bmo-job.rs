@@ -6,7 +6,9 @@ use std::process::ExitCode;
 
 use bmo_job::ask_cli::{Talking, job_ask, job_ask_show};
 use bmo_job::close_cli::job_close;
-use bmo_job::item_cli::{self, AddArgs, StopHereArgs, job_account, job_add, job_reassign, job_set};
+use bmo_job::item_cli::{
+  self, AddArgs, StopHereArgs, job_account, job_add, job_deploy_order, job_reassign, job_set,
+};
 use bmo_job::job_close::JobCloseArgs;
 use bmo_job::settle_settings::Accounts;
 use bmo_job::shell::{data_root, numbered, writer};
@@ -187,6 +189,18 @@ enum JobVerb {
     #[command(flatten)]
     change: Box<bmo_job::operate_cli::ItemFlags>,
   },
+  /// Adds to the item's deploy order that one repository is deployed before another, and prints the whole order.
+  DeployOrder {
+    /// The item, by its number, with or without a leading `#`.
+    #[arg(value_name = "item")]
+    item: String,
+    /// The repository deployed first.
+    #[arg(long, value_name = "repository")]
+    first: String,
+    /// The repository deployed after it.
+    #[arg(long, value_name = "repository")]
+    then: String,
+  },
   /// One note of an item.
   Note {
     #[command(subcommand)]
@@ -331,6 +345,7 @@ async fn main() -> ExitCode {
         unset,
         change,
       } => job_set(items, waiting, labels, unset, *change).await,
+      JobVerb::DeployOrder { item, first, then } => ended(job_deploy_order(item, first, then).await),
       JobVerb::Note { verb } => bmo_job::operate_cli::note(verb).await,
       JobVerb::StopHere { item, report, by } => ended(
         async {

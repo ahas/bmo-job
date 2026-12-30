@@ -388,7 +388,7 @@ pub fn routes() -> Vec<Route> {
       "/items/{itemId}/closes",
       "listItemsClosesByItemId",
       "items",
-      "Where an item's closes stand: one entry per repository, in the order its change goes live.",
+      "Where an item's closes stand: one entry per repository, in the order its change was merged.",
     )
     .with(None, None, vec![json::<Vec<Close>>(200, "The item's record.")], &[NotFound]),
     route(

@@ -176,7 +176,7 @@
       },
       "ClosesMove": {
         "additionalProperties": false,
-        "description": "The moves of an item's closes, one entry per repository, in the order the change goes live.",
+        "description": "The moves of an item's closes, one entry per repository, in the order of the merge.",
         "properties": {
           "closes": {
             "items": {
@@ -932,7 +932,7 @@
             "type": "integer"
           },
           "closeRecord": {
-            "description": "Where its closes stand, one entry per repository its work was closed in, in the order the change goes\nlive; empty while nothing of it is merged, permitted, or waiting to go live. Moved by the closes route\nalone, never by a change of the item (docs/api.md, \"Where its closes stand\").",
+            "description": "Where its closes stand, one entry per repository its work was closed in, in the order the change was\nmerged; empty while nothing of it is merged, permitted, or waiting to go live. Moved by the closes route\nalone, never by a change of the item (docs/api.md, \"Where its closes stand\").",
             "items": {
               "$ref": "#/components/schemas/Close"
             },
@@ -4393,7 +4393,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "summary": "Where an item's closes stand: one entry per repository, in the order its change goes live.",
+        "summary": "Where an item's closes stand: one entry per repository, in the order its change was merged.",
         "tags": [
           "items"
         ],

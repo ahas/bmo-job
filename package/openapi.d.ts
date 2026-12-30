@@ -155,7 +155,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Where an item's closes stand: one entry per repository, in the order its change goes live. */
+        /** Where an item's closes stand: one entry per repository, in the order its change was merged. */
         get: operations["listItemsClosesByItemId"];
         put?: never;
         /** Move each repository's close as the body says; one move refused refuses the call whole. */
@@ -632,7 +632,7 @@ export interface components {
          *     fact, and an entry reaches a phase only from the one before it.
          */
         ClosePhase: "open" | "testing" | "waiting-batch";
-        /** @description The moves of an item's closes, one entry per repository, in the order the change goes live. */
+        /** @description The moves of an item's closes, one entry per repository, in the order of the merge. */
         ClosesMove: {
             closes: components["schemas"]["CloseMove"][];
         };
@@ -944,8 +944,8 @@ export interface components {
              */
             changedAt: number;
             /**
-             * @description Where its closes stand, one entry per repository its work was closed in, in the order the change goes
-             *     live; empty while nothing of it is merged, permitted, or waiting to go live. Moved by the closes route
+             * @description Where its closes stand, one entry per repository its work was closed in, in the order the change was
+             *     merged; empty while nothing of it is merged, permitted, or waiting to go live. Moved by the closes route
              *     alone, never by a change of the item (docs/api.md, "Where its closes stand").
              */
             closeRecord?: components["schemas"]["Close"][];

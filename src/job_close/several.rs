@@ -154,7 +154,7 @@ pub fn close_checkouts(
   let mut landed: Vec<Landed> = Vec::new();
   let mut refused = None;
 
-  // Where each repository of the change stands, kept whole in the order the change goes live. Every standing the
+  // Where each repository of the change stands, kept whole in the order of the pushes. Every standing the
   // close writes names them all: the record takes its order from the last call that named the repositories it
   // wrote, so a landing that named its repository alone would leave the ones already pushed behind it out of
   // their place (docs/api.md, 「Where its closes stand」).
@@ -220,7 +220,7 @@ pub fn close_checkouts(
   Ok(lines)
 }
 
-// Every repository of `owes` standing as `standing`, in `order`: the order the change goes live, which is the
+// Every repository of `owes` standing as `standing`, in `order`: the order of the pushes, which is the
 // order the item's record is left in (docs/api.md, 「Where its closes stand」).
 fn standing_all(owes: &[(String, Prepared)], order: &[usize], standing: &Standing) -> Vec<Stands> {
   order.iter().map(|&at| (owes[at].0.clone(), standing.clone())).collect()

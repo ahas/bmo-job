@@ -2,7 +2,7 @@
 //! pushed onto the remote's main, and the item left waiting for its repository's batch deployment. The close runs
 //! no suite and waits for no deployment. Where the close stands is written on the item it was told, as its record
 //! of closes: one entry per repository the work was closed in, each naming the commit its close left there, the
-//! entries standing in the order the change goes live.
+//! entries standing in the order the change is merged.
 
 mod account;
 mod checks;

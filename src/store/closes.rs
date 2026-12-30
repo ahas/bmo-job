@@ -148,10 +148,10 @@ fn placed(record: &[Close], entry: Close) -> Vec<Close> {
   moved
 }
 
-/// The record's order is the order the change goes live, as the last call that named these repositories wrote
+/// The record's order is the order of the merge, as the last call that named these repositories wrote
 /// them: the entries `moves` names stand in its order, each repository once however it is spelled, and every
 /// entry the call left alone keeps its place after them. This is how a close of several checkouts leaves its base
-/// library's entry ahead of what builds against it, which is the order their deployments go in (docs/api.md,
+/// library's entry ahead of what builds against it. It says nothing of the order of their deployments (docs/api.md,
 /// 「Where its closes stand」).
 fn ordered(record: Vec<Close>, moves: &[CloseMove]) -> Vec<Close> {
   let mut out: Vec<Close> = Vec::with_capacity(record.len());
@@ -251,7 +251,7 @@ pub(crate) async fn moved(
 }
 
 impl Store {
-  /// Where `item`'s closes stand, in the order its change goes live.
+  /// Where `item`'s closes stand, in the order its change was merged.
   pub async fn closes(&self, item: i64) -> Result<Vec<Close>, Refusal> {
     let mut tx = self.begin().await?;
     let stood = item_at(&mut tx, item).await?;

@@ -195,7 +195,7 @@ pub struct CloseMove {
   pub commit: Option<String>,
 }
 
-/// The moves of an item's closes, one entry per repository, in the order the change goes live.
+/// The moves of an item's closes, one entry per repository, in the order of the merge.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ClosesMove {
@@ -251,8 +251,8 @@ pub struct Item {
   /// How many times its work was sent back: the `rejection` entries of its review, read and never written.
   #[serde(default)]
   pub rejections: i64,
-  /// Where its closes stand, one entry per repository its work was closed in, in the order the change goes
-  /// live; empty while nothing of it is merged, permitted, or waiting to go live. Moved by the closes route
+  /// Where its closes stand, one entry per repository its work was closed in, in the order the change was
+  /// merged; empty while nothing of it is merged, permitted, or waiting to go live. Moved by the closes route
   /// alone, never by a change of the item (docs/api.md, "Where its closes stand").
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   pub close_record: Vec<Close>,

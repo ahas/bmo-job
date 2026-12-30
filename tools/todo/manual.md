@@ -139,8 +139,9 @@ value is set to it, a key given `null` is taken off, and every label it does not
 - `waiting`: every waiting item (`draft`, `open` or `held`) carrying this label, `key` or `key=value`. Where more
   than 200 carry it, the call is refused with their count and nothing changes.
 
-`labels`: the keys to change, e.g. `agent`, `model`, `role`, or `repositories`, every repository a change
-reaches joined with commas.
+`labels`: the keys to change, e.g. `agent`, `model`, `role`, `repositories`, every repository a change
+reaches joined with commas, or `deploy-order`, the repositories deployed before others as `<first>><then>` pairs
+joined with commas, set whole: a pair left out is taken off.
 
 ```
 bmo use bmo/todo_set --json '{"item": "<id>", "labels": {"repositories": "bmo-job,bmo-agency"}}'

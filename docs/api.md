@@ -142,7 +142,7 @@ asked for it and who is to take it, the caller's scope and labels, its approvals
 | `roomId` | The room its scope is bound to, or null (Scopes); read with the item and never written with it |
 | `approvals` | Each approval given, `kind`, `callerName`, `account` where it was a person's, and `at`, oldest first (below) |
 | `rejections` | How many times its work was sent back: the `rejection` entries of its review (Reviews), read and never written |
-| `closeRecord` | Where its closes stand, one entry per repository its work was closed in, in the order the change goes live (below); `[]` while nothing of it is merged or permitted |
+| `closeRecord` | Where its closes stand, one entry per repository its work was closed in, in the order the change was merged (below); `[]` while nothing of it is merged or permitted |
 | `mergedInto` | The item a merged item was folded into, or null |
 | `raisedBy` | The item it was raised from, or null (below) |
 | `account` | The account whose person the work is for, fixed when it is raised, or null for the platform's own work (Access) |
@@ -333,7 +333,7 @@ item was raised.
 ### Where its closes stand
 
 An item's `closeRecord` is what of its work stands merged and what stands permitted to merge. It is one entry
-per repository, in the order the change goes live — a base library before what builds against it — and each
+per repository, in the order the change was merged, and each
 entry is `repository`, `phase` and `commit`. `repository` is null for an item closed in one repository
 that names none; every close of several names each of its own. A repository is named with or without a leading
 `bmo-`, and the two names are one repository: a move under either finds its one entry and leaves it standing
@@ -371,9 +371,10 @@ waiting to go live.
   new, or the watch that reads what stands live. `409 close-ordered` is the code for a move out of order,
   `403 close-supervisor` for a move only a supervising caller may make, and `400 bad-request` for a phase that
   names no commit.
-- **The order of the record is the order its change goes live.** The entries one call names stand in that call's
-  order, and every entry the call left alone keeps its place after them, so a close of several checkouts leaves its
-  base library's entry ahead of what builds against it and whoever deploys them reads the order off the record.
+- **The order of the record is the order of the merge, not of the deployment.** The entries one call names stand in
+  that call's order, and every entry the call left alone keeps its place after them, so a close of several checkouts
+  leaves its base library's entry ahead of what builds against it. What is deployed first is the item's label
+  `deploy-order` (docs/cli.md, 「The item's verbs」), which the service does not read.
 - **Nothing else writes the record.** It is not a label, so a lease freezes none of it and an item's change
   never carries it: `PATCH /items/{itemId}` neither takes nor clears it, and a change of `labels` says nothing
   of a close.
@@ -381,7 +382,7 @@ waiting to go live.
 | Method and path | Does |
 |---|---|
 | `GET /items/{itemId}/closes` | The item's record as it stands, in its order |
-| `POST /items/{itemId}/closes` | Moves each repository's close as the body says: `closes`, one entry per repository, each `repository`, `phase` (`open`, `testing`, `waiting-batch`, or null to take the entry back) and `commit`, in the order the change goes live. Each move is judged against where that repository stands and against who the caller is, and one move refused refuses the call whole with nothing written. Answers 200 and the record as it now stands |
+| `POST /items/{itemId}/closes` | Moves each repository's close as the body says: `closes`, one entry per repository, each `repository`, `phase` (`open`, `testing`, `waiting-batch`, or null to take the entry back) and `commit`, in the order of the merge. Each move is judged against where that repository stands and against who the caller is, and one move refused refuses the call whole with nothing written. Answers 200 and the record as it now stands |
 
 ### While leased
 

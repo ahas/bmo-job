@@ -267,7 +267,7 @@ impl JobClient {
     self.answer(self.get(&["items", &item_id.to_string(), "closes"])).await
   }
 
-  /// Moves an item's closes, each repository's in the order the change goes live, and answers the record as it
+  /// Moves an item's closes, each repository's in the order of the merge, and answers the record as it
   /// now stands (docs/api.md, "Where its closes stand").
   pub async fn move_closes(&self, item_id: i64, moves: &ClosesMove) -> Result<Vec<Close>, ClientFailure> {
     self.answer(self.post(&["items", &item_id.to_string(), "closes"]).json(moves)).await

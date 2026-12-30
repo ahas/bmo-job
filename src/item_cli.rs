@@ -12,10 +12,10 @@ use serde_json::{Value, json};
 use tool_call::Service;
 use tool_call::labels::{self, Named};
 
-use crate::Settings;
 use crate::job_close::{waiting_commit, waiting_commits};
 use crate::outside::outside_refusal;
 use crate::shell::{numbered, run_variable};
+use crate::{Settings, same_repository};
 
 /// What a closing hands the service: the item, its report and what it could not reach, and the actor the
 /// reports are kept under.
@@ -390,6 +390,68 @@ pub async fn add(client: &JobClient, args: &AddArgs) -> Result<String, String> {
   Ok(serde_json::to_string(&raised).unwrap_or_default())
 }
 
+/// The label naming the order an item's repositories are deployed in, `<first>><then>` pairs joined with commas
+/// (docs/cli.md, 「The item's verbs」). The service does not read it; whoever deploys does.
+pub const DEPLOY_ORDER_LABEL: &str = "deploy-order";
+
+/// One more pair on the item's deploy order, and the whole order as it then stands. A pair the label already
+/// holds writes nothing; one that would close a ring with it is refused. What the label holds stays as written.
+pub async fn deploy_order(service: &Service, item: i64, first: &str, then: &str) -> Result<String, String> {
+  let (first, then) = (first.trim(), then.trim());
+
+  if [first, then].iter().any(|name| name.is_empty() || name.contains([',', '>'])) {
+    return Err("--first and --then each name one repository".to_owned());
+  }
+
+  if same_repository(first, then) {
+    return Err(format!("{first} and {then} are one repository, which has no order with itself"));
+  }
+
+  let read = tool_call::get(service, &format!("/items/{item}"), &[]).await?;
+  let held = read["labels"][DEPLOY_ORDER_LABEL].as_str().unwrap_or_default().trim();
+  let pairs: Vec<(&str, &str)> = held.split(',').filter_map(|part| part.split_once('>')).collect();
+
+  if pairs.iter().any(|(a, b)| same_repository(a, first) && same_repository(b, then)) {
+    return Ok(held.to_owned());
+  }
+
+  if goes_before(&pairs, then, first) {
+    return Err(format!(
+      "item {item} already orders {then} before {first} ({held}), so {first} before {then} would close a ring; \
+       nothing was changed. Where the standing order is wrong, its orderer changes the label {DEPLOY_ORDER_LABEL}"
+    ));
+  }
+
+  let added = format!("{first}>{then}");
+  let order = if held.is_empty() { added } else { format!("{held},{added}") };
+  let merge = serde_json::Map::from_iter([(DEPLOY_ORDER_LABEL.to_owned(), json!(order))]);
+  let answered = labels::relabel(service, &[item], &merge).await?;
+
+  if let Some(refused) = answered["refused"].as_array().and_then(|refused| refused.first()) {
+    return Err(labels::refused_line(refused));
+  }
+
+  Ok(order)
+}
+
+// Whether the pairs lead from `first` to `then`, directly or through others.
+fn goes_before(pairs: &[(&str, &str)], first: &str, then: &str) -> bool {
+  let mut reached = vec![first];
+  let mut at = 0;
+
+  while let Some(&repository) = reached.get(at) {
+    for &(before, after) in pairs {
+      if same_repository(before, repository) && !reached.iter().any(|seen| same_repository(seen, after)) {
+        reached.push(after);
+      }
+    }
+
+    at += 1;
+  }
+
+  reached.iter().any(|repository| same_repository(repository, then))
+}
+
 /// Labels set and taken off on the items a shell names (docs/cli.md, 「The item's verbs」): by their numbers, or every
 /// waiting item carrying a label.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -574,6 +636,16 @@ pub async fn job_set(
       ExitCode::FAILURE
     }
   }
+}
+
+// `job deploy-order`: the pair added to the item's order, and the whole order printed.
+pub async fn job_deploy_order(item: String, first: String, then: String) -> Result<(), String> {
+  let number = numbered(&item).ok_or_else(|| format!("deploy-order {item:?} is not an item number"))?;
+  let order = deploy_order(&service()?, number, &first, &then).await?;
+
+  println!("{DEPLOY_ORDER_LABEL}: {order}");
+
+  Ok(())
 }
 
 // `job reassign`: the move made for the run's agent, a line a step, or the refusal saying why, who may act and the

@@ -739,3 +739,26 @@ async fn a_closing_names_an_open_review_and_leaves_the_item_to_its_orderer() {
   assert!(lines.last().is_some_and(|line| line.contains("\"waitsOn\":\"orderer\"")), "{lines:?}");
   assert_eq!(client.item(item).await.unwrap().state, ItemState::Leased, "its orderer closes it");
 }
+
+#[tokio::test]
+async fn an_order_added_to_a_leased_item_keeps_the_others_and_refuses_a_ring() {
+  let service = Service::start_unattended(&["lane=todo"]).await;
+  let item = leased(&service, "an ordered change").await;
+  let number = item.to_string();
+  let add = async |first: &str, then: &str| {
+    run(&service, true, &["job", "deploy-order", &number, "--first", first, "--then", then]).await
+  };
+  let order = async || service.client().item(item).await.unwrap().labels["deploy-order"].clone();
+
+  assert!(add("bmo-voice", "bmo-face").await.status.success());
+  assert!(add("bmo-face", "bmo-agency").await.status.success());
+  assert_eq!(order().await, "bmo-voice>bmo-face,bmo-face>bmo-agency");
+
+  assert!(add("voice", "face").await.status.success(), "a pair already held is no ring");
+
+  for (first, then) in [("face", "voice"), ("bmo-agency", "bmo-voice"), ("bmo-voice", "voice")] {
+    assert!(!add(first, then).await.status.success(), "{first} before {then}");
+  }
+
+  assert_eq!(order().await, "bmo-voice>bmo-face,bmo-face>bmo-agency");
+}
