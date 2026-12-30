@@ -26,6 +26,7 @@ before 1.0.0 brings it up first. One of a later version than the current is refu
 | 22 | Every item standing with no account waits in `owners_unwritten`, so the platform's owner relation is written for it |
 | 23 | The `scope_rooms` table, the room each scope is bound to, empty as it is made |
 | 24 | The `goals` table, empty as it is made |
+| 25 | The index of items by the item they were merged into (`items_by_merged_into`) |
 
 ## The rules of every table
 

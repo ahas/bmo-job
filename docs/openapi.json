@@ -278,6 +278,54 @@
         ],
         "type": "object"
       },
+      "EndedItems": {
+        "description": "The ended items: those done, those dropped, and the merged ones still carried.",
+        "properties": {
+          "carried": {
+            "description": "The merged items whose carrier has not ended, all of them, in queue order.",
+            "items": {
+              "$ref": "#/components/schemas/Item"
+            },
+            "type": "array"
+          },
+          "done": {
+            "$ref": "#/components/schemas/EndedList",
+            "description": "The items done, and the merged ones whose carrier is done, is dropped or cannot be followed."
+          },
+          "dropped": {
+            "$ref": "#/components/schemas/EndedList"
+          }
+        },
+        "required": [
+          "done",
+          "dropped",
+          "carried"
+        ],
+        "type": "object"
+      },
+      "EndedList": {
+        "description": "One list of ended items: the items paged, highest key first, and how many the list holds under each group.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Item"
+            },
+            "type": "array"
+          },
+          "under": {
+            "additionalProperties": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "items",
+          "under"
+        ],
+        "type": "object"
+      },
       "Error": {
         "description": "A refusal or failure: a code for a machine, one English sentence for a person, and where there is one to say,\nwho may do what was refused and the step the caller takes instead.",
         "properties": {
@@ -3347,6 +3395,113 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/ended-items": {
+      "get": {
+        "operationId": "listEndedItems",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Acting"
+          },
+          {
+            "description": "The label key the items are grouped by.",
+            "in": "query",
+            "name": "by",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The groups there are, comma-separated; a value of `by` that is none of them counts under \"\". Left out, the\nitems are one group, \"\", which is open.",
+            "in": "query",
+            "name": "groups",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Item keys, comma-separated: each of them that is done is answered, folded or past the limit.",
+            "in": "query",
+            "name": "keep",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "A label's key, or its key and value as `key=value`.",
+            "in": "query",
+            "name": "label",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "How many items at most each unfolded group answers, 50 where left out and at most 500.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "The groups unfolded, comma-separated, an empty part naming the group \"\"; left out, every group is folded.",
+            "in": "query",
+            "name": "open",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "queueName",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "False leaves out the items whose scope is written `<service>:<id>`.",
+            "in": "query",
+            "name": "serviceScoped",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EndedItems"
+                }
+              }
+            },
+            "description": "The ended items."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "The items done, dropped and merged, by queue and label: done and dropped ones paged under each group with how many each group holds, and the merged ones still carried.",
+        "tags": [
+          "items"
+        ],
+        "x-codes": [
+          "unauthorized",
+          "forbidden",
+          "access-unchecked",
+          "bad-request"
+        ]
+      }
+    },
     "/events": {
       "get": {
         "operationId": "listEvents",
@@ -3925,6 +4080,15 @@
             }
           },
           {
+            "description": "The keys of items, comma-separated: the items merged into any one of them are listed.",
+            "in": "query",
+            "name": "mergedInto",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "description": "Words found in the title, the brief or the goal, in any case.",
             "in": "query",
             "name": "q",
@@ -3984,7 +4148,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "summary": "Items by state, queue, assignee, scope, label, ids, the item they were raised from or words, in queue order.",
+        "summary": "Items by state, queue, assignee, scope, label, ids, the item they were raised from, the item they were merged into or words, in queue order.",
         "tags": [
           "items"
         ],
@@ -6471,6 +6635,13 @@
             "format": "int64",
             "type": [
               "integer",
+              "null"
+            ]
+          },
+          "mergedInto": {
+            "description": "The keys of items, comma-separated: the items merged into any one of them are listed.",
+            "type": [
+              "string",
               "null"
             ]
           },

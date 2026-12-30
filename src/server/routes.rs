@@ -1,5 +1,6 @@
 //! The routes: each reads its request into the contract's types and answers what the store answers.
 
+use std::collections::HashSet;
 use std::future::Future;
 use std::time::Duration;
 
@@ -10,11 +11,11 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, patch, post, put};
 use bmo_job_client::{
-  ClosesMove, Goal, GoalChange, GoalMoves, GoalQuery, GoalRead, GoalWhole, Health, ItemChange,
-  ItemsRelabel, ItemsRelabeled, LabelValuesBody, LabelValuesQuery, LeaseAsk, LeaseQuery, LeaseRenewal,
-  LeaseWait, NewEvent, NewGoal, NewHold, NewItem, NewNote, NewQuestion, NewReply, NewReport, NewReview,
-  NewSubscription, Page, PageQuery, QuestionChange, QuestionQuery, QueueChange, QueueQuery, ReviewQuery,
-  ScopeDeletion, ScopeRoom, SubscriptionChange, SubscriptionQuery, UnsortedQuery, WaitQuery,
+  ClosesMove, EndedItemsQuery, Goal, GoalChange, GoalMoves, GoalQuery, GoalRead, GoalWhole, Health,
+  ItemChange, ItemsRelabel, ItemsRelabeled, LabelValuesBody, LabelValuesQuery, LeaseAsk, LeaseQuery,
+  LeaseRenewal, LeaseWait, NewEvent, NewGoal, NewHold, NewItem, NewNote, NewQuestion, NewReply, NewReport,
+  NewReview, NewSubscription, Page, PageQuery, QuestionChange, QuestionQuery, QueueChange, QueueQuery,
+  ReviewQuery, ScopeDeletion, ScopeRoom, SubscriptionChange, SubscriptionQuery, UnsortedQuery, WaitQuery,
 };
 use serde::Serialize;
 use tokio::time::Instant;
@@ -26,7 +27,7 @@ use super::stream;
 use crate::access::Caller;
 use crate::refusal::Refusal;
 use crate::relations::{
-  EDITOR, SERVICE_OBJECT, Tuple, VIEWER, forbidden, goal_object, item_object, queue_object,
+  EDITOR, ITEMS_OBJECT, SERVICE_OBJECT, Tuple, VIEWER, forbidden, goal_object, item_object, queue_object,
 };
 use crate::store::{Store, refused, wait_span};
 use bmo_job_client::Code;
@@ -53,6 +54,7 @@ pub(super) fn routes() -> Router<App> {
     .route("/events", get(stream::events).post(publish))
     .route("/events/{eventId}", patch(keep_event).put(keep_event).delete(keep_event))
     .route("/items", get(items).post(create_item).patch(relabel_items))
+    .route("/ended-items", get(ended_items))
     .route("/items/{itemId}", get(item).patch(change_item).delete(keep_item))
     .route("/goals", get(goals).post(create_goal))
     .route("/goals/{goalId}", get(goal).patch(change_goal).put(put_goal).delete(delete_goal))
@@ -191,6 +193,31 @@ async fn items(
       port::open_items(State(app)).await
     }
   }
+}
+
+// How many items one question to the account service asks about.
+const CHECKED_AT_ONCE: usize = 500;
+
+// A person who views every item is answered as the query picks; any other is answered, and counted, what they view.
+async fn ended_items(
+  State(app): State<App>,
+  Extension(caller): Extension<Caller>,
+  InQuery(query): InQuery<EndedItemsQuery>,
+) -> Answer {
+  let mut ended = app.store.ended(&query).await?;
+  if let Some(account) = caller.acting {
+    let every = Tuple::person(account, VIEWER, ITEMS_OBJECT.to_owned());
+    if app.relations.checks(&[every]).await? != [true] {
+      let mut viewed = HashSet::new();
+      for ids in ended.ids().chunks(CHECKED_AT_ONCE) {
+        let asked: Vec<Option<i64>> = ids.iter().copied().map(Some).collect();
+        let views = held(&app, account, VIEWER, &asked).await?;
+        viewed.extend(ids.iter().zip(views).filter_map(|(id, views)| views.then_some(*id)));
+      }
+      ended.retain(&viewed);
+    }
+  }
+  ok(app.store.ended_items(&ended).await?)
 }
 
 async fn create_item(

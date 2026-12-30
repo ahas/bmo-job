@@ -4,6 +4,23 @@
  */
 
 export interface paths {
+    "/ended-items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The items done, dropped and merged, by queue and label: done and dropped ones paged under each group with how many each group holds, and the merged ones still carried. */
+        get: operations["listEndedItems"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/events": {
         parameters: {
             query?: never;
@@ -101,7 +118,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Items by state, queue, assignee, scope, label, ids, the item they were raised from or words, in queue order. */
+        /** Items by state, queue, assignee, scope, label, ids, the item they were raised from, the item they were merged into or words, in queue order. */
         get: operations["listItems"];
         put?: never;
         /** Raise an item: its goal required, its background and conversation where there is more to say, a draft, or open where it carries an unattended label. A raise naming a brief is refused: nothing writes one. */
@@ -662,6 +679,21 @@ export interface components {
             at?: number | null;
             /** Format: int64 */
             messageId: number;
+        };
+        /** @description The ended items: those done, those dropped, and the merged ones still carried. */
+        EndedItems: {
+            /** @description The merged items whose carrier has not ended, all of them, in queue order. */
+            carried: components["schemas"]["Item"][];
+            /** @description The items done, and the merged ones whose carrier is done, is dropped or cannot be followed. */
+            done: components["schemas"]["EndedList"];
+            dropped: components["schemas"]["EndedList"];
+        };
+        /** @description One list of ended items: the items paged, highest key first, and how many the list holds under each group. */
+        EndedList: {
+            items: components["schemas"]["Item"][];
+            under: {
+                [key: string]: number;
+            };
         };
         /**
          * @description A refusal or failure: a code for a machine, one English sentence for a person, and where there is one to say,
@@ -1912,6 +1944,49 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    listEndedItems: {
+        parameters: {
+            query?: {
+                /** @description The label key the items are grouped by. */
+                by?: string;
+                /**
+                 * @description The groups there are, comma-separated; a value of `by` that is none of them counts under "". Left out, the
+                 *     items are one group, "", which is open.
+                 */
+                groups?: string;
+                /** @description Item keys, comma-separated: each of them that is done is answered, folded or past the limit. */
+                keep?: string;
+                /** @description A label's key, or its key and value as `key=value`. */
+                label?: string;
+                /** @description How many items at most each unfolded group answers, 50 where left out and at most 500. */
+                limit?: number;
+                /** @description The groups unfolded, comma-separated, an empty part naming the group ""; left out, every group is folded. */
+                open?: string;
+                queueName?: string;
+                /** @description False leaves out the items whose scope is written `<service>:<id>`. */
+                serviceScoped?: boolean;
+            };
+            header?: {
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the caller's own: a token of the settings passes as it is, and a unit's key reaches what the unit holds. Named, it reaches only what the account service relates that person to, for a unit's key one the unit acts for, and is refused forbidden otherwise. */
+                "Acting-Account"?: components["parameters"]["Acting"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The ended items. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EndedItems"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     listEvents: {
         parameters: {
             query?: {
@@ -2215,6 +2290,8 @@ export interface operations {
                 label?: string;
                 /** @description How many items at most, 50 where left out and at most 500. */
                 limit?: number;
+                /** @description The keys of items, comma-separated: the items merged into any one of them are listed. */
+                mergedInto?: string;
                 /** @description Words found in the title, the brief or the goal, in any case. */
                 q?: string;
                 queueName?: string;

@@ -41,7 +41,7 @@ Never make the same call unchanged.
 ## Reading the queue
 
 - `job_items`: items in queue order, filtered by `state` (one, or several comma-separated), `queueName`,
-  `assigneeName`, `scope`, `label` (`key` or `key=value`), `ids`, `raisedBy` or words (`q`); `limit` default 50.
+  `assigneeName`, `scope`, `label` (`key` or `key=value`), `ids`, `raisedBy`, `mergedInto` or words (`q`); `limit` default 50.
   Example: `job_items` with `{"state": "draft,open", "label": "series=release"}`.
 - The order is `priority` from lowest (a negative one is allowed), then `position` from lowest, then `id`. An item filed with no priority
   takes 0.

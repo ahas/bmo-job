@@ -15,7 +15,10 @@ use crate::goals::{
   Goal, GoalChange, GoalMoves, GoalQuery, GoalRead, GoalWhole, NewGoal, UnsortedItem, UnsortedQuery,
 };
 use crate::health::Health;
-use crate::items::{Close, ClosesMove, Item, ItemChange, ItemQuery, ItemsRelabel, ItemsRelabeled, NewItem};
+use crate::items::{
+  Close, ClosesMove, EndedItems, EndedItemsQuery, Item, ItemChange, ItemQuery, ItemsRelabel,
+  ItemsRelabeled, NewItem,
+};
 use crate::label_values::{LabelValues, LabelValuesBody, LabelValuesQuery};
 use crate::leases::{Lease, LeaseAsk, LeaseQuery, LeaseRenewal, LeaseWait};
 use crate::notes::{NewNote, Note, WaitQuery};
@@ -232,6 +235,11 @@ impl JobClient {
   /// Items in queue order.
   pub async fn items(&self, query: &ItemQuery) -> Result<Page<Item>, ClientFailure> {
     self.answer(self.get(&["items"]).query(query)).await
+  }
+
+  /// The ended items, grouped and paged.
+  pub async fn ended_items(&self, query: &EndedItemsQuery) -> Result<EndedItems, ClientFailure> {
+    self.answer(self.get(&["ended-items"]).query(query)).await
   }
 
   /// Raises an item.

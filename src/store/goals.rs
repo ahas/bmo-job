@@ -20,6 +20,14 @@ pub(super) const GOAL_LABEL: &str = "goal";
 const GOAL_COLUMNS: &str =
   "id, scope, account, title, why, due_at, state, position, repositories, set_by, set_at, changed_at";
 
+/// Whether a scope is written `<service>:<id>`.
+pub(super) fn service_scoped(scope: &str) -> bool {
+  scope.split_once(':').is_some_and(|(service, _)| {
+    service.starts_with(|c: char| c.is_ascii_lowercase())
+      && service.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+  })
+}
+
 /// The list a goal or an item stands in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum GoalList {
@@ -31,13 +39,7 @@ impl GoalList {
   /// The list an item belongs to: its scope's where the scope is written `<service>:<id>`, else its account's,
   /// and none for an item with neither.
   pub(super) fn of_item(scope: Option<&str>, account: Option<i64>) -> Option<Self> {
-    let serviced = |scope: &&str| {
-      scope.split_once(':').is_some_and(|(service, _)| {
-        service.starts_with(|c: char| c.is_ascii_lowercase())
-          && service.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
-      })
-    };
-    match scope.filter(serviced) {
+    match scope.filter(|scope| service_scoped(scope)) {
       Some(scope) => Some(Self::Scope(scope.to_owned())),
       None => account.map(Self::Account),
     }

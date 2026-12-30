@@ -2,13 +2,14 @@
 //! listed in queue order (docs/api.md, "Items").
 
 use crate::support;
-use crate::support::{moved, raised};
+use crate::support::{build_item, moved, raised};
 
 use std::collections::BTreeMap;
 
 use bmo_job_client::{
-  ApprovalGiven, ApprovalKind, EventQuery, ItemChange, ItemEvent, ItemHold, ItemQuery, ItemState, LeaseAsk,
-  LeaseWait, NewItem, NewReport, NoticesOff, NoticesOffGiven, PageQuery, ReportKind,
+  ApprovalGiven, ApprovalKind, EndedItems, EndedItemsQuery, EventQuery, Item, ItemChange, ItemEvent,
+  ItemHold, ItemQuery, ItemState, JobClient, LeaseAsk, LeaseWait, NewItem, NewReport, NoticesOff,
+  NoticesOffGiven, PageQuery, ReportKind,
 };
 
 use support::{APPROVER, CALLER, CALLER_TOKEN, START, Service};
@@ -860,4 +861,231 @@ async fn notices_are_switched_off_with_a_reason_and_on_again_with_null() {
     ..ItemChange::default()
   };
   assert_eq!(caller.change_item(item.id, &on).await.expect("on").notices_off, None);
+}
+
+fn under_goal(title: &str, goal: &str) -> NewItem {
+  let mut new = build_item(title);
+  if !goal.is_empty() {
+    new.labels = BTreeMap::from([("goal".to_owned(), goal.to_owned())]);
+  }
+  new
+}
+
+async fn dropped(client: &JobClient, new: &NewItem) -> Item {
+  let item = client.create_item(new).await.expect("raised");
+  client.change_item(item.id, &moved(ItemState::Dropped)).await.expect("dropped")
+}
+
+// Takes `item` to done; no other item of its queue may stand open, since the lease takes the first.
+async fn finished(service: &Service, item: &Item) -> Item {
+  let client = service.client();
+  let approval = ItemChange {
+    approval: Some(ApprovalGiven::default()),
+    ..ItemChange::default()
+  };
+  service.approver().change_item(item.id, &approval).await.expect("approved");
+  let ask = LeaseAsk {
+    queue_name: item.queue_name.clone(),
+    holder_name: "taker".to_owned(),
+    ttl_ms: 60_000,
+    ..LeaseAsk::default()
+  };
+  let lease = client.take_lease(&ask, &LeaseWait::default()).await.expect("taken").expect("a lease");
+  assert_eq!(lease.item_id, item.id);
+  let report = NewReport {
+    kind: ReportKind::Final,
+    body: "The work is done.".to_owned(),
+    actor_name: "taker".to_owned(),
+    labels: Default::default(),
+  };
+  client.add_report(item.id, &report).await.expect("reported");
+  client.change_item(item.id, &moved(ItemState::Done)).await.expect("done")
+}
+
+async fn merged(client: &JobClient, item: &Item, into: &Item) {
+  let change = ItemChange {
+    merged_into: Some(into.id),
+    ..moved(ItemState::Merged)
+  };
+  client.change_item(item.id, &change).await.expect("merged");
+}
+
+async fn ended(client: &JobClient, query: EndedItemsQuery) -> EndedItems {
+  client.ended_items(&query).await.expect("answered")
+}
+
+fn keys(items: &[Item]) -> Vec<i64> {
+  items.iter().map(|item| item.id).collect()
+}
+
+fn counts(under: &[(&str, i64)]) -> BTreeMap<String, i64> {
+  under.iter().map(|(group, count)| ((*group).to_owned(), *count)).collect()
+}
+
+#[tokio::test]
+async fn the_ended_items_are_paged_and_counted_under_their_groups() {
+  let service = Service::start().await;
+  let client = service.client();
+  let mut done = Vec::new();
+  for goal in ["g1", "g1", "g1", "", "gone"] {
+    let item = client.create_item(&under_goal("finish it", goal)).await.expect("raised");
+    done.push(finished(&service, &item).await.id);
+  }
+  let first = dropped(&client, &under_goal("leave it", "g1")).await.id;
+  let second = dropped(&client, &under_goal("leave it too", "g2")).await.id;
+  let grouped = || EndedItemsQuery {
+    by: Some("goal".to_owned()),
+    groups: Some("g1,g2".to_owned()),
+    limit: Some(2),
+    ..EndedItemsQuery::default()
+  };
+
+  let one = ended(
+    &client,
+    EndedItemsQuery {
+      open: Some("g1".to_owned()),
+      ..grouped()
+    },
+  )
+  .await;
+  assert_eq!(keys(&one.done.items), [done[2], done[1]]);
+  assert_eq!(one.done.under, counts(&[("", 2), ("g1", 3), ("g2", 0)]));
+  assert_eq!(keys(&one.dropped.items), [first]);
+  assert_eq!(one.dropped.under, counts(&[("", 0), ("g1", 1), ("g2", 1)]));
+
+  let folded = ended(&client, grouped()).await;
+  assert!(folded.done.items.is_empty() && folded.dropped.items.is_empty());
+  assert_eq!(folded.done.under, one.done.under);
+
+  let keep = Some(format!("{},{},{second}", done[0], done[3]));
+  let kept = ended(
+    &client,
+    EndedItemsQuery {
+      open: Some("g1".to_owned()),
+      keep,
+      ..grouped()
+    },
+  )
+  .await;
+  assert_eq!(keys(&kept.done.items), [done[3], done[2], done[1], done[0]]);
+  assert_eq!(keys(&kept.dropped.items), [first], "a dropped item is not kept");
+
+  let unnamed = ended(
+    &client,
+    EndedItemsQuery {
+      open: Some(",g2".to_owned()),
+      ..grouped()
+    },
+  )
+  .await;
+  assert_eq!(keys(&unnamed.done.items), [done[4], done[3]]);
+  assert_eq!(keys(&unnamed.dropped.items), [second]);
+  let alone = ended(
+    &client,
+    EndedItemsQuery {
+      open: Some(String::new()),
+      ..grouped()
+    },
+  )
+  .await;
+  assert_eq!(keys(&alone.done.items), [done[4], done[3]]);
+
+  let whole = ended(
+    &client,
+    EndedItemsQuery {
+      limit: Some(2),
+      ..EndedItemsQuery::default()
+    },
+  )
+  .await;
+  assert_eq!(keys(&whole.done.items), [done[4], done[3]]);
+  assert_eq!(whole.done.under, counts(&[("", 5)]));
+}
+
+#[tokio::test]
+async fn a_merged_item_stands_by_where_its_carrier_stands() {
+  let service = Service::start().await;
+  let client = service.client();
+  let raise =
+    async |title: &str, queue: &str| client.create_item(&raised(queue, title)).await.expect("raised");
+  let carrier = raise("the carrier", "other").await;
+  let step = raise("merged on the way", "build").await;
+  let direct = raise("merged straight", "build").await;
+  let chained = raise("merged twice", "build").await;
+  let abandoned = raise("the abandoned carrier", "other").await;
+  let orphaned = raise("merged into the abandoned", "build").await;
+  let mut scoped = raised("other", "the deleted carrier");
+  scoped.scope = Some("project-9".to_owned());
+  let gone = client.create_item(&scoped).await.expect("raised");
+  let lost = raise("merged into the deleted", "build").await;
+  let mut roomed = build_item("kept by a service");
+  roomed.scope = Some("room:7".to_owned());
+  let roomed = dropped(&client, &roomed).await;
+
+  merged(&client, &direct, &carrier).await;
+  merged(&client, &chained, &step).await;
+  merged(&client, &step, &carrier).await;
+  merged(&client, &orphaned, &abandoned).await;
+  client.change_item(abandoned.id, &moved(ItemState::Dropped)).await.expect("dropped");
+  merged(&client, &lost, &gone).await;
+  let gone = service.raw(reqwest::Method::DELETE, "/scopes/project-9").send().await.expect("asked");
+  assert!(gone.status().is_success());
+
+  let listed = client
+    .items(&ItemQuery {
+      merged_into: Some(format!("{},{}", carrier.id, step.id)),
+      ..ItemQuery::default()
+    })
+    .await
+    .expect("listed");
+  assert_eq!(keys(&listed.items), [step.id, direct.id, chained.id]);
+
+  let build = || EndedItemsQuery {
+    queue_name: Some("build".to_owned()),
+    ..EndedItemsQuery::default()
+  };
+  let carried = ended(&client, build()).await;
+  assert_eq!(keys(&carried.carried), [step.id, direct.id, chained.id]);
+  assert_eq!(keys(&carried.done.items), [lost.id, orphaned.id]);
+  assert_eq!(keys(&carried.dropped.items), [roomed.id]);
+
+  let boardless = ended(
+    &client,
+    EndedItemsQuery {
+      service_scoped: Some(false),
+      ..build()
+    },
+  )
+  .await;
+  assert!(boardless.dropped.items.is_empty());
+  assert_eq!(boardless.dropped.under, counts(&[("", 0)]));
+
+  finished(&service, &carrier).await;
+  let settled = ended(&client, build()).await;
+  assert!(settled.carried.is_empty());
+  assert_eq!(keys(&settled.done.items), [lost.id, orphaned.id, chained.id, direct.id, step.id]);
+}
+
+#[tokio::test]
+async fn a_person_is_answered_and_counted_only_the_ended_items_they_view() {
+  const OWNER: i64 = 11;
+  const STRANGER: i64 = 12;
+  let service = Service::start().await;
+  let owner = service.person(OWNER);
+  let stranger = service.person(STRANGER);
+  let mine = dropped(&owner, &build_item("weed the beds")).await;
+  dropped(&stranger, &build_item("paint the door")).await;
+  let hidden = stranger.create_item(&build_item("sand the door")).await.expect("raised");
+  let carrier = stranger.create_item(&build_item("fix the gate")).await.expect("raised");
+  merged(&stranger, &hidden, &carrier).await;
+
+  let own = ended(&owner, EndedItemsQuery::default()).await;
+  assert_eq!(keys(&own.dropped.items), [mine.id]);
+  assert_eq!(own.dropped.under, counts(&[("", 1)]));
+  assert!(own.carried.is_empty(), "a merged item of another account is not answered");
+
+  service.accounts.grant(OWNER, "viewer", "job/item:*");
+  let every = ended(&owner, EndedItemsQuery::default()).await;
+  assert_eq!(every.dropped.under, counts(&[("", 2)]));
+  assert_eq!(keys(&every.carried), [hidden.id]);
 }

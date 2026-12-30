@@ -82,7 +82,7 @@ notices off (Items, "Held, and why" and "Notices switched off"), and who holds a
   whoever may reach it is the unit's that holds the scope to judge. A person sets a goal in their own list, and in
   another account's or a scope's only with `editor` on the service.
 - **The lists hold what the person views.** `GET /goals` for a person answers only the goals the person holds
-  `viewer` on, each listing only the items they view. `GET /items` and `GET /questions` for a person answer only the items,
+  `viewer` on, each listing only the items they view. `GET /items`, `GET /ended-items` and `GET /questions` for a person answer only the items,
   and the questions of the items, the person holds `viewer` on, and `GET /queues` only the queues they hold
   `viewer` on; `GET /items?open=1` needs `viewer` on the service; `PATCH /items` changes each item the person holds `editor` on and refuses the rest as `forbidden`.
   `POST /goal-moves` moves in the same way, and `GET /unsorted-items` answers only the items the person views.
@@ -453,11 +453,36 @@ to an item past `draft` is recorded beside the others and moves nothing.
   service's migration to schema version 18 put on every item standing in the queue without one when the
   service moved to this version.
 
+### The ended items
+
+`GET /ended-items` answers the items `done`, `dropped` and `merged`, narrowed by `queueName`, `label` (as
+`GET /items` reads it) and `serviceScoped` (`false` leaves out every item whose scope is written `<service>:<id>`).
+
+| Field | Holds |
+|---|---|
+| `done` | The items `done`, and the merged items whose carrier is `done`, is `dropped` or cannot be followed |
+| `dropped` | The items `dropped` |
+| `carried` | The merged items whose carrier has not ended, all of them, in queue order |
+
+- **A merged item's carrier** is the first item along its merges that is not merged itself. It is followed
+  wherever it stands, in another queue or outside the filters.
+- **`done` and `dropped` are each `items`, highest number first, and `under`,** how many the list holds under each
+  group, folded ones counted.
+- **`groups` names the groups there are, comma-separated,** and `by` the label key whose value names an item's
+  group. A value that is none of them, and an item without the label, counts under `""`. `open` names the groups
+  unfolded, an empty part naming `""` (`open=` is `""` alone); left out, every group is folded. With no `groups`,
+  the list is one group, `""`, which is open.
+- **Each unfolded group answers its `limit` highest items,** 50 where left out and at most 500. An item `keep`
+  names, comma-separated, is answered among `done` whatever its group and place, where the filters pick it.
+- **A person who holds `viewer` on every item, `job/item:*`, is answered as the query picks.** Any other is
+  answered, and counted, only the items they view.
+
 ### Routes
 
 | Method and path | Does |
 |---|---|
-| `GET /items` | Items in queue order, filtered by `state`, `queueName`, `assigneeName`, `scope`, `label` (a key, or `key=value`), `ids`, `raisedBy` (the items raised from that item), `close` (the phases an entry of the record may stand at, comma-separated: `open`, `testing`, `waiting-batch` — an item is listed where any one of its entries stands at any one of them) and `q` (words found in the title, the brief or the goal, in any case) |
+| `GET /items` | Items in queue order, filtered by `state`, `queueName`, `assigneeName`, `scope`, `label` (a key, or `key=value`), `ids`, `raisedBy` (the items raised from that item), `mergedInto` (item numbers, comma-separated: the items merged into any one of them), `close` (the phases an entry of the record may stand at, comma-separated: `open`, `testing`, `waiting-batch` — an item is listed where any one of its entries stands at any one of them) and `q` (words found in the title, the brief or the goal, in any case) |
+| `GET /ended-items` | The items `done`, `dropped` and `merged` (The ended items, below) |
 | `POST /items` | Raises an item as a `draft`, or `open` where it carries an unattended label or is raised on its owner's word (above): `title`, `goal` and `queueName` required, `background`, `found`, `conversation`, `priority`, `assigneeName`, `requesterName`, `scope`, `labels`, `raisedBy` and `account` optional, `raisedBy` taken from the caller's one standing lease where it is left out (above). A raise naming `brief` is answered 400 `bad-request`, `next` saying to name those words as `goal` (Its three texts, above). A `raisedBy` naming no item is answered 422 `unknown-item`, and a label value off its key's list 422 `label_value_unknown` (Label values). Answers 201 and the item |
 | `GET /items/{itemId}` | One item, its three texts whole and its rewrites nowhere |
 | `PATCH /items` | Changes the labels of several items at once, `ids` (1 to 200 item numbers) and `labels`, a merge of label keys: a key given a value is set to it, a key given null is taken off, and every other key stands. Each item changes as `PATCH /items/{itemId}` changing its labels alone would, a leased one as "While leased" says, and one refused does not hold back the rest. Answers 200 with `changed`, the items as they now stand, and `refused`, each `itemId`, `code`, `error` and, where it has them, `whoMay` and `next`, as that item's own change would have been refused. A null on `asked-in` or `asked-messages` an item carries refuses that item (Where it was asked) |

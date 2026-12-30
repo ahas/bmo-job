@@ -451,6 +451,9 @@ pub struct ItemQuery {
   /// The key of the item the items were raised from.
   #[serde(skip_serializing_if = "Option::is_none")]
   pub raised_by: Option<i64>,
+  /// The keys of items, comma-separated: the items merged into any one of them are listed.
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub merged_into: Option<String>,
   /// Words found in the title, the brief or the goal, in any case.
   #[serde(skip_serializing_if = "Option::is_none")]
   pub q: Option<String>,
@@ -460,6 +463,55 @@ pub struct ItemQuery {
   /// How many items at most, 50 where left out and at most 500.
   #[serde(skip_serializing_if = "Option::is_none")]
   pub limit: Option<i64>,
+}
+
+/// The filters and the page of the ended items.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct EndedItemsQuery {
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub queue_name: Option<String>,
+  /// A label's key, or its key and value as `key=value`.
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub label: Option<String>,
+  /// False leaves out the items whose scope is written `<service>:<id>`.
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub service_scoped: Option<bool>,
+  /// The label key the items are grouped by.
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub by: Option<String>,
+  /// The groups there are, comma-separated; a value of `by` that is none of them counts under "". Left out, the
+  /// items are one group, "", which is open.
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub groups: Option<String>,
+  /// The groups unfolded, comma-separated, an empty part naming the group ""; left out, every group is folded.
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub open: Option<String>,
+  /// How many items at most each unfolded group answers, 50 where left out and at most 500.
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub limit: Option<i64>,
+  /// Item keys, comma-separated: each of them that is done is answered, folded or past the limit.
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub keep: Option<String>,
+}
+
+/// One list of ended items: the items paged, highest key first, and how many the list holds under each group.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct EndedList {
+  pub items: Vec<Item>,
+  pub under: std::collections::BTreeMap<String, i64>,
+}
+
+/// The ended items: those done, those dropped, and the merged ones still carried.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct EndedItems {
+  /// The items done, and the merged ones whose carrier is done, is dropped or cannot be followed.
+  pub done: EndedList,
+  pub dropped: EndedList,
+  /// The merged items whose carrier has not ended, all of them, in queue order.
+  pub carried: Vec<Item>,
 }
 
 /// Several items' labels changed at once: the items by their numbers, and a merge of label keys, a key given a value

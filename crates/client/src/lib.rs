@@ -78,9 +78,10 @@ pub use goals::{
 };
 pub use health::Health;
 pub use items::{
-  Approval, ApprovalGiven, ApprovalKind, Close, CloseMove, ClosePhase, ClosesMove, HoldUntil, HoldWait,
-  HoldWaitGiven, Item, ItemChange, ItemEvent, ItemHold, ItemQuery, ItemRefused, ItemState, ItemsRelabel,
-  ItemsRelabeled, NewItem, NoticesOff, NoticesOffGiven, WaitOutcome,
+  Approval, ApprovalGiven, ApprovalKind, Close, CloseMove, ClosePhase, ClosesMove, EndedItems,
+  EndedItemsQuery, EndedList, HoldUntil, HoldWait, HoldWaitGiven, Item, ItemChange, ItemEvent, ItemHold,
+  ItemQuery, ItemRefused, ItemState, ItemsRelabel, ItemsRelabeled, NewItem, NoticesOff, NoticesOffGiven,
+  WaitOutcome,
 };
 pub use label_values::{LabelValues, LabelValuesBody, LabelValuesQuery};
 pub use leases::{Frozen, ItemField, Lease, LeaseAsk, LeaseQuery, LeaseRenewal, LeaseWait};

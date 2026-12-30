@@ -26,7 +26,7 @@ use super::{
 use crate::access::Caller;
 use crate::refusal::Refusal;
 
-const ITEM_COLUMNS: &str = "id, title, brief, background, goal, found, conversation, state, queue_name, position, \
+pub(super) const ITEM_COLUMNS: &str = "id, title, brief, background, goal, found, conversation, state, queue_name, position, \
   priority, assignee_name, requester_name, scope, labels, approvals, close_record, merged_into, raised_by, \
   account, lease_id, created_at, changed_at, ended_at, hold_reason, hold_caller_name, hold_at, hold_waits, \
   notices_off_reason, notices_off_caller_name, notices_off_at, \
@@ -92,7 +92,7 @@ fn notices_off_from(row: &SqliteRow) -> Result<Option<NoticesOff>, Refusal> {
   }))
 }
 
-fn item_from(row: &SqliteRow) -> Result<Item, Refusal> {
+pub(super) fn item_from(row: &SqliteRow) -> Result<Item, Refusal> {
   Ok(Item {
     id: row.try_get("id")?,
     title: row.try_get("title")?,
@@ -124,6 +124,21 @@ fn item_from(row: &SqliteRow) -> Result<Item, Refusal> {
     ended_at: row.try_get("ended_at")?,
     running_work: None,
   })
+}
+
+/// Narrows a selection of items to those carrying `label`, a key or a `key=value`.
+pub(super) fn filter_label(select: &mut QueryBuilder<Sqlite>, label: &str) {
+  let (key, value) = match label.split_once('=') {
+    Some((key, value)) => (key.to_owned(), Some(value.to_owned())),
+    None => (label.to_owned(), None),
+  };
+  select
+    .push(" AND EXISTS (SELECT 1 FROM json_each(items.labels) WHERE json_each.key = ")
+    .push_bind(key);
+  if let Some(value) = value {
+    select.push(" AND json_each.value = ").push_bind(value);
+  }
+  select.push(")");
 }
 
 /// The item at `id`, or none.
@@ -464,6 +479,7 @@ impl Store {
     let limit = page_limit(query.limit)?;
     let states = listed("state", query.state.as_deref(), ItemState::parse)?;
     let ids = listed("id", query.ids.as_deref(), |id| id.parse::<i64>().ok())?;
+    let merged_into = listed("mergedInto", query.merged_into.as_deref(), |id| id.parse::<i64>().ok())?;
     let mut tx = self.begin().await?;
 
     let mut select: QueryBuilder<Sqlite> =
@@ -497,15 +513,13 @@ impl Store {
       select.push(" AND scope = ").push_bind(scope.clone());
     }
     if let Some(label) = &query.label {
-      let (key, value) = match label.split_once('=') {
-        Some((key, value)) => (key.to_owned(), Some(value.to_owned())),
-        None => (label.clone(), None),
-      };
-      select
-        .push(" AND EXISTS (SELECT 1 FROM json_each(items.labels) WHERE json_each.key = ")
-        .push_bind(key);
-      if let Some(value) = value {
-        select.push(" AND json_each.value = ").push_bind(value);
+      filter_label(&mut select, label);
+    }
+    if !merged_into.is_empty() {
+      select.push(" AND merged_into IN (");
+      let mut list = select.separated(", ");
+      for id in &merged_into {
+        list.push_bind(*id);
       }
       select.push(")");
     }

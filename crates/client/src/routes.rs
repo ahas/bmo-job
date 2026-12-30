@@ -11,7 +11,10 @@ use crate::goals::{
   Goal, GoalChange, GoalMoves, GoalQuery, GoalRead, GoalWhole, NewGoal, UnsortedItem, UnsortedQuery,
 };
 use crate::health::Health;
-use crate::items::{Close, ClosesMove, Item, ItemChange, ItemQuery, ItemsRelabel, ItemsRelabeled, NewItem};
+use crate::items::{
+  Close, ClosesMove, EndedItems, EndedItemsQuery, Item, ItemChange, ItemQuery, ItemsRelabel,
+  ItemsRelabeled, NewItem,
+};
 use crate::label_values::{LabelValues, LabelValuesBody, LabelValuesQuery};
 use crate::leases::{Lease, LeaseAsk, LeaseQuery, LeaseRenewal, LeaseWait};
 use crate::notes::{NewNote, Note, WaitQuery};
@@ -207,9 +210,24 @@ pub fn routes() -> Vec<Route> {
       "/items",
       "listItems",
       "items",
-      "Items by state, queue, assignee, scope, label, ids, the item they were raised from or words, in queue order.",
+      "Items by state, queue, assignee, scope, label, ids, the item they were raised from, the item they were merged \
+       into or words, in queue order.",
     )
     .with(Some(object::<ItemQuery>), None, vec![json::<Page<Item>>(200, "A page of items.")], &[BadRequest]),
+    route(
+      Get,
+      "/ended-items",
+      "listEndedItems",
+      "items",
+      "The items done, dropped and merged, by queue and label: done and dropped ones paged under each group with \
+       how many each group holds, and the merged ones still carried.",
+    )
+    .with(
+      Some(object::<EndedItemsQuery>),
+      None,
+      vec![json::<EndedItems>(200, "The ended items.")],
+      &[BadRequest],
+    ),
     route(
       Post,
       "/items",

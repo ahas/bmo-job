@@ -3,6 +3,7 @@
 //! change once it is committed.
 
 mod closes;
+mod ended_items;
 mod events;
 mod goal_rules;
 mod goals;
@@ -33,6 +34,7 @@ use tokio::sync::watch;
 use crate::clock::Clock;
 use crate::refusal::Refusal;
 
+pub use ended_items::Ended;
 pub use events::{EVENT_WINDOW_MS, EventFilter, EventKeys};
 pub(crate) use items::refused;
 pub use questions::{LEAST_WAIT_MS, LONGEST_WAIT_MS, QUESTION_WAIT_MS};
@@ -46,7 +48,7 @@ pub(crate) type Tx = Transaction<'static, Sqlite>;
 const BASELINE_VERSION: i64 = 9;
 
 /// The steps that bring a database from the baseline up to the current version, each from the version it reads.
-const STEPS: [(i64, &str); 15] = [
+const STEPS: [(i64, &str); 16] = [
   (9, include_str!("migrate_v9.sql")),
   (10, include_str!("migrate_v10.sql")),
   (11, include_str!("migrate_v11.sql")),
@@ -62,6 +64,7 @@ const STEPS: [(i64, &str); 15] = [
   (21, include_str!("migrate_v21.sql")),
   (22, include_str!("migrate_v22.sql")),
   (23, include_str!("migrate_v23.sql")),
+  (24, include_str!("migrate_v24.sql")),
 ];
 
 /// The schema's version, kept in the database's own user version: the baseline's raised by each step.
