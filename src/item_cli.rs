@@ -638,6 +638,18 @@ pub async fn job_set(
   }
 }
 
+// `job stop-here`: the run's account left on the item, printed as it was kept.
+pub async fn job_stop_here(item: String, report: Option<String>, by: String) -> Result<(), String> {
+  let item = numbered(&item).ok_or_else(|| format!("stop-here {item:?} is not an item number"))?;
+  let client = client()?;
+
+  for line in stop_here(&client, &StopHereArgs { item, report, by }).await? {
+    println!("{line}");
+  }
+
+  Ok(())
+}
+
 // `job deploy-order`: the pair added to the item's order, and the whole order printed.
 pub async fn job_deploy_order(item: String, first: String, then: String) -> Result<(), String> {
   let number = numbered(&item).ok_or_else(|| format!("deploy-order {item:?} is not an item number"))?;

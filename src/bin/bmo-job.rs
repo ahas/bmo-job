@@ -7,11 +7,11 @@ use std::process::ExitCode;
 use bmo_job::ask_cli::{Talking, job_ask, job_ask_show};
 use bmo_job::close_cli::job_close;
 use bmo_job::item_cli::{
-  self, AddArgs, StopHereArgs, job_account, job_add, job_deploy_order, job_reassign, job_set,
+  AddArgs, job_account, job_add, job_deploy_order, job_reassign, job_set, job_stop_here,
 };
 use bmo_job::job_close::JobCloseArgs;
 use bmo_job::settle_settings::Accounts;
-use bmo_job::shell::{data_root, numbered, writer};
+use bmo_job::shell::{data_root, writer};
 use bmo_job::{PlatformMode, Settings};
 use bmo_job_plugin::Start;
 use clap::{Parser, Subcommand};
@@ -347,24 +347,10 @@ async fn main() -> ExitCode {
       } => job_set(items, waiting, labels, unset, *change).await,
       JobVerb::DeployOrder { item, first, then } => ended(job_deploy_order(item, first, then).await),
       JobVerb::Note { verb } => bmo_job::operate_cli::note(verb).await,
-      JobVerb::StopHere { item, report, by } => ended(
-        async {
-          let item = numbered(&item).ok_or_else(|| format!("stop-here {item:?} is not an item number"))?;
-          let client = item_cli::client()?;
-          let args = StopHereArgs {
-            item,
-            report,
-            by: writer(by)?,
-          };
-
-          for line in item_cli::stop_here(&client, &args).await? {
-            println!("{line}");
-          }
-
-          Ok::<(), String>(())
-        }
-        .await,
-      ),
+      JobVerb::StopHere { item, report, by } => ended(match writer(by) {
+        Ok(by) => job_stop_here(item, report, by).await,
+        Err(why) => Err(why),
+      }),
       JobVerb::Ask {
         item,
         question,
