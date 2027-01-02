@@ -30,6 +30,7 @@ use crate::reviews::{NewReview, Review, ReviewQuery};
 use crate::rewrites::{ItemRewrite, Rewrite};
 use crate::scopes::{ScopeDeletion, ScopeHolding, ScopeRoom};
 use crate::subscriptions::{NewSubscription, Subscription, SubscriptionChange, SubscriptionQuery};
+use crate::tags::{NewTag, Tag, TagChange, TagQuery};
 
 /// How often a quiet connection to the service is probed, so a service gone is told from one still answering.
 const KEEP_ALIVE: Duration = Duration::from_secs(30);
@@ -512,6 +513,26 @@ impl JobClient {
   /// Deletes a goal; the items naming it stand on.
   pub async fn delete_goal(&self, id: &str) -> Result<(), ClientFailure> {
     self.nothing(self.delete(&["goals", id])).await
+  }
+
+  /// The tags the filter picks out, in their lists' order.
+  pub async fn tags(&self, query: &TagQuery) -> Result<Page<Tag>, ClientFailure> {
+    self.answer(self.get(&["tags"]).query(query)).await
+  }
+
+  /// Makes a new tag.
+  pub async fn create_tag(&self, tag: &NewTag) -> Result<Tag, ClientFailure> {
+    self.answer(self.post(&["tags"]).json(tag)).await
+  }
+
+  /// Changes a tag.
+  pub async fn change_tag(&self, id: &str, change: &TagChange) -> Result<Tag, ClientFailure> {
+    self.answer(self.patch(&["tags", id]).json(change)).await
+  }
+
+  /// Deletes a tag; the items naming it keep their label.
+  pub async fn delete_tag(&self, id: &str) -> Result<(), ClientFailure> {
+    self.nothing(self.delete(&["tags", id])).await
   }
 
   /// What the service holds under a scope.

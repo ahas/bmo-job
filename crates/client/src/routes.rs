@@ -26,6 +26,7 @@ use crate::reviews::{NewReview, Review, ReviewQuery};
 use crate::rewrites::{ItemRewrite, Rewrite};
 use crate::scopes::{ScopeDeletion, ScopeHolding};
 use crate::subscriptions::{NewSubscription, Subscription, SubscriptionChange, SubscriptionQuery};
+use crate::tags::{NewTag, Tag, TagChange, TagQuery};
 
 /// A schema the generator makes, its nested types referred to where the generator keeps its definitions.
 pub type SchemaOf = fn(&mut SchemaGenerator) -> Schema;
@@ -240,7 +241,7 @@ pub fn routes() -> Vec<Route> {
       None,
       Some(referred::<NewItem>),
       vec![json::<Item>(201, "The item raised.")],
-      &[BadRequest, UnknownItem, LabelValueUnknown, UnknownGoal, NotInGoal, GoalDone],
+      &[BadRequest, UnknownItem, LabelValueUnknown, UnknownGoal, NotInGoal, GoalDone, UnknownTag],
     ),
     route(
       Patch,
@@ -294,6 +295,7 @@ pub fn routes() -> Vec<Route> {
         UnknownGoal,
         NotInGoal,
         GoalDone,
+        UnknownTag,
         RecordKept,
       ],
     ),
@@ -728,13 +730,36 @@ pub fn routes() -> Vec<Route> {
       vec![json::<Page<UnsortedItem>>(200, "The items.")],
       &[BadRequest],
     ),
+    route(
+      Get,
+      "/tags",
+      "listTags",
+      "tags",
+      "Tags by account, in their lists' order; for a person only the tags they view.",
+    )
+    .with(Some(object::<TagQuery>), None, vec![json::<Page<Tag>>(200, "The tags.")], &[BadRequest]),
+    route(Post, "/tags", "createTags", "tags", "Make a new tag in an account's list.").with(
+      None,
+      Some(referred::<NewTag>),
+      vec![json::<Tag>(201, "The tag made.")],
+      &[BadRequest, DuplicateTag],
+    ),
+    route(Patch, "/tags/{tagId}", "changeTagsByTagId", "tags", "Change a tag's name, description, colour or place.")
+      .with(
+        None,
+        Some(referred::<TagChange>),
+        vec![json::<Tag>(200, "The tag changed.")],
+        &[BadRequest, NotFound, DuplicateTag],
+      ),
+    route(Delete, "/tags/{tagId}", "deleteTagsByTagId", "tags", "Delete a tag; items keep their label.")
+      .with(None, None, vec![empty("The tag is deleted.")], &[NotFound]),
   ]
 }
 
 /// The type a path parameter is written in: an integer key where its name ends in `Id`, a name otherwise; a
-/// goal's key is text.
+/// goal's and a tag's key are text.
 pub(crate) fn path_parameter_schema(name: &str) -> Value {
-  if name.ends_with("Id") && name != "goalId" {
+  if name.ends_with("Id") && !matches!(name, "goalId" | "tagId") {
     serde_json::json!({ "type": "integer", "format": "int64" })
   } else {
     serde_json::json!({ "type": "string" })

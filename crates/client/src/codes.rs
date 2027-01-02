@@ -40,6 +40,8 @@ pub enum Code {
   NotInGoal,
   GoalDone,
   PlacedByPerson,
+  UnknownTag,
+  DuplicateTag,
   ReasonRequired,
   ReasonWithoutHold,
   StandingRequired,
@@ -73,6 +75,8 @@ impl Code {
       Self::NotInGoal => "not-in-goal",
       Self::GoalDone => "goal-done",
       Self::PlacedByPerson => "placed-by-person",
+      Self::UnknownTag => "unknown-tag",
+      Self::DuplicateTag => "duplicate-tag",
       Self::ReasonRequired => "reason_required",
       Self::ReasonWithoutHold => "reason_without_hold",
       Self::StandingRequired => "standing_required",
@@ -103,6 +107,8 @@ impl Code {
       | Self::UnknownGoal
       | Self::NotInGoal
       | Self::GoalDone
+      | Self::UnknownTag
+      | Self::DuplicateTag
       | Self::StandingRequired
       | Self::RecordKept => 422,
       Self::Failed => 500,

@@ -67,6 +67,7 @@ mod running_work;
 mod scopes;
 mod signature;
 mod subscriptions;
+mod tags;
 
 pub use client::{ACTING_HEADER, ClientFailure, JobClient};
 pub use codes::{Code, ErrorBody};
@@ -102,3 +103,4 @@ pub use signature::{SIGNATURE_HEADER, SUBSCRIPTION_HEADER, signature, signed_by}
 pub use subscriptions::{
   NewSubscription, Subscription, SubscriptionChange, SubscriptionQuery, SubscriptionState,
 };
+pub use tags::{NewTag, Tag, TagChange, TagColor, TagQuery};

@@ -2182,6 +2182,35 @@
         ],
         "type": "object"
       },
+      "NewTag": {
+        "additionalProperties": false,
+        "description": "A new tag. It names an account, or none where the call is made for a person, whose list it then joins.",
+        "properties": {
+          "account": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "color": {
+            "$ref": "#/components/schemas/TagColor"
+          },
+          "description": {
+            "description": "At most 500 characters.",
+            "type": "string"
+          },
+          "name": {
+            "description": "1 to 40 characters, one in its list whatever its case.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "color"
+        ],
+        "type": "object"
+      },
       "Note": {
         "description": "A note on an item.",
         "properties": {
@@ -3317,6 +3346,110 @@
         ],
         "type": "string"
       },
+      "Tag": {
+        "description": "A tag as the service answers it. It stands in one account's list.",
+        "properties": {
+          "account": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "color": {
+            "$ref": "#/components/schemas/TagColor"
+          },
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "position": {
+            "description": "Its place in the list, from lowest.",
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "account",
+          "name",
+          "description",
+          "color",
+          "position"
+        ],
+        "type": "object"
+      },
+      "TagChange": {
+        "additionalProperties": false,
+        "description": "A change to a tag; a field left out stands.",
+        "properties": {
+          "color": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TagColor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "position": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "TagColor": {
+        "description": "The colour a tag is shown in.",
+        "enum": [
+          "red",
+          "orange",
+          "amber",
+          "emerald",
+          "teal",
+          "sky",
+          "violet",
+          "pink"
+        ],
+        "type": "string"
+      },
+      "TagPage": {
+        "description": "One page of a list, and whether anything stands past its last member.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Tag"
+            },
+            "type": "array"
+          },
+          "more": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items",
+          "more"
+        ],
+        "type": "object"
+      },
       "UnsortedItem": {
         "description": "An item of a list standing under no goal.",
         "properties": {
@@ -4247,7 +4380,8 @@
           "label_value_unknown",
           "unknown-goal",
           "not-in-goal",
-          "goal-done"
+          "goal-done",
+          "unknown-tag"
         ]
       }
     },
@@ -4354,6 +4488,7 @@
           "unknown-goal",
           "not-in-goal",
           "goal-done",
+          "unknown-tag",
           "record-kept"
         ]
       }
@@ -6428,6 +6563,183 @@
         ]
       }
     },
+    "/tags": {
+      "get": {
+        "operationId": "listTags",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Acting"
+          },
+          {
+            "in": "query",
+            "name": "account",
+            "required": false,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagPage"
+                }
+              }
+            },
+            "description": "The tags."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Tags by account, in their lists' order; for a person only the tags they view.",
+        "tags": [
+          "tags"
+        ],
+        "x-codes": [
+          "unauthorized",
+          "forbidden",
+          "access-unchecked",
+          "bad-request"
+        ]
+      },
+      "post": {
+        "operationId": "createTags",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Acting"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewTag"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tag"
+                }
+              }
+            },
+            "description": "The tag made."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Make a new tag in an account's list.",
+        "tags": [
+          "tags"
+        ],
+        "x-codes": [
+          "unauthorized",
+          "forbidden",
+          "access-unchecked",
+          "bad-request",
+          "duplicate-tag"
+        ]
+      }
+    },
+    "/tags/{tagId}": {
+      "delete": {
+        "operationId": "deleteTagsByTagId",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Acting"
+          },
+          {
+            "in": "path",
+            "name": "tagId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The tag is deleted."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Delete a tag; items keep their label.",
+        "tags": [
+          "tags"
+        ],
+        "x-codes": [
+          "unauthorized",
+          "forbidden",
+          "access-unchecked",
+          "not-found"
+        ]
+      },
+      "patch": {
+        "operationId": "changeTagsByTagId",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Acting"
+          },
+          {
+            "in": "path",
+            "name": "tagId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TagChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tag"
+                }
+              }
+            },
+            "description": "The tag changed."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Change a tag's name, description, colour or place.",
+        "tags": [
+          "tags"
+        ],
+        "x-codes": [
+          "unauthorized",
+          "forbidden",
+          "access-unchecked",
+          "bad-request",
+          "not-found",
+          "duplicate-tag"
+        ]
+      }
+    },
     "/unsorted-items": {
       "get": {
         "operationId": "listUnsortedItems",
@@ -6531,6 +6843,9 @@
     },
     {
       "name": "goals"
+    },
+    {
+      "name": "tags"
     }
   ],
   "webhooks": {
@@ -6580,7 +6895,10 @@
     "subscription.deleted",
     "goal.created",
     "goal.changed",
-    "goal.deleted"
+    "goal.deleted",
+    "tag.created",
+    "tag.changed",
+    "tag.deleted"
   ],
   "x-harness": {
     "entry": "A harness subscribes with job_subscribe to the queues it serves (or names them when it starts the server), and is told of each item opened there by an MCP notification; it takes that item, or the next of a queue, with job_lease_next, reads its conversation, background and goal, its notes, hears words appended while it works by the same subscription or job_notes, reports with job_report and closes the item. The server renews the leases and subscriptions it took while its harness runs, and lets them go when it stops.",

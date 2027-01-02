@@ -1,7 +1,7 @@
 # What the job service's own design allows, as relations of the account service (docs/api.md, "Access"). The service
 # declares these as it starts, under its key (docs/settings.md, `[accounts]`), and judges every call a unit makes under
-# its key against them. Every object stands in `job/`. `job/item:*`, `job/goal:*` and `job/queue:*` stand for every
-# item, goal and queue; `job/service:root` is everything else the service keeps; `job/health:root` is its readiness; `job/role:supervisor`
+# its key against them. Every object stands in `job/`. `job/item:*`, `job/goal:*`, `job/tag:*` and `job/queue:*` stand for every
+# item, goal, tag and queue; `job/service:root` is everything else the service keeps; `job/health:root` is its readiness; `job/role:supervisor`
 # is the voice of the work, whose members settle the questions put to the supervisor.
 
 # The readiness route, read by every unit that checks the service is up.
@@ -91,6 +91,12 @@ why = "The console's own reads and writes of goals that name no person."
 [[relation]]
 subject = "service:web"
 relation = "editor"
+object = "job/tag:*"
+why = "The console's own reads and writes of tags that name no person."
+
+[[relation]]
+subject = "service:web"
+relation = "editor"
 object = "job/queue:*"
 why = "The console's own reads of the queues that name no person."
 
@@ -160,6 +166,12 @@ subject = "service:?"
 relation = "editor"
 object = "job/goal:*"
 why = "A service that asks for it sets, changes and deletes goals and reads them."
+
+[[relation]]
+subject = "service:?"
+relation = "editor"
+object = "job/tag:*"
+why = "A service that asks for it makes, changes and deletes tags and reads them."
 
 [[relation]]
 subject = "service:?"

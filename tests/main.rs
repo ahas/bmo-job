@@ -40,4 +40,5 @@ mod scopes;
 mod serve;
 mod settle_settings;
 mod subscriptions;
+mod tags;
 mod unanswered;

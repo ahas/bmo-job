@@ -31,6 +31,9 @@ wire_enum! {
     GoalCreated = "goal.created",
     GoalChanged = "goal.changed",
     GoalDeleted = "goal.deleted",
+    TagCreated = "tag.created",
+    TagChanged = "tag.changed",
+    TagDeleted = "tag.deleted",
   }
 }
 

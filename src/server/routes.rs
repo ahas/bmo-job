@@ -14,8 +14,9 @@ use bmo_job_client::{
   ClosesMove, EndedItemsQuery, Goal, GoalChange, GoalMoves, GoalQuery, GoalRead, GoalWhole, Health,
   ItemChange, ItemsRelabel, ItemsRelabeled, LabelValuesBody, LabelValuesQuery, LeaseAsk, LeaseQuery,
   LeaseRenewal, LeaseWait, NewEvent, NewGoal, NewHold, NewItem, NewNote, NewQuestion, NewReply, NewReport,
-  NewReview, NewSubscription, Page, PageQuery, QuestionChange, QuestionQuery, QueueChange, QueueQuery,
-  ReviewQuery, ScopeDeletion, ScopeRoom, SubscriptionChange, SubscriptionQuery, UnsortedQuery, WaitQuery,
+  NewReview, NewSubscription, NewTag, Page, PageQuery, QuestionChange, QuestionQuery, QueueChange,
+  QueueQuery, ReviewQuery, ScopeDeletion, ScopeRoom, SubscriptionChange, SubscriptionQuery, TagChange,
+  TagQuery, UnsortedQuery, WaitQuery,
 };
 use serde::Serialize;
 use tokio::time::Instant;
@@ -28,6 +29,7 @@ use crate::access::Caller;
 use crate::refusal::Refusal;
 use crate::relations::{
   EDITOR, ITEMS_OBJECT, SERVICE_OBJECT, Tuple, VIEWER, forbidden, goal_object, item_object, queue_object,
+  tag_object,
 };
 use crate::store::{Store, refused, wait_span};
 use bmo_job_client::Code;
@@ -56,6 +58,8 @@ pub(super) fn routes() -> Router<App> {
     .route("/items", get(items).post(create_item).patch(relabel_items))
     .route("/ended-items", get(ended_items))
     .route("/items/{itemId}", get(item).patch(change_item).delete(keep_item))
+    .route("/tags", get(tags).post(create_tag))
+    .route("/tags/{tagId}", patch(change_tag).delete(delete_tag))
     .route("/goals", get(goals).post(create_goal))
     .route("/goals/{goalId}", get(goal).patch(change_goal).put(put_goal).delete(delete_goal))
     .route("/items/{itemId}/closes", get(item_closes).post(move_closes))
@@ -360,6 +364,59 @@ async fn put_goal(
 
 async fn delete_goal(State(app): State<App>, InPath(goal_id): InPath<String>) -> Answer {
   app.store.delete_goal(&goal_id).await?;
+  none()
+}
+
+// The whole list is read before it is narrowed, as the goals are.
+async fn tags(
+  State(app): State<App>,
+  Extension(caller): Extension<Caller>,
+  InQuery(query): InQuery<TagQuery>,
+) -> Answer {
+  let mut tags = app.store.tags(&query).await?;
+  if let Some(account) = caller.acting {
+    let asked: Vec<Tuple> =
+      tags.iter().map(|tag| Tuple::person(account, VIEWER, tag_object(&tag.id))).collect();
+    let mut views = app.relations.checks(&asked).await?.into_iter();
+    tags.retain(|_| views.next().unwrap_or(false));
+  }
+  ok(Page {
+    items: tags,
+    more: false,
+  })
+}
+
+// A person makes a tag in their own list; in another account's only with editor on the service.
+async fn create_tag(
+  State(app): State<App>,
+  Extension(caller): Extension<Caller>,
+  InBody(mut tag): InBody<NewTag>,
+) -> Answer {
+  if let Some(account) = caller.acting
+    && *tag.account.get_or_insert(account) != account
+  {
+    app
+      .relations
+      .require(account, EDITOR, SERVICE_OBJECT.to_owned(), "the job service")
+      .await?;
+  }
+  let own = async |id: &str, account: i64| {
+    app.relations.write(&Tuple::owner(Some(account), tag_object(id))).await?;
+    Ok(())
+  };
+  created(app.store.create_tag(tag, own).await?)
+}
+
+async fn change_tag(
+  State(app): State<App>,
+  InPath(tag_id): InPath<String>,
+  InBody(change): InBody<TagChange>,
+) -> Answer {
+  ok(app.store.change_tag(&tag_id, change).await?)
+}
+
+async fn delete_tag(State(app): State<App>, InPath(tag_id): InPath<String>) -> Answer {
+  app.store.delete_tag(&tag_id).await?;
   none()
 }
 

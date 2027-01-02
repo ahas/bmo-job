@@ -7,7 +7,7 @@ use bmo_job::{Clock, Store};
 const SCHEMA: &str = include_str!("../src/store/schema.sql");
 
 /// The version the steps bring a store to, the current one.
-const CURRENT: i64 = 25;
+const CURRENT: i64 = 26;
 
 /// The steps from the baseline, version 9, to the current version.
 const STEPS: &str = concat!(
@@ -26,7 +26,8 @@ const STEPS: &str = concat!(
   include_str!("../src/store/migrate_v21.sql"),
   include_str!("../src/store/migrate_v22.sql"),
   include_str!("../src/store/migrate_v23.sql"),
-  include_str!("../src/store/migrate_v24.sql")
+  include_str!("../src/store/migrate_v24.sql"),
+  include_str!("../src/store/migrate_v25.sql")
 );
 
 /// The steps as far as version 23, which is where an install stands that keeps no goals.
@@ -709,4 +710,27 @@ async fn an_install_at_version_24_takes_the_index_of_merges() {
   let (version, objects) = shape(&pool).await;
   assert_eq!(version, CURRENT, "the step is taken");
   assert!(objects.iter().any(|(name, _)| name == "items_by_merged_into"));
+}
+
+#[tokio::test]
+async fn an_install_at_version_25_takes_the_tags_table() {
+  let directory = tempfile::tempdir().expect("a directory");
+  let url = format!("sqlite://{}?mode=rwc", directory.path().join("job.db").display());
+  let pool = sqlx::SqlitePool::connect(&url).await.expect("the store");
+  let since = concat!(
+    include_str!("../src/store/migrate_v23.sql"),
+    include_str!("../src/store/migrate_v24.sql")
+  );
+  sqlx::raw_sql(&format!("{SCHEMA} {THROUGH_V23} {since} PRAGMA user_version = 25;"))
+    .execute(&pool)
+    .await
+    .expect("the install");
+  pool.close().await;
+
+  Store::open(&url, Clock::manual(0)).await.expect("the store opens").close().await;
+  let pool = sqlx::SqlitePool::connect(&url).await.expect("the store");
+
+  let (version, objects) = shape(&pool).await;
+  assert_eq!(version, CURRENT, "the step is taken");
+  assert!(objects.iter().any(|(name, _)| name == "tags"));
 }

@@ -27,12 +27,13 @@ before 1.0.0 brings it up first. One of a later version than the current is refu
 | 23 | The `scope_rooms` table, the room each scope is bound to, empty as it is made |
 | 24 | The `goals` table, empty as it is made |
 | 25 | The index of items by the item they were merged into (`items_by_merged_into`) |
+| 26 | The `tags` table, empty as it is made |
 
 ## The rules of every table
 
 - **The database gives a member its key,** never handing out the same number twice, even after the member
-  goes. A goal's key alone is not the database's to give: it is text the service makes, or the one a whole
-  write brings.
+  goes. A goal's and a tag's key are not the database's to give: each is text the service makes, or for a
+  goal the one a whole write brings.
 - **A time is epoch milliseconds,** and a yes-or-no is `0` or `1`.
 - **Lists and maps are JSON text:** labels, approvals, steps, holds, choices, recommendation, an item's
   conversation, where an item's closes stand, what a subscription matches, what a lease holds fixed, a label
@@ -61,4 +62,5 @@ before 1.0.0 brings it up first. One of a later version than the current is refu
 | `label_values` | The values one label key may take, keyed by the key, and when the list last changed |
 | `scope_rooms` | The room a scope is bound to, keyed by the scope |
 | `goals` | A goal of one list, a scope's or an account's, never both: its title, why, due time, state, place, repositories, and who set it and when it was set and last changed |
+| `tags` | A tag of one account's list: its name, description, colour and place |
 | `events` | An event told, with the queue, scope and item it is narrowed by, kept for the window |

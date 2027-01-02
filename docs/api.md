@@ -7,15 +7,15 @@ serves on them, and repeats none of it.
 
 The service is a todo kept as middleware, in the way Redis is one: it stores items, their notes, reports,
 reviews, the queues the items wait in, leases on items, questions and their replies, goals the items are grouped under,
-subscriptions, and the values a label key may take, and serves them through this API and nothing else. It never
+tags a person sorts their items by, subscriptions, and the values a label key may take, and serves them through this API and nothing else. It never
 executes: it launches no process or run and registers nothing anywhere. It makes two kinds of call: a delivery to
 the address a subscriber registered, and a question to the account service of whether a person holds a relation,
 or a relation written there when a person's item is raised (Access). Who a member belongs to is opaque to it: `scope`,
 `assigneeName`, `requesterName`, `holderName`, `askerName` and `actorName` are the caller's strings, and `labels`
-the caller's metadata, none of which it reads but for three things: an item raised with a label the settings name
+the caller's metadata, none of which it reads but for four things: an item raised with a label the settings name
 unattended opens at once (Items, "Unattended labels"), a label key a caller published a list of values for
-takes only a value on that list (Label values), and `goal`, with `goal-by` beside it, places an item under a
-goal (Goals).
+takes only a value on that list (Label values), `goal`, with `goal-by` beside it, places an item under a
+goal (Goals), and `tags` names the tags of an item (Tags).
 The names it does not take from a body are the caller's the request's bearer names: who gave an approval
 (Items, "Approvals"), who changed an item as its events tell it (Events), who held an item and who switched its
 notices off (Items, "Held, and why" and "Notices switched off"), and who holds a lease (Leases).
@@ -43,10 +43,10 @@ notices off (Items, "Held, and why" and "Notices switched off"), and who holds a
 - **A bearer that is no token of the settings is a unit's key.** The service asks the account service whose key it
   is and whether that unit holds what the call needs (`POST /callers/check`); a key the account service does not
   know, or a unit that holds less, is answered 403 `forbidden`, and with no bearer at all 401 `unauthorized`. A
-  unit holds `viewer` to read and `editor` to change, on the item, goal or queue a call names, or the service
+  unit holds `viewer` to read and `editor` to change, on the item, goal, tag or queue a call names, or the service
   as `job/service:root`; binding a scope's room (`PUT /scopes/{scope}/room`) needs `editor` on every item,
   `job/item:*`, and every other call on a scope is judged on the service; for a list or a raise that names no one
-  item it holds them on every item, `job/item:*`, every goal, `job/goal:*`, or every queue, `job/queue:*`; the health route needs `viewer` on
+  item it holds them on every item, `job/item:*`, every goal, `job/goal:*`, every tag, `job/tag:*`, or every queue, `job/queue:*`; the health route needs `viewer` on
   `job/health:root`. A unit that names the person it acts for in `Acting-Account` needs `act_for` on that person,
   `job/user:*` for every person, and the person holds the
   relation, never the unit's own. A call whose key is not judged, the account service not answering, is
@@ -73,10 +73,10 @@ notices off (Items, "Held, and why" and "Notices switched off"), and who holds a
   account service named, a blank address or token, or no readable answer, it reaches nothing. Nothing else, the
   account service's settings among them, decides the mode.
 - **What a person reaches is the account service's relations, and nothing the service keeps of its own.** Each
-  item is the object `job/item:{itemId}`, each goal `job/goal:{goalId}`, each queue `job/queue:{queueName}`, and everything else the service
+  item is the object `job/item:{itemId}`, each goal `job/goal:{goalId}`, each tag `job/tag:{tagId}`, each queue `job/queue:{queueName}`, and everything else the service
   holds the one object `job/service:root`. A call for a person needs `viewer` on what it touches to read and
   `editor` to change it: a call naming an item, or a question or lease of one, is judged on that item; a question
-  of no item on the service; a call naming a queue on that queue; and every other route on the service. Whoever
+  of no item on the service; a call naming a goal, a tag or a queue on that one; and every other route on the service. Whoever
   governs the person holds those relations through the account service's own rules, and the service adds none. A call lacking the relation is answered 403 `forbidden`, `whoMay` naming who holds it and
   `next` the step; a call the account service cannot be asked about is answered 503 `access-unchecked`, and
   changes nothing.
@@ -84,6 +84,9 @@ notices off (Items, "Held, and why" and "Notices switched off"), and who holds a
   kept, and one whose owner the account service does not write is not kept. A scope's goal is written no relation:
   whoever may reach it is the unit's that holds the scope to judge. A person sets a goal in their own list, and in
   another account's or a scope's only with `editor` on the service.
+- **A tag belongs to its account's person,** written as its `owner` before the tag is kept, as an account's goal
+  is. A person makes a tag in their own list, and in another account's only with `editor` on the service.
+  `GET /tags` for a person answers only the tags they hold `viewer` on.
 - **The lists hold what the person views.** `GET /goals` for a person answers only the goals the person holds
   `viewer` on, each listing only the items they view. `GET /items`, `GET /ended-items` and `GET /questions` for a person answer only the items,
   and the questions of the items, the person holds `viewer` on, and `GET /queues` only the queues they hold
@@ -487,10 +490,10 @@ to an item past `draft` is recorded beside the others and moves nothing.
 |---|---|
 | `GET /items` | Items in queue order, filtered by `state`, `queueName`, `assigneeName`, `scope`, `label` (a key, or `key=value`), `ids`, `raisedBy` (the items raised from that item), `mergedInto` (item numbers, comma-separated: the items merged into any one of them), `close` (the phases an entry of the record may stand at, comma-separated: `open`, `testing`, `waiting-batch` — an item is listed where any one of its entries stands at any one of them) and `q` (words found in the title, the brief or the goal, in any case) |
 | `GET /ended-items` | The items `done`, `dropped` and `merged` (The ended items, below) |
-| `POST /items` | Raises an item as a `draft`, or `open` where it carries an unattended label or is raised on its owner's word (above): `title`, `goal` and `queueName` required, `background`, `found`, `conversation`, `priority`, `assigneeName`, `requesterName`, `scope`, `labels`, `raisedBy` and `account` optional, `raisedBy` taken from the caller's one standing lease where it is left out (above). A raise naming `brief` is answered 400 `bad-request`, `next` saying to name those words as `goal` (Its three texts, above). A `raisedBy` naming no item is answered 422 `unknown-item`, and a label value off its key's list 422 `label_value_unknown` (Label values). Answers 201 and the item |
+| `POST /items` | Raises an item as a `draft`, or `open` where it carries an unattended label or is raised on its owner's word (above): `title`, `goal` and `queueName` required, `background`, `found`, `conversation`, `priority`, `assigneeName`, `requesterName`, `scope`, `labels`, `raisedBy` and `account` optional, `raisedBy` taken from the caller's one standing lease where it is left out (above). A raise naming `brief` is answered 400 `bad-request`, `next` saying to name those words as `goal` (Its three texts, above). A `raisedBy` naming no item is answered 422 `unknown-item`, a label value off its key's list 422 `label_value_unknown` (Label values), and a tag the account's list does not hold 422 `unknown-tag` (Tags). Answers 201 and the item |
 | `GET /items/{itemId}` | One item, its three texts whole and its rewrites nowhere |
 | `PATCH /items` | Changes the labels of several items at once, `ids` (1 to 200 item numbers) and `labels`, a merge of label keys: a key given a value is set to it, a key given null is taken off, and every other key stands. Each item changes as `PATCH /items/{itemId}` changing its labels alone would, a leased one as "While leased" says, and one refused does not hold back the rest. Answers 200 with `changed`, the items as they now stand, and `refused`, each `itemId`, `code`, `error` and, where it has them, `whoMay` and `next`, as that item's own change would have been refused. A null on `asked-in` or `asked-messages` an item carries refuses that item (Where it was asked) |
-| `PATCH /items/{itemId}` | Changes an item as a merge patch: `state` (`draft` withdraws its approval, above), `approval` (`at`, which is the time of the change where left out; the caller is the token's), `mergedInto`, `title`, `brief` (an old row's text, above), `queueName`, `priority`, `position`, `assigneeName`, `requesterName`, `scope`, `labels`, `reason` (with a move to `held`, above), `noticesOff` (above). A nullable field set to null is cleared. A change naming `background`, `goal` or `conversation` is answered 400 `bad-request`, `next` saying to rewrite the item (Its three texts, above). A label value new or changed off its key's list is answered 422 `label_value_unknown` (Label values). A leased item changes as "While leased" (above) says. `asked-in` and `asked-messages` stay as the item was raised (Where it was asked, above) |
+| `PATCH /items/{itemId}` | Changes an item as a merge patch: `state` (`draft` withdraws its approval, above), `approval` (`at`, which is the time of the change where left out; the caller is the token's), `mergedInto`, `title`, `brief` (an old row's text, above), `queueName`, `priority`, `position`, `assigneeName`, `requesterName`, `scope`, `labels`, `reason` (with a move to `held`, above), `noticesOff` (above). A nullable field set to null is cleared. A change naming `background`, `goal` or `conversation` is answered 400 `bad-request`, `next` saying to rewrite the item (Its three texts, above). A label value new or changed off its key's list is answered 422 `label_value_unknown` (Label values), and a tag newly put on the item that its account's list does not hold 422 `unknown-tag` (Tags). A leased item changes as "While leased" (above) says. `asked-in` and `asked-messages` stay as the item was raised (Where it was asked, above) |
 | `POST /items/{itemId}/rewrites` | Rewrites the item's own words in one act (Its three texts, above): `actorName` required, `background`, `goal`, `found`, `conversation` (the pieces added) and `removing` (the entries taken out) each optional, and at least one of those five required. The words it supersedes become one rewrite row, never answered again on the item. Answers 200 and the item as it now stands |
 | `GET /items/{itemId}/rewrites` | The item's rewrites, oldest first: each `id`, `itemId`, `background`, `goal`, `found`, `actorName` and `at`. `waitMs` waits for one |
 
@@ -595,6 +598,34 @@ goal it names stays in the list, and where it names none.
 An item is unsorted where it names no goal or one its list does not hold, or has not ended and was raised after
 its `done` goal was last changed. A `dropped` or `merged` item, one labelled `none` and one a person placed are
 not.
+
+## Tags
+
+A tag is a mark a person keeps to sort their items by. Each stands in one account's list; a scope's tags are the
+unit's that holds the scope.
+
+| Field | What it is |
+|---|---|
+| `id` | Its key, text |
+| `account` | The account whose list it stands in |
+| `name` | 1 to 40 characters, runs of space made one; one in its list whatever its case |
+| `description` | At most 500 characters, runs of space made one |
+| `color` | `red`, `orange`, `amber`, `emerald`, `teal`, `sky`, `violet` or `pink` |
+| `position` | Its place in the list, from lowest |
+
+| Method and path | Does |
+|---|---|
+| `GET /tags` | The tags, those of `account` where it is named, in `position` order, all in one page |
+| `POST /tags` | Makes a tag at the end of its list. `account` left out is the person the call is made for, and with none it is answered 400 `bad-request` |
+| `PATCH /tags/{tagId}` | Changes `name`, `description`, `color` or `position` |
+| `DELETE /tags/{tagId}` | Deletes it. Items keep their label |
+
+A name another tag of the list holds is answered 422 `duplicate-tag`.
+
+An item's `tags` label holds tag ids joined by commas. Where the item belongs to an account's list (Goals), each
+id a raise or a change newly puts there must stand in that list, else 422 `unknown-tag`. An id the item already
+named, an item of a scope's list and an item with no account are not judged. A reader passes over an id its list
+does not hold.
 
 ## Notes
 
@@ -920,6 +951,7 @@ with the events still to come; a page asked with none starts at the oldest the w
 | `reply.created` | A reply given |
 | `subscription.created`, `subscription.changed`, `subscription.deleted` | A subscription made, changed, moved to `failing` or back to `active`, or deleted or run out |
 | `goal.created`, `goal.changed`, `goal.deleted` | A goal set, changed, or deleted, by itself or with its scope; a scope's goal carries its scope |
+| `tag.created`, `tag.changed`, `tag.deleted` | A tag made, changed or deleted |
 
 - **Narrowing:** `kinds` (comma-separated), `scope`, and `subscriptionId` for the events a subscription
   matches. An event of an item, its notes, reports, review and leases carries the item's queue and

@@ -21,6 +21,7 @@ mod rewrites;
 mod scopes;
 mod subscriptions;
 mod sweep;
+mod tags;
 
 use std::str::FromStr;
 use std::time::Duration;
@@ -48,7 +49,7 @@ pub(crate) type Tx = Transaction<'static, Sqlite>;
 const BASELINE_VERSION: i64 = 9;
 
 /// The steps that bring a database from the baseline up to the current version, each from the version it reads.
-const STEPS: [(i64, &str); 16] = [
+const STEPS: [(i64, &str); 17] = [
   (9, include_str!("migrate_v9.sql")),
   (10, include_str!("migrate_v10.sql")),
   (11, include_str!("migrate_v11.sql")),
@@ -65,6 +66,7 @@ const STEPS: [(i64, &str); 16] = [
   (22, include_str!("migrate_v22.sql")),
   (23, include_str!("migrate_v23.sql")),
   (24, include_str!("migrate_v24.sql")),
+  (25, include_str!("migrate_v25.sql")),
 ];
 
 /// The schema's version, kept in the database's own user version: the baseline's raised by each step.

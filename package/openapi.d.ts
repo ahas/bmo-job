@@ -506,6 +506,42 @@ export interface paths {
         patch: operations["changeSubscriptionsBySubscriptionId"];
         trace?: never;
     };
+    "/tags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Tags by account, in their lists' order; for a person only the tags they view. */
+        get: operations["listTags"];
+        put?: never;
+        /** Make a new tag in an account's list. */
+        post: operations["createTags"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tags/{tagId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a tag; items keep their label. */
+        delete: operations["deleteTagsByTagId"];
+        options?: never;
+        head?: never;
+        /** Change a tag's name, description, colour or place. */
+        patch: operations["changeTagsByTagId"];
+        trace?: never;
+    };
     "/unsorted-items": {
         parameters: {
             query?: never;
@@ -1441,6 +1477,16 @@ export interface components {
              */
             url?: string | null;
         };
+        /** @description A new tag. It names an account, or none where the call is made for a person, whose list it then joins. */
+        NewTag: {
+            /** Format: int64 */
+            account?: number | null;
+            color: components["schemas"]["TagColor"];
+            /** @description At most 500 characters. */
+            description?: string;
+            /** @description 1 to 40 characters, one in its list whatever its case. */
+            name: string;
+        };
         /** @description A note on an item. */
         Note: {
             actorName: string;
@@ -1907,6 +1953,38 @@ export interface components {
          * @enum {string}
          */
         SubscriptionState: "active" | "paused" | "failing";
+        /** @description A tag as the service answers it. It stands in one account's list. */
+        Tag: {
+            /** Format: int64 */
+            account: number;
+            color: components["schemas"]["TagColor"];
+            description: string;
+            id: string;
+            name: string;
+            /**
+             * Format: double
+             * @description Its place in the list, from lowest.
+             */
+            position: number;
+        };
+        /** @description A change to a tag; a field left out stands. */
+        TagChange: {
+            color?: components["schemas"]["TagColor"] | null;
+            description?: string | null;
+            name?: string | null;
+            /** Format: double */
+            position?: number | null;
+        };
+        /**
+         * @description The colour a tag is shown in.
+         * @enum {string}
+         */
+        TagColor: "red" | "orange" | "amber" | "emerald" | "teal" | "sky" | "violet" | "pink";
+        /** @description One page of a list, and whether anything stands past its last member. */
+        TagPage: {
+            items: components["schemas"]["Tag"][];
+            more: boolean;
+        };
         /** @description An item of a list standing under no goal. */
         UnsortedItem: {
             assigneeName: string | null;
@@ -3537,6 +3615,114 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Subscription"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listTags: {
+        parameters: {
+            query?: {
+                account?: number;
+            };
+            header?: {
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the caller's own: a token of the settings passes as it is, and a unit's key reaches what the unit holds. Named, it reaches only what the account service relates that person to, for a unit's key one the unit acts for, and is refused forbidden otherwise. */
+                "Acting-Account"?: components["parameters"]["Acting"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The tags. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TagPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createTags: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the caller's own: a token of the settings passes as it is, and a unit's key reaches what the unit holds. Named, it reaches only what the account service relates that person to, for a unit's key one the unit acts for, and is refused forbidden otherwise. */
+                "Acting-Account"?: components["parameters"]["Acting"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewTag"];
+            };
+        };
+        responses: {
+            /** @description The tag made. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Tag"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteTagsByTagId: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the caller's own: a token of the settings passes as it is, and a unit's key reaches what the unit holds. Named, it reaches only what the account service relates that person to, for a unit's key one the unit acts for, and is refused forbidden otherwise. */
+                "Acting-Account"?: components["parameters"]["Acting"];
+            };
+            path: {
+                tagId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The tag is deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    changeTagsByTagId: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The account of the person the call is made for, a positive integer. Left out, the call is the caller's own: a token of the settings passes as it is, and a unit's key reaches what the unit holds. Named, it reaches only what the account service relates that person to, for a unit's key one the unit acts for, and is refused forbidden otherwise. */
+                "Acting-Account"?: components["parameters"]["Acting"];
+            };
+            path: {
+                tagId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TagChange"];
+            };
+        };
+        responses: {
+            /** @description The tag changed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Tag"];
                 };
             };
             default: components["responses"]["Error"];

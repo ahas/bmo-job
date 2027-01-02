@@ -44,6 +44,14 @@ pub fn goal_object(id: &str) -> String {
   format!("job/goal:{id}")
 }
 
+/// A tag.
+pub fn tag_object(id: &str) -> String {
+  format!("job/tag:{id}")
+}
+
+/// Every tag: what a list or a new tag, which name no one tag, is judged on where a unit makes it.
+pub const TAGS_OBJECT: &str = "job/tag:*";
+
 /// Every goal: what a list or a new goal, which name no one goal, is judged on where a unit makes it.
 pub const GOALS_OBJECT: &str = "job/goal:*";
 

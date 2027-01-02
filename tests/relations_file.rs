@@ -69,6 +69,7 @@ fn every_right_an_attached_service_may_ask_for_is_open() {
     ("editor", "job/item:*"),
     ("editor", "job/queue:*"),
     ("editor", "job/goal:*"),
+    ("editor", "job/tag:*"),
     ("editor", "job/service:root"),
     ("act_for", "job/user:*"),
   ] {

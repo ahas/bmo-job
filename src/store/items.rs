@@ -20,6 +20,7 @@ use super::leases::{end_standing_lease, held_lease_item, leased_withdrawal, refu
 use super::queues::ensure_queue;
 use super::reports::write_report;
 use super::rewrites::{pieces_into, refuse_brief, refuse_text_change};
+use super::tags::refuse_tag_label;
 use super::{
   OWN_NAME, Store, Tx, filled, from_json, listed, page_limit, paged, queue_name, stored, to_json,
 };
@@ -405,6 +406,7 @@ impl Store {
       state: opening.state(),
     };
     refuse_goal_label(&mut tx, None, standing).await?;
+    refuse_tag_label(&mut tx, None, &labels, list.as_ref()).await?;
     if let Some(source) = &source
       && let Some(goal) = inherited(&mut tx, &source.labels, standing).await?
     {
@@ -717,6 +719,7 @@ impl Store {
     refuse_unknown_label_values(&mut tx, Some(&before.labels), &item.labels).await?;
     let list = GoalList::of_item(item.scope.as_deref(), item.account);
     refuse_goal_label(&mut tx, Some(&before.labels), Standing::of(&item, list.as_ref())).await?;
+    refuse_tag_label(&mut tx, Some(&before.labels), &item.labels, list.as_ref()).await?;
     match change.notices_off {
       Some(Some(off)) => {
         reason_given(&off.reason)?;

@@ -2,10 +2,10 @@
 //! service says the person holds the relation the call needs on what it touches, and every call made under a unit's
 //! key only where the account service says the unit holds it, or, acting for a person, acts for them and they hold
 //! it. A call naming one item, or a question or lease of one, needs viewer on that item to read and editor to change
-//! it; a call naming a goal or a queue needs the same on that goal or queue; the item, ended item, goal, question and queue lists are
-//! narrowed by their routes to what the person views, a raise, a new goal, a relabel and a move between goals are
+//! it; a call naming a goal, a tag or a queue needs the same on it; the item, ended item, goal, tag, question and queue
+//! lists are narrowed by their routes to what the person views, a raise, a new goal, a new tag, a relabel and a move between goals are
 //! judged by theirs, the unsorted items are narrowed as the lists are, and a
-//! unit that names no person holds the relation on every item, goal or queue for them; binding a scope's room needs editor on every item;
+//! unit that names no person holds the relation on every item, goal, tag or queue for them; binding a scope's room needs editor on every item;
 //! every other call needs viewer or editor on the service. A call made under a token of the settings that names no
 //! person passes as it came.
 
@@ -21,7 +21,8 @@ use crate::access::Caller;
 use crate::refusal::Refusal;
 use crate::relations::{
   ACT_FOR, EDITOR, GOALS_OBJECT, HEALTH_OBJECT, ITEMS_OBJECT, MEMBER, QUEUES_OBJECT, SERVICE_OBJECT,
-  SUPERVISOR_OBJECT, VIEWER, goal_object, item_object, person_object, queue_object,
+  SUPERVISOR_OBJECT, TAGS_OBJECT, VIEWER, goal_object, item_object, person_object, queue_object,
+  tag_object,
 };
 
 /// What a call needs before its route runs: a relation on an object, the readiness of the service, or its route's
@@ -191,6 +192,14 @@ async fn need(app: &App, method: &Method, path: &str) -> Result<Need, Refusal> {
     ("goals", Some(id), _) => Need::Relation {
       object: goal_object(id),
       what: format!("goal {id}"),
+    },
+    ("tags", None, _) if matches!(*method, Method::GET | Method::POST) => Need::Route {
+      object: TAGS_OBJECT,
+      what: "the tags",
+    },
+    ("tags", Some(id), _) => Need::Relation {
+      object: tag_object(id),
+      what: format!("tag {id}"),
     },
     ("items", _, Some(id)) => item(id),
     ("questions", _, Some(id)) => match app.store.question(id).await?.item_id {
