@@ -107,6 +107,14 @@ async fn no_route() -> Refusal {
   Refusal::new(Code::NoRoute, "No route answers this method and path.")
 }
 
+fn refuses_unsupervising(answer: &Response) -> bool {
+  let supervisors = [Code::CloseSupervisor, Code::NotTheAddressee].map(Code::as_str);
+  answer
+    .extensions()
+    .get::<Refused>()
+    .is_some_and(|refused| supervisors.contains(&refused.code.as_str()))
+}
+
 /// Lets a request through only with one of the service's tokens, or with the key of a unit the account service
 /// names (docs/api.md, "Access"), carrying the caller that names and the person its `Acting-Account` header names,
 /// if any.
@@ -138,8 +146,17 @@ async fn bearer(State(app): State<App>, mut request: Request, next: Next) -> Res
   };
   let caller = match known {
     Some(caller) => caller.acting_for(acting),
-    None => reach::keyed(&app, request.method(), request.uri().path(), &given, acting).await?,
+    None => match reach::keyed(&app, request.method(), request.uri().path(), &given, acting).await? {
+      reach::Judged::In(caller) => caller,
+      reach::Judged::Out(refused) => return Ok(refused),
+    },
   };
+  // A change only a supervising caller makes is the key's own lack where the unit supervises nothing.
+  let (keyed, supervises) = (caller.keyed, caller.supervises);
   request.extensions_mut().insert(caller);
-  Ok(next.run(request).await)
+  let mut answer = next.run(request).await;
+  if keyed && (supervises || !refuses_unsupervising(&answer)) {
+    reach::key_taken(&mut answer);
+  }
+  Ok(answer)
 }

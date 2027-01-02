@@ -136,6 +136,31 @@ async fn a_unit_reaches_what_its_declared_relations_cover_and_no_more() {
 }
 
 #[tokio::test]
+async fn an_answer_says_the_key_was_taken_where_a_refusal_is_not_the_key_s() {
+  let service = keyed().await;
+  let item = service.client().create_item(&build_item("sweep the yard")).await.expect("raised");
+  let taken = |key: &'static str, person: Option<i64>| {
+    let mut request = reqwest::Client::new()
+      .get(format!("{}/items/{}", service.url, item.id))
+      .bearer_auth(key);
+    if let Some(person) = person {
+      request = request.header("Acting-Account", person);
+    }
+
+    async move {
+      let answer = request.send().await.expect("answered");
+      (answer.status().as_u16(), answer.headers().contains_key("key-taken"))
+    }
+  };
+
+  assert_eq!(taken(AGENCY_KEY, None).await, (200, true));
+  assert_eq!(taken(NOBODY_KEY, None).await, (403, false), "the unit holds nothing");
+  assert_eq!(taken(NOBODY_KEY, Some(PERSON)).await, (403, false), "the unit acts for nobody");
+  assert_eq!(taken(WEB_KEY, Some(PERSON)).await, (403, true), "the person holds nothing");
+  assert_eq!(taken(support::TOKEN, None).await, (200, false), "a token is no key");
+}
+
+#[tokio::test]
 async fn the_project_unit_works_its_items_and_queues_and_nothing_of_the_whole_service() {
   let service = keyed().await;
   let project = service.client_with(PROJECT_KEY);

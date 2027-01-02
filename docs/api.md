@@ -54,6 +54,9 @@ notices off (Items, "Held, and why" and "Notices switched off"), and who holds a
   person's, with its method, path and cause, and says a cause that continues once, until five minutes pass without it. A unit that is a member of `job/role:supervisor` speaks as the supervisor of the
   work in the changes it makes, as a caller marked `supervises` does. The caller's name is the unit's namespace.
   Standalone mode and a console mode that names no account service take no key.
+- **A key taken is said.** The answer to a call let in under a key carries `Key-Taken: 1`, which tells the caller
+  that a refusal in it is not of its key; so does the refusal of a person whose unit does act for them. A refusal of
+  what the unit itself holds, a move or a question only a supervising caller may make among them, carries none.
 - **The service's own design is declared as relations.** `relations.toml` at the root, compiled into the binary,
   lists the units that call the service, what each holds on which object and why; the service declares it whole to
   the account service under its own key, `env/identity/job.token` of the data root, as it starts, and again until

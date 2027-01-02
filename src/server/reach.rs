@@ -10,9 +10,9 @@
 //! person passes as it came.
 
 use axum::extract::{Request, State};
-use axum::http::Method;
+use axum::http::{HeaderValue, Method};
 use axum::middleware::Next;
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 
 use bmo_job_client::Code;
 
@@ -60,16 +60,27 @@ pub(super) async fn reach(
   Ok(next.run(request).await)
 }
 
+/// The header an answer says in that the service took the key the call came under, so a refusal in it is not of the
+/// key.
+pub(super) const KEY_TAKEN: &str = "key-taken";
+
+/// What a key's call comes to at the door: the caller it makes, or the refusal answered.
+pub(super) enum Judged {
+  In(Caller),
+  Out(Response),
+}
+
 /// The caller a unit's key makes of a call, judged at the door by the account service: the unit the key belongs to,
 /// where it holds what the call needs, or, for the person the call acts for, acts for them and they hold it. A key
-/// the account service does not know, or one holding less, is refused as forbidden.
+/// the account service does not know, or one holding less, is refused as forbidden; where the unit does act for the
+/// person, the refusal is the person's and says the key was taken.
 pub(super) async fn keyed(
   app: &App,
   method: &Method,
   path: &str,
   key: &str,
   acting: Option<i64>,
-) -> Result<Caller, Refusal> {
+) -> Result<Judged, Refusal> {
   let reading = matches!(*method, Method::GET | Method::HEAD);
   let relation = if reading { VIEWER } else { EDITOR };
   // A thing the call names that is not there is judged on the service, so a key that holds nothing learns nothing
@@ -94,15 +105,28 @@ pub(super) async fn keyed(
   };
   let known = verdict.caller.is_some();
   let Some(namespace) = verdict.caller.filter(|_| verdict.holds) else {
-    return Err(refused(known, relation, what, acting));
+    let mut answer = refused(known, relation, what, acting).into_response();
+    if known
+      && let Some(person) = acting
+      && (app.relations.caller_holds(key, ACT_FOR, &person_object(person), None).await)
+        .is_ok_and(|verdict| verdict.holds)
+    {
+      key_taken(&mut answer);
+    }
+    return Ok(Judged::Out(answer));
   };
   let caller = Caller::keyed(&namespace).acting_for(acting);
   if reading {
-    return Ok(caller);
+    return Ok(Judged::In(caller));
   }
   // A change may be the supervisor's voice, which the unit's membership of the supervisors says.
   let supervises = app.relations.caller_holds(key, MEMBER, SUPERVISOR_OBJECT, None).await?.holds;
-  Ok(if supervises { caller.supervising() } else { caller })
+  Ok(Judged::In(if supervises { caller.supervising() } else { caller }))
+}
+
+/// Says on the answer to a key's call that the key was taken.
+pub(super) fn key_taken(answer: &mut Response) {
+  answer.headers_mut().insert(KEY_TAKEN, HeaderValue::from_static("1"));
 }
 
 fn refused(known: bool, relation: &str, what: &str, acting: Option<i64>) -> Refusal {
