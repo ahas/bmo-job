@@ -175,7 +175,7 @@ pub fn routes() -> Vec<Route> {
   use Code::*;
   use Method::*;
 
-  vec![
+  let mut routes = vec![
     route(Get, "/health", "listHealth", "health", "Readiness and version.").with(
       None,
       None,
@@ -654,6 +654,17 @@ pub fn routes() -> Vec<Route> {
       vec![json::<ScopeHolding>(200, "What went, or would go.")],
       &[BadRequest, NotFound],
     ),
+  ];
+  routes.extend(goal_routes());
+  routes.extend(tag_routes());
+  routes
+}
+
+fn goal_routes() -> Vec<Route> {
+  use Code::*;
+  use Method::*;
+
+  vec![
     route(
       Get,
       "/goals",
@@ -730,6 +741,14 @@ pub fn routes() -> Vec<Route> {
       vec![json::<Page<UnsortedItem>>(200, "The items.")],
       &[BadRequest],
     ),
+  ]
+}
+
+fn tag_routes() -> Vec<Route> {
+  use Code::*;
+  use Method::*;
+
+  vec![
     route(
       Get,
       "/tags",
@@ -744,15 +763,27 @@ pub fn routes() -> Vec<Route> {
       vec![json::<Tag>(201, "The tag made.")],
       &[BadRequest, DuplicateTag],
     ),
-    route(Patch, "/tags/{tagId}", "changeTagsByTagId", "tags", "Change a tag's name, description, colour or place.")
-      .with(
-        None,
-        Some(referred::<TagChange>),
-        vec![json::<Tag>(200, "The tag changed.")],
-        &[BadRequest, NotFound, DuplicateTag],
-      ),
-    route(Delete, "/tags/{tagId}", "deleteTagsByTagId", "tags", "Delete a tag; items keep their label.")
-      .with(None, None, vec![empty("The tag is deleted.")], &[NotFound]),
+    route(
+      Patch,
+      "/tags/{tagId}",
+      "changeTagsByTagId",
+      "tags",
+      "Change a tag's name, description, colour or place.",
+    )
+    .with(
+      None,
+      Some(referred::<TagChange>),
+      vec![json::<Tag>(200, "The tag changed.")],
+      &[BadRequest, NotFound, DuplicateTag],
+    ),
+    route(
+      Delete,
+      "/tags/{tagId}",
+      "deleteTagsByTagId",
+      "tags",
+      "Delete a tag; items keep their label.",
+    )
+    .with(None, None, vec![empty("The tag is deleted.")], &[NotFound]),
   ]
 }
 
