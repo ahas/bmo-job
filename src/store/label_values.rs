@@ -10,14 +10,14 @@ use sqlx::sqlite::SqliteRow;
 use super::{Store, Tx, filled, from_json, page_limit, paged, to_json};
 use crate::refusal::Refusal;
 
-/// The labels recording where an item was asked (docs/api.md, Items, "Where it was asked").
-pub(crate) const ASKED_LABELS: [&str; 2] = ["asked-in", "asked-messages"];
+/// The labels recording where an item was asked and who asked for it (docs/api.md, Items, "Where it was asked").
+pub(crate) const ASKED_LABELS: [&str; 3] = ["asked-in", "asked-messages", "asked-by"];
 
 /// The refusal of a change to one of [`ASKED_LABELS`] on a raised item.
 pub(crate) fn asked_label_kept(item_id: i64, key: &str) -> Refusal {
   Refusal::new(
     Code::RecordKept,
-    format!("The label {key} records where item {item_id} was asked, and stays as the item was raised."),
+    format!("The label {key} records how item {item_id} was asked, and stays as the item was raised."),
   )
   .who_may("nobody")
   .next("Leave that label as it stands and change the other labels.")

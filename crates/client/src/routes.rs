@@ -250,7 +250,7 @@ pub fn routes() -> Vec<Route> {
       "items",
       "Change several items' labels at once: a key given a value is set, a key given null is taken off, every other \
        key stands. Each item changes as its own change would, a leased one held to what its lease keeps fixed, and \
-       one refused does not hold back the rest. The labels asked-in and asked-messages stay as the item was raised.",
+       one refused does not hold back the rest. The labels asked-in, asked-messages and asked-by stay as the item was raised.",
     )
     .with(
       None,
@@ -277,7 +277,7 @@ pub fn routes() -> Vec<Route> {
        the caller the bearer names; it opens a draft only where the call is made for a person, and is otherwise a \
        recommendation that leaves the item a draft. State draft withdraws the approval of an open or held item; a \
        leased item is refused with the next step. A hold carries its reason in the same change, which the item keeps and writes as \
-       its held report. The labels asked-in and asked-messages stay as the item was raised.",
+       its held report. The labels asked-in, asked-messages and asked-by stay as the item was raised.",
     )
     .with(
       None,

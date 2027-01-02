@@ -150,8 +150,8 @@ pub fn next_step(code: &str) -> &'static str {
        lease has ended."
     }
     "record-kept" => {
-      "Nobody changes asked-in or asked-messages once the item is raised. Leave them as they stand and change the \
-       other labels."
+      "Nobody changes asked-in, asked-messages or asked-by once the item is raised. Leave them as they stand and \
+       change the other labels."
     }
     "label_value_unknown" => "Pass one of the values the sentence lists.",
     "not-found" => "Read the queue again and name an item it shows.",

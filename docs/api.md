@@ -275,8 +275,8 @@ asked for it and who is to take it, the caller's scope and labels, its approvals
 
 ### Where it was asked
 
-The labels `asked-in` and `asked-messages` record where an item was asked. A raise sets them, and they stay as the
-item was raised.
+The labels `asked-in` and `asked-messages` record where an item was asked, and `asked-by` who asked for it. A raise
+sets them, and they stay as the item was raised.
 
 - A change that adds one, or gives it another value, is answered 422 `record-kept`, `whoMay` `nobody`, and nothing
   is written.
